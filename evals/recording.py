@@ -29,8 +29,11 @@ class Actors:
 
 
 def login(client: httpx.Client, user: str, password: str) -> None:
+    # Allow extra time for the first password check on parallel cold starts.
+    # Workflow requests after sign-in retain the ordinary HTTP timeout.
     response = client.post(
         "/api/session/login",
+        timeout=15,
         headers={"X-OtterPost-Login": "local"},
         json={"username": user, "password": password},
     )

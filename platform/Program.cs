@@ -68,7 +68,7 @@ if (partner) Courier.Map(app);
 else
 {
     app.UseRateLimiter();
-    app.MapGet("/health/ready", async (NpgsqlConnection db) => await db.ExecuteScalarAsync<int>("select max(version) from migrations") == 8 && Jobs.Healthy
+    app.MapGet("/health/ready", async (NpgsqlConnection db) => await db.ExecuteScalarAsync<int>("select max(version) from migrations") == 9 && Jobs.Healthy
         ? Results.Ok(new { ready = true }) : Results.StatusCode(503));
     app.MapOpenApi("/openapi.json");
     app.UseStaticFiles();

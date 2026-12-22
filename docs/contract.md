@@ -54,6 +54,20 @@ Otto can record a private `review` with a bounded reason. The due notification h
 
 After a restart, the worker recovers any already claimed batch first. Pending approval decisions and handbacks then take priority over queued chat. The matching approval resumes on its own checkpoint. The ordinary thread retains its customer messages.
 
+### Phase 3B feedback, disputes and escalation
+
+The [Phase 3B schema](phase3b-openapi.json) retains the same paths and methods. All three operations use the existing staff action endpoint, session, CSRF token, request ID and expected version. Service and customer credentials cannot submit them.
+
+| Action | Input | Result |
+| --- | --- | --- |
+| `feedback` | `decision_sequence`, `rating` of `helpful` or `needs_review`, optional private `body` | One rating per case decision. The original entry shows its rating and a private entry records the reviewer and comment. No change to the case version or outstanding approvals. |
+| `reopen_dispute` | Private reason in `body` | Dispatch takes ownership. Customer chat and staff replies resume. The original delivery proof stays in place and automation remains disabled. |
+| `resolve_dispute` | Private resolution in `body` | Close the conversation and record `dispute_resolved_at`. The customer receives a neutral closure notice. |
+
+Dispatch receives `can_rate` and the saved `rating` on timeline entries. The platform verifies the original Otto receipt, including on closed cases, and rejects a supplied trace ID. When the decision has a trace, the event contains only the rating and the original trace ID in its payload. The feedback receipt identifies the submission. Otto stores a processed marker and attempts a numeric `operator_helpful` export with that stable feedback ID. An unavailable tracing service cannot erase the local rating. No model runs for feedback.
+
+Both portals receive `dispute_open`. Late scans cannot decide a dispute. Access tasks that reach their deadline create one private escalation on the affected case, even if another parcel moved the clock. Staff see `task_escalated_at` and the overdue queue item. The original claim remains valid. Expired premium proposals still require a new decision.
+
 ## Delivery and observability
 
 The private `POST /events` on Otto accepts an independently authenticated version 1 [event](../backend/otterpost/adapters/platform.py). The outbox records event and causation IDs, actor kind, case ID and control version, assignment, sequence, reference, occurrence instant and minimal typed payload. The case UUID is the investigation correlation ID. Source and event ID deduplicate deliveries. The inbox commits before acknowledgement. Old assignment events cannot drive new work. Ordinary receipts are acknowledged without model runs.
@@ -67,6 +81,10 @@ The replacement scenario scheduled an 18:30 check. The hosted check verified thr
 The two synthetic scenarios used 18 OpenRouter calls across nine decisions, including Sam’s turn. The ledger settled USD 0.000528160 in total. The route audit observed 31 successful LangSmith requests. Project lookups used `/api/v2/sessions`, reads used `/api/v2/runs/query` and trace links used `/api/v2/runs/{id}/url`. No deprecated route or deprecation header appeared in these requests. There was no external OpenTelemetry collector.
 
 To investigate a fresh run, open the promise trace as Dispatch. Match its `event_ids` to the platform delivery span's `event.id` and the `batch_id` to the stored command's request ID. Look up the simulated receipt UUID in the decision's feedback. The shared identifier links the original scheduling decision to the outcome even across process replacement. The [live check](../evals/test_recording.py) exercises this without publishing project URLs or trace payloads.
+
+### Phase 3B live checks
+
+The [feedback rehearsal](../evals/test_dispatch.py) rated a previous decision after delivery and replayed the case events. LangSmith returned one `operator_helpful` score of 0 on that trace with the correct receipt ID and no comment. The restart scenario also verified the three original decisions and simulated SMS feedback. Together these checks recorded eight settled OpenRouter calls costing USD 0.000244331. All 18 observed LangSmith requests succeeded on expected routes without deprecation warnings.
 
 ### Refund desk fixture
 

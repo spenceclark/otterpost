@@ -50,6 +50,8 @@ For an empty demo use a new Compose project and the [runbook](../README.md#start
 
 **Storage map.** Keep the existing operations schema name `otterpost` and SQL history 001–007. EF maps existing accounts. SQL remains the sole schema owner. [008](../db/migrations/008_platform.sql) moves the inbox, batches, runs, case sessions and inference ledger into `otto`, removes cross-service constraints, carries over lease generations, backfills trace references and mirrors outstanding inbox work as already delivered. Checkpoint rows stay in `checkpoints`. Otto's [own history](../db/otto.sql) starts at 1. There were no v7 approval tasks or pending native interrupts to transfer.
 
+[009](../db/migrations/009_dispatch.sql) adds the dispute fields, task escalation time and decision feedback. Existing deliveries stay closed. On a disposable v8 database, the upgrade preserved the open task ID, status and deadline. The v7 rehearsal below also passes through 009. Use the matched platform and Otto builds so the subscriber can recognise feedback. A previous build cannot enforce the reopened dispute workflow. Reconcile open reviews and retain private feedback before any rollback.
+
 **Rehearsals.** In a fresh shell, on an unused volume, run the following once.
 
 ```powershell

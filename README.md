@@ -77,6 +77,12 @@ Enter “Driver confirmed access via Mill Lane. Blue gate opens at 09:00.” and
 
 Use **Next morning review** to inspect the private 08:00 London decision. **Stage partner delivery** records simulated proof. **Next poll** discovers it over HTTP. A clock jump checks the latest state once per active shipment. Unchanged tracking never invokes the model. After three failed requests the platform holds queued texts until recovery.
 
+#### Review a delivery with Dispatch
+
+For a fresh take, reset the separate recording stack, opt in as Alex and wait for the promise. In Dispatch choose **Confirm delivery**. On Otto’s promise select **Rate decision**, choose **Helpful** or **Needs review**, optionally add a private comment and save. Ratings are final. Only the numeric rating can reach LangSmith when a trace exists. The comment stays in Dispatch.
+
+Choose **Reopen disputed delivery**, enter a private reason and select **Open review**. Check Alex’s page. It should show the original delivery proof and let Alex message Dispatch. Reply as Robin before choosing **Resolve dispute**. Enter a private resolution and select **Close review**. The customer sees the closure and conversation. Only staff can read the reasons.
+
 ### 3. Pull the plug
 
 ```powershell
@@ -95,7 +101,9 @@ Select **Take ownership**, send a staff update, then **Deliver at 18:29** and **
 docker compose up -d --no-deps --wait otto
 ```
 
-Press **Replay case events** twice, letting each delivery finish. Verify no second effect and no change in ownership. **Pause Otto for all** is a separate operational switch. **Enable Otto** allows explicit handback. On an open staff case, enter a **Handback reason** and select **Return to Otto**. Otto uses this reason with current tracking. Use **Private only** to inspect the decision. Stop the recording stack with `docker compose down`.
+Press **Replay case events** twice, letting each delivery finish. Verify no second effect and no change in ownership. **Pause Otto for all** is a separate operational switch. **Enable Otto** allows explicit handback. On an open staff case, enter a **Handback reason** and select **Return to Otto**. Otto uses this reason with current tracking. Use **Private only** to inspect the decision.
+
+For the escalation drill, report a failed attempt on OP-1052 and claim the call. Stop Python again. Choose **Advance 31 min · escalate depot call** and filter the queue by **Overdue**. The original claim remains in place. Advancing again should leave just one escalation in private activity. Restart Otto and verify that only a completed finding can lead to redelivery. Stop the recording stack with `docker compose down`.
 
 ### Refund desk fixture
 
@@ -191,12 +199,15 @@ $env:COMPOSE_PROFILES = "otto"
 $env:OTTO_ENABLED = "true"
 $env:OTTERPOST_E2E = "1"
 $env:OTTERPOST_PHASE3A = "1"
+$env:OTTERPOST_PHASE3B = "1"
 docker compose up --build --wait --wait-timeout 120
 uv run pytest evals -v
 Push-Location web
 npx playwright install chromium
 npm test -- phase3a.spec.ts
 Pop-Location
+docker compose run --rm --no-deps migrate /db/reset-demo.sql
+npm --prefix web test -- phase3b.spec.ts
 docker compose run --rm --no-deps migrate /db/reset-demo.sql
 Push-Location web
 npm test -- demo.spec.ts
@@ -218,7 +229,7 @@ $env:MODEL_PROVIDER = "openrouter"
 $env:LANGSMITH_TRACING = "false"
 $env:OTTERPOST_E2E = "1"
 docker compose up --build --wait
-uv run pytest evals -vs -k "replace_before_due or silence or assisted_redelivery"
+uv run pytest evals -vs -k "replace_before_due or silence or assisted_redelivery or dispatch_feedback"
 docker compose down --volumes
 ```
 
@@ -226,6 +237,8 @@ To check hosted traces too, set the following in the paid test shell **before**
 starting Compose with both keys available. The test sends synthetic metadata and
 simulated delivery feedback. It checks for a single root per trace, the absence
 of private data, matching USD totals, a restricted Dispatch link and one receipt.
+The Dispatch scenario also checks that the rating reaches the original trace
+once and the private comment stays local.
 
 ```powershell
 $env:LANGSMITH_TRACING = "true"

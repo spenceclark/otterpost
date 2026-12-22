@@ -36,9 +36,9 @@ The baseline at `9fb41b9` covered the first two milestones and the core manual a
 - All five Chrome tests passed across manual and integrated stacks. The [Dispatch journey](../web/tests/phase3a.spec.ts) checks private handback decisions, redelivery confirmation and a delivery that supersedes a call while the operator is typing.
 - Two [live synthetic scenarios](contract.md#phase-3a-live-checks) passed with OpenRouter and LangSmith. SMS and courier delivery remained simulated. The route audit found no deprecated requests.
 
-## Phase 3B · Dispatch follow-through · in progress
+## Phase 3B · Dispatch follow-through · integrated and verified
 
-Start from `65a8030`. Rehearse a disputed delivery with an earlier Otto decision. Dispatch flags the decision, reopens the investigation, sees the original proof, exchanges messages and records a resolution. Separately, leave a depot call unanswered past its deadline while Otto is down. Dispatch must see one escalation and retain the same authority when Otto returns.
+All three branches started from the shared plan at `68569f7` and are integrated on `codex/runtime`. The [Dispatch journey](../web/tests/phase3b.spec.ts) demonstrates rating an earlier decision, reopening a disputed delivery, checking the original proof, exchanging messages and recording a resolution. The [service rehearsals](../evals/test_dispatch.py) also leave a depot call unanswered while Otto is down. Dispatch receives one escalation and retains the same authority when Otto returns.
 
 | Worktree | Owner and scope | Acceptance |
 | --- | --- | --- |
@@ -54,7 +54,13 @@ Start from `65a8030`. Rehearse a disputed delivery with an earlier Otto decision
 - `reopen_dispute` and `resolve_dispute` each require a nonblank private `body`. Expose boolean `dispute_open` to both portals. Keep `delivered_at` and original proof intact. An open dispute belongs to Dispatch and allows customer chat and staff replies. Only Dispatch can close it. Keep automation, new bookings and delay texts disabled. Use neutral shared notices. Late scans cannot reopen or settle the dispute.
 - On the simulated clock, escalate an open or claimed overdue access task once, privately. Keep its ID, assignee and permissions. Dispatch sees `task_escalated_at` and the existing `overdue` filter. Use the existing `expire` simulator action to demonstrate this. Premium approval expiry stays strict.
 
-### Following increments
+### Verification
+
+- The platform readiness check now expects schema 9. The upgrade preserved a pending deadline from v7 and an open depot task from v8. The [updated contract](contract.md#phase-3b-feedback-disputes-and-escalation) retains all 20 routes.
+- All 20 .NET tests, 87 offline Python tests, 25 integration scenarios and six Chrome tests passed across isolated projects. A cold-start sign-in timed out in one parallel run. The replacement scenario passed in isolation. The test fixture now allows 15 seconds for sign-in only.
+- Both [live checks](contract.md#phase-3b-live-checks) passed. Ratings are final and hosted export is best effort. The local private record is authoritative. SMS and courier actions remained simulated.
+
+### Phase 4A · next
 
 4A adds controlled two-way Twilio delivery. 4B covers A2A interoperability and hosted deployment. 5 covers context compaction, governed memory, held-out evaluation and article evidence. The [revised specification](otterpost-spec.md) remains the source of acceptance criteria.
 
@@ -62,7 +68,7 @@ Start from `65a8030`. Rehearse a disputed delivery with an earlier Otto decision
 
 | Stream | Can start independently | Depends on |
 | --- | --- | --- |
-| Platform | Operator feedback, dispute reopening and overdue escalation | Stable receipt IDs and assigned case API |
+| Platform | Inbound and outbound channel receipts and reconciliation | Stable message IDs and provider status mapping |
 | Channels | Twilio signature verification, STOP, ambiguity, segment budget and a single armed destination | Dedicated staging account and explicit live-send gate before delivery |
 | Otto | Dispute handling, context rollover and reviewed memory | Held-out evaluation fixtures before promoting any change |
 | Peer | Extend the scoped refund fixture with Agent Card discovery and SDK interoperability | Pin the A2A binding and test a second peer identity |
