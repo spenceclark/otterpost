@@ -34,14 +34,16 @@ public static class SmsChannels
                     await desk.ReceiveSms(form["MessageSid"], body);
             }
             return Results.Text("<Response/>", "application/xml");
-        });
+        }).Accepts<Dictionary<string, string>>("application/x-www-form-urlencoded")
+          .Produces<string>(StatusCodes.Status200OK, "application/xml");
         app.MapPost(Status + "{notificationId:guid}", async (Guid notificationId, HttpContext ctx, Desk desk) =>
         {
             var gateway = RequireTwilio(desk);
             var form = await gateway.Verify(ctx.Request, Status + notificationId.ToString("D"));
             await desk.SmsCallback(notificationId, form["MessageSid"], form.GetValueOrDefault("MessageStatus") ?? "");
             return Results.NoContent();
-        });
+        }).Accepts<Dictionary<string, string>>("application/x-www-form-urlencoded")
+          .Produces(StatusCodes.Status204NoContent);
     }
 
     static TwilioGateway RequireTwilio(Desk desk) =>

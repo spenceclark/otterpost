@@ -74,16 +74,19 @@ jobs:
           npm --prefix web test -- demo.spec.ts
       - name: Verify synthetic signed SMS callbacks with outbound disabled
         env:
+          COMPOSE_PROJECT_NAME: otterpost_sms_check
+          OTTERPOST_PORT: "18474"
           COMPOSE_PROFILES: otto
           OTTO_ENABLED: "true"
           OTTERPOST_E2E: "1"
           OTTERPOST_SMS_FIXTURE: "1"
           COMPOSE_FILE: compose.yaml:evals/compose.sms.yaml
         run: |
-          docker compose up --wait --wait-timeout 120
+          docker compose up --build --wait --wait-timeout 120
           uv run pytest evals/test_twilio.py
       - if: always()
         run: |
           docker compose --profile otto down --volumes
+          docker compose -p otterpost_sms_check --profile otto down --volumes
           docker compose -p otterpost_manual_check down --volumes
           docker compose -p otterpost_upgrade_check down --volumes

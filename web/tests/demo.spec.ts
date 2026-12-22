@@ -102,6 +102,9 @@ test("Dispatch flags one of Sam’s parcels and the open customer page follows t
   await expect(desk.getByRole("button", { name: /OP-1061/ })).toBeVisible();
   await expect(desk.getByRole("button", { name: /OP-1047/ })).toHaveCount(0);
   await expect(desk.getByText("Check entrance with depot").first()).toBeVisible();
+  // The scan changes the queue first. Wait for Otto's subsequent case
+  // version before advancing the shared clock with a versioned command.
+  await expect(desk.getByRole("button", { name: "Claim depot call" })).toBeVisible({ timeout: 15_000 });
   await desk.getByRole("button", { name: /Next morning review/ }).click();
   await expect(desk.getByText("Dispatch needs to check access with the depot.")).toBeVisible({ timeout: 10000 });
   await expect(page.getByText("Morning review")).toHaveCount(0);

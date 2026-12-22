@@ -49,7 +49,7 @@ public sealed partial class Desk
             """, p);
         if (changed > 0 || p.SmsConsent && p.Status != "sent") await Record(p, "OtterPost", reason);
     }
-    async Task<Receipt> Execute(Actor actor, string reference, Input x)
+    internal async Task<Receipt> Execute(Actor actor, string reference, Input x)
     {
         Require(x.RequestId != Guid.Empty && x.Action != null && x.Body?.Length is not > 2000, "Invalid command.", 422);
         var service = actor.Role == "otto";

@@ -100,7 +100,9 @@ has its own decision trace. Trace delivery is best effort. A trace ID
 identifies an export attempt, while the application database records the outcome.
 The commitment retains the original decision trace when a timer fires. Once the
 simulated receipt commits, the worker attaches `simulated_sms_sent` feedback to
-that decision using the receipt UUID as its feedback ID. Dispatch checks the
+that decision using the receipt UUID as its feedback ID. A confirmed Twilio
+send instead attaches `twilio_sms_sent` once using the opaque notification UUID.
+No provider SID, number or message body goes to the feedback endpoint. Dispatch checks the
 operator and case before resolving the private link. Customer responses omit the ID value.
 
 ## Dispatch feedback and disputes

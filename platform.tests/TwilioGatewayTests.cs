@@ -1,3 +1,5 @@
+using Dapper;
+using Npgsql;
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
@@ -80,7 +82,60 @@ public sealed class TwilioGatewayTests
         Assert.Equal(Origin + SmsChannels.Status + op, transport.Callback);
     }
 
-    sealed class Transport(int status = 0) : HttpMessageHandler, IHttpClientFactory
+    sealed class SmsDatabaseFactAttribute : FactAttribute
+    {
+        public SmsDatabaseFactAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("OTTERPOST_SMS_DB_PORT") == null)
+                Skip = "Run via evals/test_twilio.py with a disposable SMS fixture.";
+        }
+    }
+
+    // Called by the signed webhook drill, first on a fresh queue and then
+    // after a fixture reset. No network client can escape this handler.
+    [SmsDatabaseFact]
+    public async Task ConcurrentRelease()
+    {
+        Assert.Equal("1", Environment.GetEnvironmentVariable("OTTERPOST_SMS_FIXTURE"));
+        Assert.Matches("^otterpost_[a-z0-9_]+_check$", Environment.GetEnvironmentVariable("COMPOSE_PROJECT_NAME"));
+        var port = ushort.Parse(Environment.GetEnvironmentVariable("OTTERPOST_SMS_DB_PORT")!);
+        var dsn = $"Host=127.0.0.1;Port={port};Database=otterpost;Username=otterpost_app;Password=local-demo";
+        DefaultTypeMap.MatchNamesWithUnderscores = true;
+        await using var db = new NpgsqlConnection(dsn);
+        var version = await db.QuerySingleAsync<long>("""
+            SELECT control_version FROM cases WHERE id='30000000-0000-4000-8000-000000000001'
+            """);
+        var actor = new Actor(Desk.Workspace, Guid.Parse("20000000-0000-4000-8000-000000000003"), "Robin Lee", "operator");
+        var transport = new Transport(0, SmsPolicy.DelayText);
+        var settings = Config(("OTTO_ENABLED", "true"), ("SMS_DAILY_SEGMENT_LIMIT", "1"));
+        async Task<Receipt> Release(Input input)
+        {
+            await using var connection = new NpgsqlConnection(dsn);
+            var desk = new Desk(connection, settings, transport) { Sms = SmsChannels.Create(settings, transport) };
+            return await desk.Execute(actor, "OP-1047", input);
+        }
+        var request = new Input(Guid.NewGuid(), "release_sms", version, Generation: 1);
+        if (Environment.GetEnvironmentVariable("OTTERPOST_SMS_SPENT_ARM") is string used)
+        {
+            // A fresh arm cannot bypass the day cap. A larger budget cannot reuse an arm.
+            await Assert.ThrowsAsync<Problem>(() => Release(request));
+            settings["LIVE_SMS_ARM_ID"] = used;
+            settings["SMS_DAILY_SEGMENT_LIMIT"] = "2";
+            await Assert.ThrowsAsync<Problem>(() => Release(request));
+            Assert.Equal(0, transport.Calls);
+            return;
+        }
+        await Assert.ThrowsAsync<Problem>(() => Release(request with { Generation = 2 }));
+        var results = await Task.WhenAll(Release(request), Release(request));
+        Assert.Equal(results[0], results[1]);
+        Assert.Equal(1, transport.Calls);
+        Assert.Equal("uncertain", await db.QuerySingleAsync<string>("SELECT status FROM sms_outbox"));
+        Assert.Equal(1, await db.QuerySingleAsync<long>("""
+            SELECT sum(segments) FROM sms_segment_spend WHERE billing_day=(clock_timestamp() AT TIME ZONE 'UTC')::date
+            """));
+    }
+
+    sealed class Transport(int status = 0, string expectedBody = "OtterPost: test") : HttpMessageHandler, IHttpClientFactory
     {
         public int Calls;
         public string Callback;
@@ -91,14 +146,14 @@ public sealed class TwilioGatewayTests
         }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            Calls++;
+            Interlocked.Increment(ref Calls);
             Assert.Equal(HttpMethod.Post, request.Method);
             Assert.Equal($"https://api.twilio.com/2010-04-01/Accounts/{Account}/Messages.json", request.RequestUri!.ToString());
             Assert.Equal("Basic", request.Headers.Authorization!.Scheme);
             var form = System.Web.HttpUtility.ParseQueryString(await request.Content!.ReadAsStringAsync(token));
             Assert.Equal(Phone, form["To"]);
             Assert.Equal("+447700900456", form["From"]);
-            Assert.Equal("OtterPost: test", form["Body"]);
+            Assert.Equal(expectedBody, form["Body"]);
             Callback = form["StatusCallback"];
             if (status == 0) throw new TaskCanceledException();
             return new HttpResponseMessage((HttpStatusCode)status)

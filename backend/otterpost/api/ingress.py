@@ -105,7 +105,11 @@ async def ingest(event: Event, request: Request) -> dict[str, bool]:
     if fresh and feedback:
         app.state.planner.traces.operator_feedback(feedback, event.causation_id)
     elif fresh and event.event_type == "sms.receipt":
-        app.state.planner.traces.receipt(UUID(event.payload["trace_id"]), event.causation_id)
+        app.state.planner.traces.receipt(
+            UUID(event.payload["trace_id"]),
+            event.causation_id,
+            twilio=event.payload.get("provider") == "twilio",
+        )
     return {"accepted": True}
 
 

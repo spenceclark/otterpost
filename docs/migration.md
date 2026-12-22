@@ -46,6 +46,10 @@ In the outage drill, Robin took over and replied while Python was stopped. Deliv
 
 ## Upgrade and rollback
 
+[010](../db/migrations/010_sms.sql) retains existing outbox generations as simulated and adds notification IDs, provider receipts and a separate spend ledger. [011](../db/migrations/011_inbound.sql) adds inbound deduplication, pending replies and account opt-outs. The matched platform requires schema 11. Keep outbound disabled during migration. Existing simulator consent cannot authorise the new channel.
+
+For a filming stack, preserve the database and avoid resetting fixtures while messages are outstanding. A reset retains provider intake keys, real opt-outs and spend, but removes case history and callback targets. Before a rollback, stop sends and reconcile provider activity since the backup. Restoring a snapshot can also roll back opt-outs, authorisations and spend. Restore these protections before enabling outbound again.
+
 For an empty demo use a new Compose project and the [runbook](../README.md#start-locally). The recording reset is destructive to its fixture. Never use it as an upgrade step.
 
 **Storage map.** Keep the existing operations schema name `otterpost` and SQL history 001–007. EF maps existing accounts. SQL remains the sole schema owner. [008](../db/migrations/008_platform.sql) moves the inbox, batches, runs, case sessions and inference ledger into `otto`, removes cross-service constraints, carries over lease generations, backfills trace references and mirrors outstanding inbox work as already delivered. Checkpoint rows stay in `checkpoints`. Otto's [own history](../db/otto.sql) starts at 1. There were no v7 approval tasks or pending native interrupts to transfer.

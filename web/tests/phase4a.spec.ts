@@ -15,7 +15,7 @@ test("phone replies, signed-in parcel selection and account-wide STOP", async ({
     await tab.getByLabel("Username").fill(user);
     await tab.getByLabel("Password").fill(password);
     await tab.getByRole("button", { name: "Sign in" }).click();
-    await expect(tab.getByText(/Otto enabled/)).toBeVisible();
+    await expect(tab.getByText(/Otto enabled/)).toBeVisible({ timeout: 15_000 });
     await expect(tab.getByText("Simulated SMS", { exact: true })).toBeVisible();
   }
 

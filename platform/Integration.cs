@@ -57,13 +57,16 @@ public sealed partial class Desk
         Require(p.AutomationEnabled && p.Owner == "otto" && p.DeliveredAt == null, "No active assignment.", 404);
         p.CustomerName = "Customer";
         p.Timeline = (await db.QueryAsync<Entry>("""
-            SELECT sequence,occurred_at,CASE WHEN source IN ('Otto','Depot','Courier','Simulated SMS') THEN source ELSE 'Participant' END AS source,body
+            SELECT sequence,occurred_at,CASE WHEN source IN ('Otto','Depot','Courier','Simulated SMS','Twilio SMS','SMS status') THEN source ELSE 'Participant' END AS source,body
             FROM timeline WHERE workspace_id=@Workspace AND case_id=@Id AND audience='shared'
             ORDER BY sequence DESC LIMIT 12
             """, p)).Reverse().ToList();
         List<string> actions = ["reply", "review"];
-        if (p.SmsConsent && p.CanPlan) actions.Add("schedule");
-        if (p.Status == "scheduled" && p.FiredAt != null && p.SmsConsent) actions.Add("send");
+        if (p.SmsConsent && p.SmsEnrolled && !p.SmsOptedOut && p.SmsMode != "disabled" && p.SmsEnrollment == Sms.EnrollmentId)
+        {
+            if (p.CanPlan) actions.Add("schedule");
+            if (p.Status == "scheduled" && p.FiredAt != null) actions.Add("send");
+        }
         var options = Policy.DeliveryOptions(p, automated: true);
         if (Policy.CanAssist(p)) actions.Add("assist");
         if (options.Length > 0) actions.Add("book");

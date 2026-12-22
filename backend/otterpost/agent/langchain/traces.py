@@ -108,9 +108,11 @@ class Traces:
             # A telemetry outage must not repeat a model call or business action.
             logger.warning("Trace export skipped (%s)", type(exc).__name__)
 
-    def receipt(self, trace_id: UUID, receipt_id: UUID) -> None:
-        """Attach delivery feedback only after the simulated mailbox has committed."""
-        self._queue_feedback(trace_id, receipt_id, "simulated_sms_sent", 1)
+    def receipt(self, trace_id: UUID, receipt_id: UUID, *, twilio: bool = False) -> None:
+        """Link the first confirmed send to its promise without exporting a provider SID."""
+        self._queue_feedback(
+            trace_id, receipt_id, "twilio_sms_sent" if twilio else "simulated_sms_sent", 1
+        )
 
     def operator_feedback(self, feedback: OperatorFeedback, receipt_id: UUID) -> None:
         """Dispatch alone maps a rated decision to its original private run."""
@@ -121,7 +123,7 @@ class Traces:
         self,
         trace_id: UUID,
         receipt_id: UUID,
-        key: Literal["simulated_sms_sent", "operator_helpful"],
+        key: Literal["simulated_sms_sent", "twilio_sms_sent", "operator_helpful"],
         score: int,
     ) -> None:
         # Keep the same bounded exporter for both kinds of feedback. Only

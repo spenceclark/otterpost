@@ -59,7 +59,6 @@ public sealed partial class Desk
         public Guid NotificationId { get; set; }
         public bool Automated { get; set; }
         public long Assignment { get; set; }
-        public DateTime BillingDay { get; set; }
     }
 
     // The portal gets this check as a hint. The command repeats it under
@@ -69,7 +68,7 @@ public sealed partial class Desk
         if (Sms.Mode != "live" || Sms.ArmId == null) return null;
         var pending = await db.QuerySingleOrDefaultAsync<Release>("""
             WITH today AS (SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date AS billing_day)
-            SELECT o.notification_id, o.automated, o.assignment, today.billing_day
+            SELECT o.notification_id, o.automated, o.assignment
             FROM sms_outbox o JOIN commitments f ON (f.workspace_id,f.id,f.generation) =
               (o.workspace_id,o.commitment_id,o.generation) CROSS JOIN today
             WHERE f.workspace_id=@Workspace AND f.case_id=@Id AND f.generation=@Generation
@@ -84,10 +83,16 @@ public sealed partial class Desk
     async Task<Guid> ReserveSms(Parcel p, Actor actor, Guid receipt)
     {
         var release = await Releasable(p) ?? throw new Problem(409, "SMS release unavailable. Check consent, tracking, authorisation and daily limit.");
+        // Evaluate the cap and the charged date in the same SQL statement,
+        // even when the eligibility check was just before UTC midnight.
         Require(await db.ExecuteAsync("""
+            WITH today AS (SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date AS billing_day)
             INSERT INTO sms_segment_spend(arm_id,notification_id,billing_day,segments)
-            VALUES(@ArmId,@NotificationId,@BillingDay,1) ON CONFLICT DO NOTHING
-            """, new { Sms.ArmId, release.NotificationId, release.BillingDay }) == 1);
+            SELECT @ArmId,@NotificationId,today.billing_day,1 FROM today
+            WHERE (SELECT coalesce(sum(segments),0) FROM sms_segment_spend
+                   WHERE billing_day=today.billing_day) < @DailySegments
+            ON CONFLICT DO NOTHING
+            """, new { Sms.ArmId, release.NotificationId, Sms.DailySegments }) == 1);
         // Once this transaction commits a crash could mean provider acceptance.
         // Mark the one-shot commitment consumed, but report its independent
         // SMS outcome as uncertain until a response or signed callback arrives.
@@ -110,13 +115,14 @@ public sealed partial class Desk
             // even if the process dies before this method returns.
             return;
         }
-        if (result.Status != "uncertain")
+        if (result.Status != "uncertain" || result.Sid != null)
             await ApplySmsStatus(notificationId, result.Sid, result.Status);
     }
 
     public Task SmsCallback(Guid notificationId, string sid, string status)
     {
         Require(!string.IsNullOrWhiteSpace(sid), "Missing SMS reference.", 422);
+        Require(status != "uncertain", "Unknown SMS status.", 422);
         return ApplySmsStatus(notificationId, sid, status);
     }
 
@@ -126,7 +132,7 @@ public sealed partial class Desk
         await using var tx = await db.BeginTransactionAsync();
         await Lock();
         var operation = await db.QuerySingleOrDefaultAsync<Operation>("""
-            SELECT o.provider_sid,o.status,o.body,c.workspace_id AS workspace,c.id,
+            SELECT o.provider_sid,o.status,o.body,c.workspace_id AS workspace,c.id,s.reference,f.trace_id,
                 EXISTS(SELECT FROM sms_status_events WHERE notification_id=@notificationId
                        AND status IN ('sent','delivered','read')) AS published
             FROM sms_outbox o JOIN commitments f ON (f.workspace_id,f.id)=(o.workspace_id,o.commitment_id)
@@ -147,6 +153,9 @@ public sealed partial class Desk
                       AND NOT EXISTS (SELECT FROM sms_outbox WHERE provider_sid=@sid)
                     """, new { sid, notificationId }) == 1, "SMS identity already linked.");
         }
+        // Even an unfamiliar provider response can contain a usable SID.
+        // Bind it without inventing a status or regressing an earlier callback.
+        if (status == "uncertain") { await tx.CommitAsync(); return; }
         var next = SmsPolicy.Advance(operation.Status, status);
         await db.ExecuteAsync("""
             INSERT INTO sms_status_events(notification_id,status) VALUES(@notificationId,@status) ON CONFLICT DO NOTHING
@@ -154,9 +163,14 @@ public sealed partial class Desk
         if (next != null)
         {
             await db.ExecuteAsync("UPDATE sms_outbox SET status=@next WHERE notification_id=@notificationId", new { next, notificationId });
-            var p = new Parcel { Workspace = operation.Workspace, Id = operation.Id };
+            var p = new Parcel { Workspace = operation.Workspace, Id = operation.Id, Reference = operation.Reference };
             if (next is "sent" or "delivered" && !operation.Published)
-                await Record(p, "Twilio SMS", operation.Body);
+            {
+                await Record(p, "Twilio SMS", operation.Body, trace: operation.TraceId);
+                if (operation.TraceId != null)
+                    await Event(p, "sms.receipt", SystemActor, notificationId,
+                        new { trace_id = operation.TraceId, provider = "twilio" });
+            }
             await Record(p, "SMS status", next switch
             {
                 "sent" => "Delay text sent.",
@@ -172,6 +186,8 @@ public sealed partial class Desk
     {
         public Guid Workspace { get; set; }
         public Guid Id { get; set; }
+        public string Reference { get; set; } = "";
+        public Guid? TraceId { get; set; }
         public string? ProviderSid { get; set; }
         public bool Published { get; set; }
         public string Status { get; set; } = "";

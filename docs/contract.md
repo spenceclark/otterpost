@@ -86,6 +86,19 @@ To investigate a fresh run, open the promise trace as Dispatch. Match its `event
 
 The [feedback rehearsal](../evals/test_dispatch.py) rated a previous decision after delivery and replayed the case events. LangSmith returned one `operator_helpful` score of 0 on that trace with the correct receipt ID and no comment. The restart scenario also verified the three original decisions and simulated SMS feedback. Together these checks recorded eight settled OpenRouter calls costing USD 0.000244331. All 18 observed LangSmith requests succeeded on expected routes without deprecation warnings.
 
+### Phase 4A SMS
+
+The [22-path schema](phase4a-openapi.json) adds two form POSTs. The [SMS runbook](sms.md) describes authentication and state transitions. Session and parcel snapshots include `sms_mode`. Parcels expose the masked `sms_contact` for enrolled accounts, `sms_opted_out`, `sms_status`, customer-only `sms_clarification` and operator-only `can_release_sms`. These last two flags default to false for other audiences.
+
+| Actor | Command | Result |
+| --- | --- | --- |
+| Customer | `sms_reply` with body in the simulator | Routes by account. One open case receives the message. Multiple open cases require selection. |
+| Customer | `sms_select` on an eligible parcel | Links the oldest pending text in the current enrolment to this case. |
+| Customer | `sms_stop` | Opts out across the account and cancels outstanding texts. |
+| Dispatch | `release_sms` with generation | Reserves a single previously queued text. No destination or message input. |
+
+Use the existing authenticated commands, CSRF, request ID and expected version. A repeated identical command returns its saved receipt. The status of that command is separate from the SMS outcome. Otto can propose a delay text through `send`. Only Dispatch can release it. An accepted inbound reply creates the same customer event as web chat, with `channel=sms` and a body. No SMS text can authorise a privileged action.
+
 ### Refund desk fixture
 
 The [scripted peer](../evals/refund_desk.py) uses a separate token and has no database or platform credentials. It sends `POST /peer/tasks` to Otto with a UUID message_id and the one permitted reference OP-1047. The 202 response carries a task_id. Retry the same message to obtain the same task during the assignment. Poll `GET /peer/tasks/{task_id}` for a status and at most one scan state. Otto checks current eligibility on submission and retrieval and uses its regular case lease to answer without a model call. Staff takeover revokes access to the result. The fixture exercises the seventh trigger. Agent Card discovery and A2A SDK interoperability remain future work.

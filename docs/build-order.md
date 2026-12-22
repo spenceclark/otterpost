@@ -60,9 +60,9 @@ All three branches started from the shared plan at `68569f7` and are integrated 
 - All 20 .NET tests, 87 offline Python tests, 25 integration scenarios and six Chrome tests passed across isolated projects. A cold-start sign-in timed out in one parallel run. The replacement scenario passed in isolation. The test fixture now allows 15 seconds for sign-in only.
 - Both [live checks](contract.md#phase-3b-live-checks) passed. Ratings are final and hosted export is best effort. The local private record is authoritative. SMS and courier actions remained simulated.
 
-## Phase 4A · Controlled two-way SMS · in progress
+## Phase 4A · Controlled two-way SMS · integrated, carrier test pending
 
-Start at `ce23f52`. Keep the simulated mailbox as the default and treat a provider receipt separately from delivery proof. Rehearse the same promise, a verified inbound reply, two open parcels, opt-out before send, duplicate events and an ambiguous provider timeout. No real SMS is needed to run these checks.
+The three worktrees started from the shared plan at `6a2324b` and are integrated on `codex/runtime`. The [SMS runbook](sms.md) covers the simulated phones, signed fixture and separate filming setup. The [contract](contract.md#phase-4a-sms) covers all 22 platform routes. Use schema 11 and the matched platform, portal and Otto builds.
 
 | Worktree | Scope | Verification |
 | --- | --- | --- |
@@ -78,6 +78,14 @@ Start at `ce23f52`. Keep the simulated mailbox as the default and treat a provid
 - Keep existing commitment statuses. Add parcel fields `sms_mode` (simulated, disabled or live), `sms_contact` (masked), `sms_status`, `sms_opted_out`, `sms_clarification` and `can_release_sms`. Expose no provider identifiers. Use customer commands `sms_reply`, `sms_stop` and `sms_select` with request ID and expected version. Dispatch alone may submit `release_sms` with a matching generation for one eligible queued text. Clock advances, replay and agent commands cannot release live texts.
 - Keep live sends off in Compose and CI. A live release requires deployment opt-in, a server-side one-use authorisation, fresh evidence, current consent, matching ownership and real UTC budget. A timeout after submission is uncertain. Reconcile it using signed callbacks. Never retry an ambiguous submission.
 
+### Verification
+
+- The [browser journeys](../web/tests/phase4a.spec.ts) cover a simulated delay text, SMS reply, choosing between two open cases, account-wide STOP and the Dispatch release flow. The release journey intercepts API calls in the browser.
+- The [signed rehearsal](../evals/test_twilio.py) uses real Postgres and an in-memory provider transport. Concurrent retries produced one HTTP submission and one charge. A signed callback reconciled a lost response. Duplicate and older statuses left one sent message and no parcel proof. Demo reset retained the charge, used arm, provider deduplication keys and opt-out.
+- The v7 to v11 upgrade preserved the pending commitment. All 22 recording scenarios, three Dispatch scenarios, two simulated SMS scenarios, the signed rehearsal and eight browser journeys passed. The offline suites passed 52 .NET tests and 92 Python tests. The separate .NET release test ran inside the signed rehearsal.
+- The live OpenRouter and LangSmith redelivery scenario verified five metadata-only decision traces and simulated receipt feedback. Across Alex and Sam, 12 settled calls cost USD 0.000321005. SMS and courier effects stayed simulated.
+- No live Twilio traffic. Confirm the account, two-way number, HTTPS hooks and the author's opt-in before the single real carrier rehearsal. This remains the outstanding 4A check.
+
 ### Following increments
 
 4B covers A2A interoperability and hosted deployment. 5 covers context compaction, governed memory, held-out evaluation and article evidence. The [revised specification](otterpost-spec.md) remains the source of acceptance criteria.
@@ -86,8 +94,8 @@ Start at `ce23f52`. Keep the simulated mailbox as the default and treat a provid
 
 | Stream | Can start independently | Depends on |
 | --- | --- | --- |
-| Platform | Inbound and outbound channel receipts and reconciliation | Stable message IDs and provider status mapping |
-| Channels | Twilio signature verification, STOP, ambiguity, segment budget and a single armed destination | Dedicated staging account and explicit live-send gate before delivery |
+| Platform | Reconcile any unresolved SMS submission against provider records | Dedicated account and a retained notification history |
+| Channels | Rehearse the real two-way phone journey | Eligible UK number, HTTPS ingress, opted-in destination and one explicit release |
 | Otto | Dispute handling, context rollover and reviewed memory | Held-out evaluation fixtures before promoting any change |
 | Peer | Extend the scoped refund fixture with Agent Card discovery and SDK interoperability | Pin the A2A binding and test a second peer identity |
 | Hosting | Harden both images and migrations for private networking, TLS and rotation | Disable simulator controls, remove fixed fixture credentials and verify backup restore |

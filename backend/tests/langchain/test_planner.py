@@ -270,6 +270,7 @@ def test_reject_untrusted_reply_after_a_valid_read(monkeypatch, args):
     ("rating", "key", "score"),
     [
         (None, "simulated_sms_sent", 1),
+        (None, "twilio_sms_sent", 1),
         ("helpful", "operator_helpful", 1),
         ("needs_review", "operator_helpful", 0),
     ],
@@ -304,7 +305,7 @@ def test_receipt_feedback_serializes_project_and_stable_receipt_id(monkeypatch, 
         exporter = traces.Traces(settings)
         for _ in range(2):
             if rating is None:
-                exporter.receipt(trace_id, receipt_id)
+                exporter.receipt(trace_id, receipt_id, twilio=key == "twilio_sms_sent")
             else:
                 feedback = OperatorFeedback(trace_id=trace_id, rating=rating)
                 exporter.operator_feedback(feedback, receipt_id)

@@ -1,0 +1,16 @@
+# Synthetic signatures for disposable stacks only. No provider requests.
+services:
+  db:
+    # Only the integration fixture exposes Postgres, on a random loopback port.
+    ports: ["127.0.0.1::5432"]
+  backend:
+    environment:
+      SMS_PROVIDER: twilio
+      LIVE_SMS_ENABLED: "false"
+      TWILIO_ACCOUNT_SID: AC00000000000000000000000000000000
+      TWILIO_AUTH_TOKEN: "00000000000000000000000000000000"
+      TWILIO_FROM_NUMBER: "+447700900456"
+      LIVE_SMS_ALLOWLIST: "+447700900123"
+      TWILIO_CUSTOMER: alex
+      TWILIO_PUBLIC_ORIGIN: https://demo.example.org
+      CI: "true"

@@ -33,6 +33,12 @@ The local HTTP build sets the Secure flag only over HTTPS. API limits are per pr
 and client address, with 20 logins, 60 other writes and 400 reads per minute.
 
 
+## Try the phone inbox
+
+Open **Alex’s phone** on My parcel. Request a delay text, advance to the check in Dispatch and reply in the simulated inbox. Sam has two open parcels. Send a simulated SMS as Sam and use the parcel picker to link it to one conversation. **Stop texts for all parcels** cancels pending messages across that account.
+
+The default stack cannot send real SMS. The [SMS runbook](docs/sms.md) covers the isolated signed-webhook drill, deployment settings and recovery from lost provider responses.
+
 ## Record three scenes
 
 Use a **separate recording stack**. All three examples below share this shell and use [My parcel](http://localhost:18480/) and [Dispatch](http://localhost:18480/dispatch). Each reset clears only this stack’s synthetic case history, sessions, messages, receipts and threads. The inference ledger survives a reset. Allow the workspace to go idle and close the two tabs before a reset. Sign in again afterward.
@@ -200,6 +206,7 @@ $env:OTTO_ENABLED = "true"
 $env:OTTERPOST_E2E = "1"
 $env:OTTERPOST_PHASE3A = "1"
 $env:OTTERPOST_PHASE3B = "1"
+$env:OTTERPOST_PHASE4A = "1"
 docker compose up --build --wait --wait-timeout 120
 uv run pytest evals -v
 Push-Location web
@@ -208,6 +215,8 @@ npm test -- phase3a.spec.ts
 Pop-Location
 docker compose run --rm --no-deps migrate /db/reset-demo.sql
 npm --prefix web test -- phase3b.spec.ts
+docker compose run --rm --no-deps migrate /db/reset-demo.sql
+npm --prefix web test -- phase4a.spec.ts
 docker compose run --rm --no-deps migrate /db/reset-demo.sql
 Push-Location web
 npm test -- demo.spec.ts
