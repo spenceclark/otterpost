@@ -101,6 +101,29 @@ simulated receipt commits, the worker attaches `simulated_sms_sent` feedback to
 that decision using the receipt UUID as its feedback ID. Dispatch checks the
 operator and case before resolving the private link. Customer responses omit the ID value.
 
+## Dispatch feedback and disputes
+
+Dispatch stores the rating and optional correction locally. For a traced
+decision, the authenticated platform sends `operator.feedback` with just the
+original trace UUID and a rating. The [subscriber](../../api/ingress.py)
+checks provenance and rejects unknown fields. The [inbox](../../runtime/reviews.py)
+stores an already-processed marker with an empty payload. Its event ID and
+namespaced receipt ID prevent replays from exporting another rating. No model
+call, graph checkpoint or operational command follows a rating.
+
+After that commit, [traces.py](traces.py) queues optional LangSmith feedback
+on the original run. The `operator_helpful` score is 1 for `helpful` and 0 for
+`needs_review`. Only the platform chooses the run. The receipt UUID is the
+feedback ID. The exporter reuses the same v2 project lookup and bounded
+background queue as SMS feedback. If export fails or tracing is disabled,
+Dispatch retains the authoritative record. Private corrections stay there.
+
+The disputed-proof skill covers conflicting scans on an assigned case. Once
+Dispatch explicitly reopens a delivery dispute, the [worker](../../runtime/worker.py)
+and [run context](../harness.py) deny automation even with a stale Otto owner
+flag. Existing journal recovery still checks the original request with the
+platform, which enforces the current assignment and case version.
+
 ## Daily inference spend
 
 The graph asks the [ledger](../../adapters/spend.py) for a reservation before

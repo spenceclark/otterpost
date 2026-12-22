@@ -10,7 +10,9 @@ from uuid import UUID
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, PlainTextResponse
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
@@ -60,6 +62,15 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 app.include_router(router)
 
 
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    # FastAPI normally echoes invalid input. The platform may have included
+    # sensitive text in an unexpected field before our event handler even runs.
+    if request.url.path == "/events":
+        return JSONResponse({"detail": "Invalid event envelope"}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
+
+
 def authenticate(request: Request) -> None:
     if not compare_digest(
         request.headers.get("authorization", "").encode(), app.state.auth.encode()
@@ -79,13 +90,21 @@ async def ready() -> dict[str, bool]:
 @app.post("/events")
 async def ingest(event: Event, request: Request) -> dict[str, bool]:
     authenticate(request)
+    try:
+        feedback = event.operator_feedback()
+    except ValueError:
+        # Never echo a malformed private comment in a validation error.
+        raise HTTPException(422, "Invalid operator feedback") from None
     async with app.state.pool.connection() as db:
         # Retain only a valid W3C trace parent, never arbitrary incoming headers.
         parent = request.headers.get("traceparent", "")
-        if re.fullmatch(r"00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]", parent):
+        if not feedback and re.fullmatch(r"00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]", parent):
             event.payload["_traceparent"] = parent
         fresh = await accept(db, event)
-    if fresh and event.event_type == "sms.receipt":
+    # Optional exports follow the commit. A duplicate cannot enqueue another.
+    if fresh and feedback:
+        app.state.planner.traces.operator_feedback(feedback, event.causation_id)
+    elif fresh and event.event_type == "sms.receipt":
         app.state.planner.traces.receipt(UUID(event.payload["trace_id"]), event.causation_id)
     return {"accepted": True}
 

@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from datetime import UTC, datetime
+from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -10,7 +11,7 @@ from langsmith import Client
 
 from otterpost.agent.harness import RunContext
 from otterpost.agent.langchain.models import AgentSettings
-from otterpost.domain.contracts import Execution
+from otterpost.domain.contracts import Execution, OperatorFeedback
 
 logger = logging.getLogger(__name__)
 
@@ -109,9 +110,25 @@ class Traces:
 
     def receipt(self, trace_id: UUID, receipt_id: UUID) -> None:
         """Attach delivery feedback only after the simulated mailbox has committed."""
+        self._queue_feedback(trace_id, receipt_id, "simulated_sms_sent", 1)
+
+    def operator_feedback(self, feedback: OperatorFeedback, receipt_id: UUID) -> None:
+        """Dispatch alone maps a rated decision to its original private run."""
+        score = 1 if feedback.rating == "helpful" else 0
+        self._queue_feedback(feedback.trace_id, receipt_id, "operator_helpful", score)
+
+    def _queue_feedback(
+        self,
+        trace_id: UUID,
+        receipt_id: UUID,
+        key: Literal["simulated_sms_sent", "operator_helpful"],
+        score: int,
+    ) -> None:
+        # Keep the same bounded exporter for both kinds of feedback. Only
+        # opaque IDs, a fixed key and a numeric score reach the SDK.
         if self.client is None or len(self.tasks) >= 8:
             return
-        task = asyncio.create_task(self._feedback(trace_id, receipt_id))
+        task = asyncio.create_task(self._feedback(trace_id, receipt_id, key, score))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
 
@@ -124,7 +141,7 @@ class Traces:
                 self._project_id = await resolve_project_id(self.client, self.project)
             return self._project_id
 
-    async def _feedback(self, trace_id: UUID, receipt_id: UUID) -> None:
+    async def _feedback(self, trace_id: UUID, receipt_id: UUID, key: str, score: int) -> None:
         if self.client is None:
             return
         try:
@@ -134,15 +151,15 @@ class Traces:
             await asyncio.to_thread(
                 self.client.create_feedback,
                 trace_id,
-                "simulated_sms_sent",
+                key,
                 session_id=project_id,
-                score=1,
+                score=score,
                 feedback_id=receipt_id,
                 stop_after_attempt=3,
                 extend_trace_retention=False,
             )
         except Exception as exc:  # noqa: BLE001 - never retry the business action
-            logger.warning("Receipt export skipped (%s)", type(exc).__name__)
+            logger.warning("Feedback export skipped (%s)", type(exc).__name__)
 
     async def url(self, trace_id: UUID) -> str | None:
         """Resolve an authenticated UI link on demand. Never create a public share."""

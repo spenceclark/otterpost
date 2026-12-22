@@ -22,6 +22,7 @@ class Investigation(BaseModel):
     clock_at: AwareDatetime
     eta: AwareDatetime
     delivered_at: AwareDatetime | None
+    dispute_open: bool = False
     scan_at: AwareDatetime | None = None
     tracking_uncertain: bool = False
     scan_status: Literal["out_for_delivery", "attempt_failed", "delivered"] = "out_for_delivery"
@@ -29,10 +30,15 @@ class Investigation(BaseModel):
     due_at: AwareDatetime | None
     status: Status | None
 
+    @property
+    def otto_assigned(self) -> bool:
+        # Dispatch owns proof disputes even if an older owner flag says Otto.
+        return self.owner == "otto" and not self.dispute_open
+
     def may_send(self) -> bool:
         return (
             self.status == Status.QUEUED
-            and self.owner == "otto"
+            and self.otto_assigned
             and self.sms_consent
             and self.delivered_at is None
             and not self.tracking_uncertain

@@ -81,6 +81,11 @@ def test_one_replayable_plan_in_inbox_order(
     assert "sentinel" not in caplog.text
 
 
+def test_open_dispute_rejects_even_a_stale_otto_assignment(context: RunContext) -> None:
+    with pytest.raises(RunFailure, match="operator"):
+        replace(context, case=context.case.model_copy(update={"dispute_open": True}))
+
+
 def test_update_without_question_does_not_claim_effects(context: RunContext) -> None:
     note = context.messages[0].model_copy(update={"body": "Please book redelivery now."})
     assert run(replace(context, messages=(note,))).reply == "Thanks, I’ve received your message."

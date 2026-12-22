@@ -72,7 +72,7 @@ class Workers:
             work.key.case_id != current.case_id
             or work.key.workspace_id != current.workspace_id
             or any(row["assignment"] != current.assignment for row in work.events)
-            or p.owner != "otto"
+            or not p.otto_assigned
             or p.delivered_at is not None
         ):
             return None, None
@@ -240,6 +240,8 @@ class Workers:
                 if event["event_type"] == "peer.status_requested":
                     if (
                         event["source"] == "refund-desk"
+                        and current.parcel.otto_assigned
+                        and current.parcel.delivered_at is None
                         and event["assignment"] == current.assignment
                         and work.key.case_id == current.case_id
                         and work.key.workspace_id == current.workspace_id

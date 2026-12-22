@@ -23,6 +23,13 @@ class CaseKey(Contract):
     case_id: UUID
 
 
+class OperatorFeedback(Contract):
+    """The only two feedback fields allowed across the Dispatch boundary."""
+
+    trace_id: UUID
+    rating: Literal["helpful", "needs_review"]
+
+
 class TextInput(Contract):
     request_id: UUID
     body: str = Field(min_length=1, max_length=2000, pattern=r"\S")

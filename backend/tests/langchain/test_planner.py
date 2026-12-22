@@ -22,7 +22,7 @@ from otterpost.agent.langchain import traces
 from otterpost.agent.langchain.graph import reported_cost
 from otterpost.agent.langchain.models import AgentSettings, ScriptedChat, build_model
 from otterpost.agent.langchain.planner import OttoPlanner, config
-from otterpost.domain.contracts import CaseKey, CustomerMessage
+from otterpost.domain.contracts import CaseKey, CustomerMessage, OperatorFeedback
 from otterpost.domain.promise import Entry, Snapshot
 from otterpost.runtime.batches import Batch
 from pydantic import SecretStr
@@ -266,7 +266,15 @@ def test_reject_untrusted_reply_after_a_valid_read(monkeypatch, args):
         asyncio.run(OttoPlanner(offline(), InMemorySaver())(make_batch()))
 
 
-def test_receipt_feedback_serializes_project_and_stable_receipt_id(monkeypatch):
+@pytest.mark.parametrize(
+    ("rating", "key", "score"),
+    [
+        (None, "simulated_sms_sent", 1),
+        ("helpful", "operator_helpful", 1),
+        ("needs_review", "operator_helpful", 0),
+    ],
+)
+def test_receipt_feedback_serializes_project_and_stable_receipt_id(monkeypatch, rating, key, score):
     project_id, trace_id, receipt_id = uuid4(), uuid4(), uuid4()
     requests = []
 
@@ -294,8 +302,12 @@ def test_receipt_feedback_serializes_project_and_stable_receipt_id(monkeypatch):
 
     async def check():
         exporter = traces.Traces(settings)
-        exporter.receipt(trace_id, receipt_id)
-        exporter.receipt(trace_id, receipt_id)
+        for _ in range(2):
+            if rating is None:
+                exporter.receipt(trace_id, receipt_id)
+            else:
+                feedback = OperatorFeedback(trace_id=trace_id, rating=rating)
+                exporter.operator_feedback(feedback, receipt_id)
         await exporter.close()
 
     asyncio.run(check())
@@ -307,7 +319,10 @@ def test_receipt_feedback_serializes_project_and_stable_receipt_id(monkeypatch):
         assert method == "POST" and url.endswith("/feedback")
         assert body["session_id"] == str(project_id) and "project_id" not in body
         assert body["id"] == str(receipt_id) and body["run_id"] == str(trace_id)
-        assert body["key"] == "simulated_sms_sent" and body["score"] == 1
+        assert body["key"] == key and body["score"] == score
+        assert not body.get("comment") and not body.get("value")
+        if rating:
+            assert rating not in str({k: v for k, v in body.items() if k != "key"})
         assert body["extend_trace_retention"] is False
         assert "fixture-key" not in str(body)
 
@@ -345,7 +360,9 @@ def test_project_lookup_recovers_and_is_shared_by_receipts_and_links(monkeypatch
 
     async def check():
         exporter = traces.Traces(settings)
-        exporter.receipt(trace_id, receipt_id)
+        exporter.operator_feedback(
+            OperatorFeedback(trace_id=trace_id, rating="needs_review"), receipt_id
+        )
         await asyncio.gather(*exporter.tasks)
         client.create_feedback.assert_not_called()
         assert await exporter.url(trace_id) == url
