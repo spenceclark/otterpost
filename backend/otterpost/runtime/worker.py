@@ -1,26 +1,27 @@
-"""Two short transactions for the local, single-case recording fixture."""
+"""Two short transactions for each due follow-up."""
 
 from otterpost.adapters.postgres import Connection, cancel, load, record
 from otterpost.agent.scripted import delay_message
+from otterpost.domain.contracts import CaseKey
 from otterpost.domain.promise import Status
-from otterpost.simulation.fixture import CASE, WORKSPACE
 
 
 async def tick(db: Connection) -> None:
     cursor = await db.execute(
         """
-        SELECT c.id FROM otterpost.cases c
+        SELECT c.workspace_id, c.id AS case_id FROM otterpost.cases c
         JOIN otterpost.workspaces w ON w.id = c.workspace_id
         JOIN otterpost.commitments f ON (f.workspace_id, f.case_id) = (c.workspace_id, c.id)
-        WHERE c.workspace_id = %s AND c.id = %s AND f.status IN ('scheduled','queued')
+        WHERE c.owner = 'otto' AND c.resolved_at IS NULL AND f.status IN ('scheduled','queued')
             AND f.due_at <= w.clock_at
-        FOR UPDATE OF c SKIP LOCKED
+        ORDER BY f.due_at, c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED
         """,
-        (WORKSPACE, CASE),
     )
-    if not await cursor.fetchone():
+    row = await cursor.fetchone()
+    if not row:
         return
-    case = await load(db)
+    key = CaseKey(**row)
+    case = await load(db, key)
     if case.status == Status.SCHEDULED:
         await db.execute(
             """
@@ -32,12 +33,12 @@ async def tick(db: Connection) -> None:
             INSERT INTO otterpost.sms_outbox (workspace_id, commitment_id, body, status)
             SELECT workspace_id, id, %s, 'pending' FROM due
             """,
-            (case.clock_at, WORKSPACE, CASE, delay_message(case.reference)),
+            (case.clock_at, key.workspace_id, key.case_id, delay_message(case.reference)),
         )
-        await record(db, "Scheduler", "Check due. Delay text queued.", "dispatch")
+        await record(db, key, "Scheduler", "Check due. Delay text queued.", "dispatch")
     elif case.status == Status.QUEUED:
         if not case.may_send():
-            await cancel(db, "The delay text is no longer needed.")
+            await cancel(db, key, "The delay text is no longer needed.")
             return
         # A local mailbox receipt and the timeline update commit together.
         receipt = await (
@@ -50,7 +51,7 @@ async def tick(db: Connection) -> None:
                 AND o.status = 'pending'
             RETURNING o.body
             """,
-                (WORKSPACE, CASE),
+                (key.workspace_id, key.case_id),
             )
         ).fetchone()
         if receipt is None:
@@ -60,6 +61,6 @@ async def tick(db: Connection) -> None:
             UPDATE otterpost.commitments SET status = 'sent'
             WHERE workspace_id = %s AND case_id = %s AND status = 'queued'
             """,
-            (WORKSPACE, CASE),
+            (key.workspace_id, key.case_id),
         )
-        await record(db, "Simulated SMS", receipt["body"])
+        await record(db, key, "Simulated SMS", receipt["body"])

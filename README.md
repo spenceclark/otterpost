@@ -6,9 +6,9 @@ This local scaffold exercises the first promise for Alex Morgan’s parcel **OP-
 Python 3.14 and FastAPI serve a React app and run a Postgres-backed worker.
 The fixture starts with an open investigation on Monday 21 December 2026 at 14:00 London time.
 
-**Local simulation only.** The check time is scripted. There are no model calls, paid sends,
-authenticated users or external integrations. Anyone with local access can use the demo controls.
-Keep the service bound to loopback. The deployment and authentication work is in the build plan.
+**Local simulation only.** The check time is scripted. Customer messages are saved to
+Postgres for the next worker phase. Otto does not generate replies yet. No paid sends,
+model calls or external integrations run in this build. Keep it bound to loopback.
 
 ## Run with Docker Compose
 
@@ -22,6 +22,21 @@ Open [My parcel](http://localhost:8000/) and [Dispatch](http://localhost:8000/di
 The database uses a named volume. The migration container seeds missing records and exits.
 The API uses a separate database login. Compose passes `OPENROUTER_API_KEY` by name if present.
 No key or env file is required. Keep the key out of the repository.
+
+### Local logins
+
+| Account | Username | Demo password | Access |
+| --- | --- | --- | --- |
+| Alex Morgan | `alex` | `blue-gate` | OP-1047 |
+| Sam Patel | `sam` | `river-bank` | OP-1052 |
+| Robin Lee | `dispatch` | `mill-lane` | Both parcels, private notes and simulator controls |
+
+Use a separate private browser window for Dispatch to stay signed in as Alex in the
+regular window. Each browser profile has one account at a time. Both parcels share
+the demo clock. The credentials are public fixtures and must stay local.
+Sessions use an HTTP-only, SameSite Strict cookie and expire after eight real hours.
+The local HTTP build sets the Secure flag only over HTTPS. API limits are per process
+and client address, with 20 logins, 60 other writes and 300 reads per minute.
 
 ### Record both outcomes
 
@@ -40,7 +55,7 @@ No key or env file is required. Keep the key out of the repository.
    docker compose run --rm migrate /db/reset-demo.sql
    ```
 
-5. Subscribe again. In Dispatch choose **Deliver at 18:29**, then **Advance to check**.
+5. Sign back in after resetting. Subscribe again. In Dispatch choose **Deliver at 18:29**, then **Advance to check**.
    Expect one cancellation and no SMS. A third run can use **Cancel delay text** on My parcel instead.
 
 The clock advances only through Dispatch. The worker checks for due work once a second
@@ -67,7 +82,7 @@ Include those files in the shared baseline before branching.
 
 ### Disposable integration checks
 
-Default pytest skips the three recording scenarios. These tests reset a fixture and replace a
+Default pytest skips the four Compose scenarios. These tests reset a fixture and replace a
 container. Use a separate PowerShell session and a unique project named `otterpost_*_check`.
 The example leaves the development volume alone.
 
@@ -96,7 +111,7 @@ The [CI workflow](.github/workflows/ci.yml) runs both suites against a fresh Com
 | --- | --- |
 | `db/` | Local bootstrap, SQL migration, seed and scoped fixture reset |
 | `backend/otterpost/domain/`, `agent/` | Typed promise state, pre-send decision and scripted choices |
-| `backend/otterpost/api/`, `simulation/` | Local routes, demo commands, persisted clock and synthetic identities |
+| `backend/otterpost/api/`, `simulation/` | Session and role checks, customer and operator routes, demo commands and persisted clock |
 | `backend/otterpost/runtime/`, `adapters/` | Due work, transaction boundaries, Postgres queries and timeline |
 | `web/` | Customer and Dispatch routes, API client and browser test |
 | `evals/`, `skills/` | Recording checks and the location for future reviewed guidance |

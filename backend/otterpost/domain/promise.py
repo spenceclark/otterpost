@@ -3,7 +3,7 @@ from enum import StrEnum
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 
 class Status(StrEnum):
@@ -16,6 +16,9 @@ class Status(StrEnum):
 class Investigation(BaseModel):
     model_config = ConfigDict(frozen=True)
     reference: str
+    control_version: int
+    owner: Literal["otto", "operator"]
+    customer_name: str
     clock_at: AwareDatetime
     eta: AwareDatetime
     delivered_at: AwareDatetime | None
@@ -26,6 +29,7 @@ class Investigation(BaseModel):
     def may_send(self) -> bool:
         return (
             self.status == Status.QUEUED
+            and self.owner == "otto"
             and self.sms_consent
             and self.delivered_at is None
             and self.due_at is not None
@@ -47,4 +51,5 @@ class Snapshot(Investigation):
 class DemoCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
+    expected_version: int = Field(ge=1)
     action: Literal["subscribe", "cancel", "before_restart", "deliver", "advance"]

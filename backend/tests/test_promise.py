@@ -30,6 +30,9 @@ def test_recheck_before_send(
 ) -> None:
     case = Investigation(
         reference="OP-1047",
+        control_version=1,
+        owner="otto",
+        customer_name="Alex Morgan",
         eta=ETA,
         clock_at=DUE + timedelta(minutes=offset),
         due_at=DUE,

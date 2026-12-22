@@ -1,13 +1,14 @@
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from time import monotonic
-from typing import Annotated, Literal
-from uuid import UUID
+from typing import Literal
 
-from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg import Error
 from psycopg.rows import dict_row
@@ -16,10 +17,10 @@ from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from otterpost.adapters.postgres import Connection, snapshot
-from otterpost.domain.promise import DemoCommand, Snapshot
+from otterpost.adapters.intake import Conflict
+from otterpost.adapters.postgres import Connection, MissingCase
+from otterpost.api import auth, cases
 from otterpost.runtime.worker import tick
-from otterpost.simulation.actions import Conflict, apply
 
 
 class Settings(BaseSettings):
@@ -48,6 +49,7 @@ class Runtime:
         )
         self.heartbeat = 0.0
         self.stop = asyncio.Event()
+        self.limits = auth.Limits()
 
     async def run(self) -> None:
         while not self.stop.is_set():
@@ -98,34 +100,45 @@ async def ready() -> dict[str, bool]:
             ).fetchone()
     except Error, PoolTimeout:
         row = None
-    if not row or row["version"] != 1 or monotonic() - service.heartbeat > 10:
+    if not row or row["version"] != 2 or monotonic() - service.heartbeat > 10:
         raise HTTPException(503, "Simulator is not ready")
     return {"ready": True}
 
 
-@app.get("/api/demo/parcel")
-async def parcel() -> Snapshot:
-    async with runtime().pool.connection() as db:
-        return await snapshot(db, dispatch=False)
+app.include_router(auth.router)
+app.include_router(cases.router)
 
 
-@app.get("/api/demo/dispatch")
-async def dispatch() -> Snapshot:
-    async with runtime().pool.connection() as db:
-        return await snapshot(db, dispatch=True)
+@app.exception_handler(MissingCase)
+async def missing_case(request: Request, exc: MissingCase) -> JSONResponse:
+    return JSONResponse({"detail": "Parcel not found."}, status_code=404)
 
 
-@app.post("/api/demo/commands")
-async def command(
-    payload: DemoCommand, x_otterpost_demo: Annotated[Literal["local"], Header()]
-) -> dict[str, UUID]:
-    # A non-simple header with no CORS permissions keeps cross-origin forms out.
-    try:
-        async with runtime().pool.connection() as db:
-            await apply(db, payload)
-    except Conflict as exc:
-        raise HTTPException(409, str(exc)) from exc
-    return {"request_id": payload.request_id}
+@app.exception_handler(Conflict)
+async def conflict(request: Request, exc: Conflict) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request: Request, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse({"detail": "Invalid input."}, status_code=422)
+
+
+@app.middleware("http")
+async def protect_api(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    if not request.url.path.startswith("/api/"):
+        return await call_next(request)
+    login = request.url.path == "/api/session/login"
+    bucket = "login" if login else request.method
+    limit = 20 if login else 60 if request.method == "POST" else 300
+    address = request.client.host if request.client else "local"
+    if not runtime().limits.allow(address, bucket, limit):
+        return JSONResponse({"detail": "Try again in a minute."}, status_code=429)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 dist = Path("web/dist")

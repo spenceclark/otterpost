@@ -3,7 +3,9 @@ import { createRoot } from "react-dom/client";
 import { ArrowRight, BellRing, Clock3, History, PackageCheck, Truck } from "lucide-react";
 import logo from "../../artwork/OtterPost horizontal logo lockup-4.png";
 import otto from "../../artwork/Otter courier waving with a parcel-2.png";
-import { type Action, type Parcel, dispatch, read, send, time } from "./demo";
+import { type Action, type Parcel, type Session, ApiError, current, logout, save, dispatch, read, send, time } from "./demo";
+import { SignIn } from "./SignIn";
+import { Composer } from "./Composer";
 import "./style.css";
 
 function Timeline({ parcel }: { parcel: Parcel }) {
@@ -51,16 +53,16 @@ function Controls({ parcel, act, busy }: PanelProps) {
     <h2><Clock3 />Demo clock</h2>
     {parcel.due_at ?
       <p>Delay text at {time(parcel.due_at)} · {parcel.status}</p> :
-      <p>Open <a href="/">My parcel</a> to request a delay text first.</p>}
+      <p>Waiting for the customer to request a delay text.</p>}
     {parcel.due_at && <>
-      <button disabled={busy || now >= due - 600000} onClick={() => act("before_restart")}>Advance to 18:20</button>
-      <button disabled={busy || now >= due - 60000} onClick={() => act("deliver")}>Deliver at 18:29</button>
+      <button disabled={busy || now >= due - 600000} onClick={() => act("before_restart")}>Advance to {time(new Date(due - 600000).toISOString())}</button>
+      <button disabled={busy || now >= due - 60000} onClick={() => act("deliver")}>Deliver at {time(new Date(due - 60000).toISOString())}</button>
       <button disabled={busy || now >= due} onClick={() => act("advance")}>Advance to check</button>
     </>}
   </section>;
 }
 
-function App() {
+function Workspace({ session, reference }: { session: Session; reference: string }) {
   const [parcel, setParcel] = useState<Parcel>();
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState("");
@@ -71,37 +73,46 @@ function App() {
     let timer: number;
     async function refresh() {
       try {
-        const next = await read();
+        const next = await read(reference);
         if (!stopped) { setParcel(next); setOffline(false); }
-      } catch { if (!stopped) setOffline(true); }
+      } catch (err) {
+        if (!stopped && err instanceof ApiError && [401, 403, 404].includes(err.status)) {
+          location.reload();
+          return;
+        }
+        if (!stopped) setOffline(true);
+      }
       if (!stopped) timer = window.setTimeout(refresh, 2000);
     }
     void refresh();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [busy]);
+  }, [busy, reference]);
 
-  async function act(action: Action) {
+  async function submit(write: () => Promise<unknown>) {
     setBusy(true);
     setError("");
-    try { await send(action); setParcel(await read()); }
-    catch { setError("Couldn’t confirm that change. Check the latest updates before trying again."); }
-    finally { setBusy(false); }
+    try {
+      await write();
+      return true;
+    } catch (err) {
+      if (err instanceof ApiError && [401, 403].includes(err.status)) location.reload();
+      setError(err instanceof ApiError ? err.message : "Couldn’t confirm that change. Check for updates before retrying.");
+      return false;
+    } finally { setBusy(false); }
+  }
+
+  function act(action: Action) {
+    if (parcel) void submit(() => send(session, parcel, action));
   }
 
   return <>
-    <header><nav>
-      <a href="/"><img src={logo} alt="OtterPost" /></a>
-      <a href="/" aria-current={!dispatch ? "page" : undefined}>My parcel</a>
-      <a href="/dispatch" aria-current={dispatch ? "page" : undefined}>Dispatch</a>
-    </nav></header>
-    <main>
-      <div className="demo"><Clock3 size={16} />{parcel && time(parcel.clock_at)} London · Scripted demo · Simulated SMS</div>
       {offline && <p role="status">Reconnecting to OtterPost…</p>}
       {error && <p role="alert">{error}</p>}
       {parcel && <>
         <section className="hero">
           <div>
-            <strong>{parcel.delivered_at ? <PackageCheck /> : <Truck />} {parcel.reference} · Alex Morgan</strong>
+            <strong>{parcel.delivered_at ? <PackageCheck /> : <Truck />} {parcel.reference} · {parcel.customer_name}</strong>
+            <small>Demo time · {time(parcel.clock_at)} London</small>
             <h1>{dispatch ? "Dispatch" : parcel.delivered_at ? "Delivered" : "Out for delivery"}</h1>
             <p>{parcel.delivered_at ? "Delivered today at " + time(parcel.delivered_at) :
               Date.parse(parcel.clock_at) > Date.parse(parcel.eta) ? "We’re still waiting for a delivery scan." :
@@ -110,10 +121,62 @@ function App() {
           <img src={otto} alt="" />
         </section>
         <div className="columns">
-          {dispatch ? <Controls parcel={parcel} act={act} busy={busy || offline} /> :
-            <PromisePanel parcel={parcel} act={act} busy={busy || offline} />}
+          <aside>
+            {dispatch ? <Controls parcel={parcel} act={act} busy={busy || offline} /> :
+              <PromisePanel parcel={parcel} act={act} busy={busy || offline} />}
+            <Composer busy={busy || offline}
+              submit={input => submit(() => save(session, reference, input))} />
+          </aside>
           <Timeline parcel={parcel} />
         </div>
+      </>}
+  </>;
+}
+
+function App() {
+  const [session, setSession] = useState<Session | null>();
+  const [reference, setReference] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    current().then(data => {
+      setSession(data);
+      setReference(data.references[0] ?? "");
+    }).catch(err => {
+      if (err instanceof ApiError && err.status === 401) setSession(null);
+      else setError("Couldn’t load your session. Reload to try again.");
+    });
+  }, []);
+  const rightRole = session && (session.role === "operator") === dispatch;
+
+  return <>
+    <header><nav>
+      <a href="/"><img src={logo} alt="OtterPost" /></a>
+      <a href="/" aria-current={!dispatch ? "page" : undefined}>My parcel</a>
+      <a href="/dispatch" aria-current={dispatch ? "page" : undefined}>Dispatch</a>
+    </nav></header>
+    <main>
+      <div className="demo"><Clock3 size={16} />Scripted demo · Simulated SMS
+        {session && <button className="link" onClick={async () => {
+          try { await logout(session); location.reload(); }
+          catch (err) {
+            if (err instanceof ApiError && err.status === 401) location.reload();
+            else setError("Couldn’t sign out. Reload to try again.");
+          }
+        }}>Sign out</button>}
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {session === null && <SignIn />}
+      {session && !rightRole && <p>Signed in as {session.display_name}. Sign out to switch accounts.</p>}
+      {session && rightRole && <>
+        {(dispatch || session.references.length > 1) && <div className="account">
+          <strong>{session.display_name}</strong>
+          {session.references.length > 1 &&
+            <select value={reference} aria-label="Parcel" onChange={e => setReference(e.target.value)}>
+              {session.references.map(ref => <option key={ref}>{ref}</option>)}
+            </select>}
+        </div>}
+        {reference ? <Workspace session={session} reference={reference} key={reference} /> :
+          <p>No parcels to show.</p>}
       </>}
     </main>
   </>;

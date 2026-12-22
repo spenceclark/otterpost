@@ -3,6 +3,7 @@ SET LOCAL search_path = otterpost;
 INSERT INTO workspaces (id, clock_at)
 VALUES ('10000000-0000-4000-8000-000000000001', '2026-12-21 14:00+00')
 ON CONFLICT DO NOTHING;
+\ir accounts.sql
 
 INSERT INTO shipments (workspace_id, customer_id, reference, eta)
 VALUES ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001',

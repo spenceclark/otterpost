@@ -1,57 +1,97 @@
 from typing import Any, Literal
+from uuid import UUID
 
 from psycopg import AsyncConnection
 
+from otterpost.domain.contracts import CaseKey, Principal
 from otterpost.domain.promise import Entry, Investigation, Snapshot
-from otterpost.simulation.fixture import CASE, CUSTOMER, WORKSPACE
 
 type Connection = AsyncConnection[dict[str, Any]]
 
 
-async def load(db: Connection, *, lock: bool = False) -> Investigation:
+class MissingCase(Exception):
+    pass
+
+
+async def references(db: Connection, actor: Principal) -> list[str]:
+    cursor = await db.execute(
+        """SELECT DISTINCT s.reference FROM otterpost.shipments s
+           JOIN otterpost.cases c ON (c.workspace_id, c.shipment_id) = (s.workspace_id, s.id)
+           WHERE s.workspace_id = %s AND (%s OR s.customer_id = %s)
+             AND c.issue = 'missed_delivery'
+           ORDER BY s.reference""",
+        (actor.workspace_id, actor.role == "operator", actor.account_id),
+    )
+    return [row["reference"] async for row in cursor]
+
+
+async def resolve(db: Connection, actor: Principal, reference: str) -> CaseKey:
+    cursor = await db.execute(
+        """SELECT c.id FROM otterpost.cases c
+           JOIN otterpost.shipments s ON (s.workspace_id, s.id) = (c.workspace_id, c.shipment_id)
+           WHERE c.workspace_id = %s AND s.reference = %s AND (%s OR s.customer_id = %s)
+             AND c.issue = 'missed_delivery'
+           ORDER BY c.resolved_at DESC NULLS FIRST LIMIT 1""",
+        (actor.workspace_id, reference, actor.role == "operator", actor.account_id),
+    )
+    row = await cursor.fetchone()
+    if row is None:
+        raise MissingCase
+    return CaseKey(workspace_id=actor.workspace_id, case_id=row["id"])
+
+
+async def load(db: Connection, key: CaseKey, *, lock: bool = False) -> Investigation:
     if lock:
         # Serialise fixture edits and the two worker stages on the same case.
         await db.execute(
             "SELECT id FROM otterpost.cases WHERE workspace_id = %s AND id = %s FOR UPDATE",
-            (WORKSPACE, CASE),
+            (key.workspace_id, key.case_id),
         )
     row = await (
         await db.execute(
             """
-        SELECT s.reference, w.clock_at, s.eta, s.delivered_at, c.sms_consent, f.due_at, f.status
+        SELECT s.reference, a.display_name AS customer_name, c.control_version, c.owner,
+               w.clock_at, s.eta, s.delivered_at, c.sms_consent, f.due_at, f.status
         FROM otterpost.cases c
         JOIN otterpost.workspaces w ON w.id = c.workspace_id
         JOIN otterpost.shipments s ON (s.workspace_id, s.id) = (c.workspace_id, c.shipment_id)
+        JOIN otterpost.accounts a ON (a.workspace_id, a.id) = (s.workspace_id, s.customer_id)
         LEFT JOIN otterpost.commitments f
             ON (f.workspace_id, f.case_id) = (c.workspace_id, c.id) AND f.purpose = 'delay_sms'
-        WHERE c.workspace_id = %s AND c.id = %s AND s.customer_id = %s
+        WHERE c.workspace_id = %s AND c.id = %s
         """,
-            (WORKSPACE, CASE, CUSTOMER),
+            (key.workspace_id, key.case_id),
         )
     ).fetchone()
     if row is None:
-        raise RuntimeError("Missing OP-1047 fixture")
+        raise MissingCase
     return Investigation.model_validate(row)
 
 
-async def snapshot(db: Connection, *, dispatch: bool) -> Snapshot:
+async def snapshot(db: Connection, actor: Principal, reference: str) -> Snapshot:
     await db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-    case = await load(db)
+    key = await resolve(db, actor, reference)
+    case = await load(db, key)
     entries = await db.execute(
         """
         SELECT sequence, occurred_at, source, body FROM otterpost.timeline
         WHERE workspace_id = %s AND case_id = %s AND (audience = 'shared' OR %s)
         ORDER BY sequence
         """,
-        (WORKSPACE, CASE, dispatch),
+        (key.workspace_id, key.case_id, actor.role == "operator"),
     )
     return Snapshot(**case.model_dump(), timeline=[Entry(**row) async for row in entries])
 
 
 async def record(
-    db: Connection, source: str, body: str, audience: Literal["shared", "dispatch"] = "shared"
-) -> None:
-    await db.execute(
+    db: Connection,
+    key: CaseKey,
+    source: str,
+    body: str,
+    audience: Literal["shared", "dispatch"] = "shared",
+    receipt_id: UUID | None = None,
+) -> int:
+    cursor = await db.execute(
         """
         WITH next_entry AS (
             UPDATE otterpost.cases SET last_sequence = last_sequence + 1
@@ -59,22 +99,27 @@ async def record(
             RETURNING workspace_id, id, last_sequence
         )
         INSERT INTO otterpost.timeline
-            (workspace_id, case_id, sequence, occurred_at, source, body, audience)
-        SELECT w.id, n.id, n.last_sequence, w.clock_at, %s, %s, %s
-        FROM next_entry n JOIN otterpost.workspaces w ON w.id = n.workspace_id
+            (workspace_id, case_id, sequence, occurred_at, source, body, audience, receipt_id)
+        SELECT w.id, n.id, n.last_sequence, w.clock_at, %s, %s, %s, %s
+        FROM next_entry n JOIN otterpost.workspaces w ON w.id = n.workspace_id RETURNING sequence
         """,
-        (WORKSPACE, CASE, source, body, audience),
+        (key.workspace_id, key.case_id, source, body, audience, receipt_id),
     )
 
+    row = await cursor.fetchone()
+    if not row:
+        raise MissingCase
+    return row["sequence"]
 
-async def cancel(db: Connection, explanation: str) -> None:
+
+async def cancel(db: Connection, key: CaseKey, explanation: str) -> None:
     cursor = await db.execute(
         """
         UPDATE otterpost.commitments SET status = 'cancelled'
         WHERE workspace_id = %s AND case_id = %s AND status IN ('scheduled', 'queued')
         RETURNING id
         """,
-        (WORKSPACE, CASE),
+        (key.workspace_id, key.case_id),
     )
     if row := await cursor.fetchone():
         await db.execute(
@@ -82,6 +127,6 @@ async def cancel(db: Connection, explanation: str) -> None:
             UPDATE otterpost.sms_outbox SET status = 'suppressed'
             WHERE workspace_id = %s AND commitment_id = %s AND status = 'pending'
             """,
-            (WORKSPACE, row["id"]),
+            (key.workspace_id, row["id"]),
         )
-        await record(db, "Otto", explanation)
+        await record(db, key, "Otto", explanation)

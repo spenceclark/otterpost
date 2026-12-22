@@ -4,9 +4,16 @@ Start with the observable outcomes in [the recording story](../otterpost-spec.md
 
 ## Starting point
 
-The scaffold starts with one open synthetic case. A scripted opt-in stores one check at ETA + 30 minutes. One Postgres transaction queues a due text, another rechecks eligibility and records a simulated receipt. The customer and Dispatch pages poll distinct views. Replacing the API preserves the clock and the timeline. Replaying a demo command with its original request ID is safe.
+The local build seeds an open case each for Alex and Sam. A scripted opt-in stores one check at ETA + 30 minutes. One Postgres transaction queues a due text, another rechecks eligibility and records a simulated receipt. The customer and Dispatch pages poll distinct views. Replacing the API preserves the sessions, clock and timeline.
 
-This is a test fixture for milestone 1. The fixture has a fixed workspace, case, contact and deadline policy. It bypasses inference and has no user authentication. Keep it on loopback. Do not extend the synchronous demo command handler into the live agent.
+**Phase 1A is in place for the local demo.** The [typed contracts](../backend/otterpost/domain/contracts.py) define principal, case, event, plan and receipt fields. The [snapshot](../backend/otterpost/domain/promise.py) includes a control version. The local accounts and deadline policy are synthetic. Keep the demo on loopback.
+
+### Handoff to 1B
+
+- `GET /api/session` returns the signed-in role, visible references and CSRF token. Resolve customer requests through `/api/me/parcels/{reference}` and operator requests through `/api/dispatch/parcels/{reference}`. Mutations require the session token in `X-CSRF-Token`. Consent and demo commands require the last observed `expected_version`.
+- `POST /api/me/parcels/{reference}/messages` accepts `request_id` and `body`. One transaction stores the request receipt, shared timeline entry and pending inbox event. The server-generated receipt ID doubles as the event ID. Retry identical content under the same request ID to recover that receipt. A conflicting reuse returns HTTP 409.
+- Dispatch notes are stored only in the restricted timeline and have no inbox event. Build agent context from shared entries and authorised facts. Keep the full operator snapshot out of prompts.
+- Start the next worker with pending events ordered by case sequence. Persist a stable batch ID before inference and validate the control version and lease generation on commit. The existing simulator processes only due texts. The plan and receipt types are contracts for the next worker, with no model invocation or checkpoint storage yet.
 
 ## Recommended sequence
 
@@ -22,7 +29,7 @@ This is a test fixture for milestone 1. The fixture has a fixed workspace, case,
 
 ## Parallel work for the next iteration
 
-**Start 1A first.** Agree a small set of examples for the authenticated principal, snapshot, inbound event, run plan and receipt in one change. Storage and permission work own the critical path. The agent and UI can develop against those examples while 1B is being built. Wire up 1C only after the fenced commit exists.
+**Start 1B next.** Runtime owns the critical path. The agent and UI can develop against the 1A contracts and tests while the worker is being built. Wire up 1C only after the fenced commit exists.
 
 | Stream | Can start independently | Integration dependency | Suggested ownership |
 | --- | --- | --- | --- |
