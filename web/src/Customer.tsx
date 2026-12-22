@@ -8,6 +8,15 @@ import { delivery, time, type CaseView } from "./demo";
 function PromisePanel({ parcel, act, busy }: CaseView) {
   const { due_at, status, delivered_at } = parcel;
   const active = status === "scheduled" || status === "queued";
+  if (parcel.sms_consent && !active && status !== "sent" && !delivered_at) {
+    return <section className="promise" aria-live="polite">
+      <h2><Clock3 size={20} />Otto is choosing a check time</h2>
+      <p>We’ll show the time here once it’s confirmed.</p>
+      <button className="secondary" disabled={busy} onClick={() => act("cancel")}>
+        Cancel delay text
+      </button>
+    </section>;
+  }
   const canResume = status === "cancelled" && !delivered_at && due_at &&
     Date.parse(parcel.clock_at) < Date.parse(due_at);
   const title = {

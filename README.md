@@ -6,10 +6,11 @@ This local scaffold exercises the first promise for Alex Morgan’s parcel **OP-
 Python 3.14 and FastAPI serve a React app and run two Postgres-backed case workers.
 The fixture starts with an open investigation on Monday 21 December 2026 at 14:00 London time.
 
-**Local simulation only.** Ask Otto “Where’s my parcel?” to see the queued message
-and a scripted reply using the case’s delivery estimate. The offline harness has one
-read-only tool. The customer chooses whether to receive a text. No paid sends,
-live model calls or external integrations run in this build. Keep it bound to loopback.
+**Local demo with simulated SMS.** Ask Otto “Where’s my parcel?” to see a queued
+message and a reply based on the delivery estimate. Selecting **Text me if it’s late**
+authorises Otto to propose a check time. You can cancel before or after confirmation.
+The default model is scripted. Both modes use the same [Deep Agents graph](backend/otterpost/agent/langchain/README.md)
+and Postgres checkpoints. Keep the app bound to loopback.
 
 ## Run with Docker Compose
 
@@ -20,9 +21,23 @@ docker compose up --build --wait
 ```
 
 Open [My parcel](http://localhost:8000/) and [Dispatch](http://localhost:8000/dispatch).
-The database uses a named volume. The migration container seeds missing records and exits.
-The API uses a separate database login. Compose passes `OPENROUTER_API_KEY` by name if present.
-No key or env file is required. Keep the key out of the repository.
+The database uses a named volume. Two startup jobs apply application migrations,
+seed missing records and prepare the LangGraph checkpoint schema. The API uses
+a separate database login. No key or env file is required.
+
+### Optional live model
+
+With `OPENROUTER_API_KEY` in the server environment, set `MODEL_PROVIDER=openrouter`
+and run the Compose command again. The default model is `deepseek/deepseek-v4.1-flash-1214`.
+OpenRouter receives recent customer messages and projected parcel facts. Use
+synthetic data. Model calls can incur charges. Limits apply per attempt and
+there is no project-wide daily spend cap yet. Set `MODEL_PROVIDER=scripted`
+and recreate the backend to return to offline mode.
+
+Tracing has its own switch. Set `LANGSMITH_TRACING=true` with `LANGSMITH_API_KEY`
+to export selected run metadata to `LANGSMITH_PROJECT`. Keep keys out of source.
+The [framework guide](backend/otterpost/agent/langchain/README.md) explains
+what is stored locally, sent to the model and eligible for tracing.
 
 ### Local logins
 
@@ -41,7 +56,10 @@ and client address, with 20 logins, 60 other writes and 300 reads per minute.
 
 ### Record both outcomes
 
-1. Select **Text me if it’s late** on My parcel. Confirm the 18:30 promise and close the tab.
+These times use the scripted model. For a live run, use the confirmed time and
+the corresponding Dispatch buttons, ten minutes and one minute before the check.
+
+1. Select **Text me if it’s late** on My parcel. Wait for the 18:30 promise and close the tab.
 2. In Dispatch choose **Advance to 18:20**. Replace just the application container.
 
    ```sh
@@ -91,6 +109,9 @@ The example leaves the development volume alone.
 $env:COMPOSE_PROJECT_NAME = "otterpost_local_check"
 $env:OTTERPOST_PORT = "18471"
 $env:OTTERPOST_URL = "http://127.0.0.1:18471"
+$env:MODEL_PROVIDER = "scripted"
+$env:LANGSMITH_TRACING = "false"
+$env:LANGSMITH_API_KEY = ""
 $env:OPENROUTER_API_KEY = ""
 $env:OTTERPOST_E2E = "1"
 docker compose up --build --wait
@@ -103,19 +124,35 @@ docker compose down --volumes
 ```
 
 The recovery test runs two short-lived backend containers against the same database.
-The first exits with a claimed batch. The second forces lease expiry, verifies a stale
-commit is rejected, then checks replay, rollback, opt-out and retry exhaustion.
+The first exits with a completed graph and an uncommitted batch. The second
+forces lease expiry and recovers the proposal without another model call. It also
+checks rollback, cancellation in flight, opt-in after cancellation and retry exhaustion.
 Playwright expects a fresh seed. It sends customer messages, checks real worker replies,
 switches cases in Dispatch and simulates an early delivery.
 With Chrome already installed, set `$env:PLAYWRIGHT_CHANNEL = "chrome"` and skip the browser download.
 The [CI workflow](.github/workflows/ci.yml) runs both suites against a fresh Compose stack.
+
+For a paid OpenRouter check in a fresh shell, keep the key in the environment,
+use a separate disposable project and run the synthetic scenarios below.
+
+```powershell
+$env:COMPOSE_PROJECT_NAME = "otterpost_live_check"
+$env:OTTERPOST_PORT = "18472"
+$env:MODEL_PROVIDER = "openrouter"
+$env:LANGSMITH_TRACING = "false"
+$env:OTTERPOST_E2E = "1"
+docker compose up --build --wait
+uv run pytest evals -vs -k "replace_before_due or silence"
+docker compose down --volumes
+```
 
 ## Code map
 
 | Location | Current responsibility |
 | --- | --- |
 | `db/` | Local bootstrap, SQL migration, seed and scoped fixture reset |
-| `backend/otterpost/domain/`, `agent/` | Typed promise state, pre-send decision and bounded offline tool calls |
+| `backend/otterpost/domain/`, `agent/` | Typed promise state, deadline policy, run context and reply rendering |
+| [`agent/langchain/`](backend/otterpost/agent/langchain/README.md) | Deep Agents graph, tools, providers, Postgres checkpoints and LangSmith export |
 | `backend/otterpost/api/`, `simulation/` | Session and role checks, customer and operator routes, demo commands and persisted clock |
 | `backend/otterpost/runtime/`, `adapters/` | Leases, ordered batches, commit checks, due events, simulated outbox and timeline |
 | `web/` | Customer and Dispatch routes, API client and browser test |

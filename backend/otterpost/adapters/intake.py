@@ -5,6 +5,7 @@ from psycopg.types.json import Jsonb
 
 from otterpost.adapters.postgres import Connection, record
 from otterpost.domain.contracts import Accepted, CaseKey, CustomerMessage, Principal, TextInput
+from otterpost.domain.followups import allowed_minutes
 from otterpost.domain.promise import Investigation
 
 
@@ -75,6 +76,48 @@ async def add_text(
         occurred_at=case.clock_at,
         body=text.body,
     )
+    await enqueue(db, actor, event)
+    return receipt
+
+
+async def request_delay(
+    db: Connection,
+    key: CaseKey,
+    case: Investigation,
+    actor: Principal,
+    receipt: Accepted,
+    expected_version: int,
+) -> None:
+    """Only the authenticated consent endpoint can create this event type."""
+    if (
+        case.control_version != expected_version
+        or case.sms_consent
+        or case.owner != "otto"
+        or not allowed_minutes(case)
+    ):
+        raise Conflict("This parcel is no longer eligible for a delay text.")
+    await db.execute(
+        """UPDATE otterpost.cases SET sms_consent=true,control_version=control_version+1
+           WHERE workspace_id=%s AND id=%s""",
+        (key.workspace_id, key.case_id),
+    )
+    await enqueue(
+        db,
+        actor,
+        CustomerMessage(
+            scope=key,
+            event_id=receipt.receipt_id,
+            external_id=receipt.request_id,
+            actor_id=actor.account_id,
+            occurred_at=case.clock_at,
+            event_type="customer.followup_requested",
+            body="Text me only if my parcel is still late.",
+        ),
+    )
+
+
+async def enqueue(db: Connection, actor: Principal, event: CustomerMessage) -> None:
+    key = event.scope
     sequence = await record(db, key, actor.display_name, event.body, receipt_id=event.event_id)
     await db.execute(
         """INSERT INTO otterpost.inbox
@@ -95,4 +138,3 @@ async def add_text(
             Jsonb({"body": event.body}),
         ),
     )
-    return receipt

@@ -2,7 +2,6 @@ from datetime import timedelta
 
 from otterpost.adapters.intake import Conflict
 from otterpost.adapters.postgres import Connection, cancel, record
-from otterpost.agent.scripted import check_time
 from otterpost.domain.contracts import CaseKey
 from otterpost.domain.promise import DemoCommand, Investigation, Status
 from otterpost.runtime.batches import retire
@@ -18,43 +17,19 @@ async def apply(db: Connection, key: CaseKey, case: Investigation, command: Demo
            WHERE workspace_id = %s AND id = %s""",
         (key.workspace_id, key.case_id),
     )
-    if action == "subscribe":
-        due = check_time(case.eta)
-        if case.delivered_at or case.status not in (None, Status.CANCELLED) or case.clock_at >= due:
-            raise Conflict("This parcel is no longer eligible for a delay text.")
-        await db.execute(
-            "UPDATE otterpost.cases SET sms_consent = true WHERE workspace_id = %s AND id = %s",
-            (key.workspace_id, key.case_id),
-        )
-        await db.execute(
-            """
-            INSERT INTO otterpost.commitments (workspace_id, case_id, due_at, purpose, status)
-            VALUES (%s, %s, %s, 'delay_sms', 'scheduled')
-            ON CONFLICT (workspace_id, case_id, purpose) DO UPDATE SET
-                generation = commitments.generation + 1, status = 'scheduled',
-                fired_at = NULL, due_at = EXCLUDED.due_at
-            WHERE commitments.status = 'cancelled'
-            """,
-            (key.workspace_id, key.case_id, due),
-        )
-        await record(db, key, case.customer_name, "Text me only if my parcel is still late.")
-        await record(
-            db,
-            key,
-            "Otto",
-            f"I’ll check again at {local_time(due)} and text you if it still "
-            "hasn’t arrived. You can close this window.",
-        )
-        return
-
     if action == "cancel":
-        if case.status not in (Status.SCHEDULED, Status.QUEUED):
+        if not case.sms_consent or case.status == Status.SENT:
             raise Conflict("There is no pending text to cancel.")
         await db.execute(
             "UPDATE otterpost.cases SET sms_consent = false WHERE workspace_id = %s AND id = %s",
             (key.workspace_id, key.case_id),
         )
-        await cancel(db, key, "You cancelled the check. I won’t send a delay text.")
+        if case.status in (None, Status.CANCELLED):
+            # Revoke the request itself, even if the planner is already running.
+            await retire(db, key, requests_only=True)
+            await record(db, key, "Otto", "You cancelled the request. I won’t send a delay text.")
+        else:
+            await cancel(db, key, "You cancelled the check. I won’t send a delay text.")
         return
 
     if case.due_at is None:

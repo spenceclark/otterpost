@@ -8,6 +8,9 @@ jobs:
     timeout-minutes: 15
     env:
       COMPOSE_PROJECT_NAME: otterpost_ci_check
+      MODEL_PROVIDER: scripted
+      LANGSMITH_TRACING: "false"
+      LANGSMITH_API_KEY: ""
       OPENROUTER_API_KEY: ""
     steps:
       - uses: actions/checkout@v4

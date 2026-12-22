@@ -39,7 +39,7 @@ class CustomerMessage(Contract):
     actor_id: UUID
     occurred_at: AwareDatetime
     source: Literal["web"] = "web"
-    event_type: Literal["customer.message"] = "customer.message"
+    event_type: Literal["customer.message", "customer.followup_requested"] = "customer.message"
     payload_version: Literal[1] = 1
     body: str
 
@@ -52,6 +52,22 @@ class FollowUp(Contract):
     reason: str = Field(min_length=1)
 
 
+class Execution(Contract):
+    """References to the computation, separate from the proposed business actions."""
+
+    thread_id: UUID
+    checkpoint_id: str
+    requested_model: str
+    model_settings: dict[str, str | int]
+    versions: dict[str, str]
+    returned_model: str | None
+    provider: str | None
+    model_calls: int
+    tool_calls: int
+    restored: bool
+    trace_id: UUID | None = None
+
+
 class RunPlan(Contract):
     scope: CaseKey
     batch_id: UUID
@@ -59,6 +75,7 @@ class RunPlan(Contract):
     control_version: int = Field(ge=1)
     follow_ups: tuple[FollowUp, ...] = Field(max_length=2)
     reply: str | None = Field(default=None, min_length=1, max_length=1200)
+    execution: Execution | None = None
 
 
 class NotificationKey(Contract):

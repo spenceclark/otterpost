@@ -21,6 +21,7 @@ export const time = (date: string) => formatter.format(new Date(date));
 export const dispatch = location.pathname === "/dispatch";
 
 export type Session = {
+  model_provider: "scripted" | "openrouter";
   display_name: string;
   role: "operator" | "customer";
   csrf: string;

@@ -29,6 +29,7 @@ class Batch:
     case: Investigation
     messages: tuple[CustomerMessage, ...]
     timer: Timer | None
+    previous_thread: UUID | None = None
 
     @property
     def ids(self) -> tuple[UUID, UUID, UUID]:
@@ -38,14 +39,16 @@ class Batch:
 async def _session(db: Connection, key: CaseKey, *, rollover: bool) -> UUID:
     ids = key.workspace_id, key.case_id
     cursor = await db.execute(
-        """SELECT thread_id, generation FROM otterpost.case_sessions
-           WHERE workspace_id=%s AND case_id=%s AND retired_at IS NULL""",
+        """SELECT thread_id, generation, retired_at FROM otterpost.case_sessions
+           WHERE workspace_id=%s AND case_id=%s ORDER BY generation DESC LIMIT 1""",
         ids,
     )
-    active = await cursor.fetchone()
-    if active and not rollover:
-        return active["thread_id"]
-    if active:
+    # A withdrawal may retire the thread before the next claim. Still allocate
+    # the next generation from that row while holding the case lock.
+    latest = await cursor.fetchone()
+    if latest and latest["retired_at"] is None:
+        if not rollover:
+            return latest["thread_id"]
         await db.execute(
             """UPDATE otterpost.case_sessions SET retired_at=clock_timestamp()
                WHERE workspace_id=%s AND case_id=%s AND retired_at IS NULL""",
@@ -55,7 +58,7 @@ async def _session(db: Connection, key: CaseKey, *, rollover: bool) -> UUID:
     await db.execute(
         """INSERT INTO otterpost.case_sessions (workspace_id,case_id,thread_id,generation)
            VALUES (%s,%s,%s,%s)""",
-        (*ids, thread, active["generation"] + 1 if active else 1),
+        (*ids, thread, latest["generation"] + 1 if latest else 1),
     )
     return thread
 
@@ -98,12 +101,16 @@ async def claim(db: Connection) -> Batch | None:
         return None
     batch_id = previous or uuid4()
     fence = row["lease_generation"] + 1
+    previous_thread = None
     if previous:
-        await db.execute(
+        expired = await db.execute(
             """UPDATE otterpost.runs SET outcome='expired',finished_at=clock_timestamp()
-               WHERE workspace_id=%s AND case_id=%s AND batch_id=%s AND outcome='running'""",
+               WHERE workspace_id=%s AND case_id=%s AND batch_id=%s AND outcome='running'
+               RETURNING thread_id""",
             (*ids, batch_id),
         )
+        if abandoned := await expired.fetchone():
+            previous_thread = abandoned["thread_id"]
         await db.execute(
             """UPDATE otterpost.batches SET status='running',retry_at=NULL
                WHERE workspace_id=%s AND case_id=%s AND id=%s""",
@@ -168,13 +175,14 @@ async def claim(db: Connection) -> Batch | None:
                     event_id=event["id"],
                     external_id=event["external_id"],
                     actor_id=event["actor_id"],
+                    event_type=event["event_type"],
                     occurred_at=event["occurred_at"],
                     source=event["source"],
                     payload_version=event["payload_version"],
                     body=event["payload"]["body"],
                 )
             )
-    return Batch(key, batch_id, thread, fence, case, tuple(messages), timer)
+    return Batch(key, batch_id, thread, fence, case, tuple(messages), timer, previous_thread)
 
 
 async def renew(db: Connection, batch: Batch) -> bool:
@@ -188,9 +196,29 @@ async def renew(db: Connection, batch: Batch) -> bool:
     return result.rowcount == 1
 
 
-async def retire(db: Connection, key: CaseKey) -> None:
-    """The caller already holds the case lock and has decisive delivery evidence."""
+async def retire(db: Connection, key: CaseKey, *, requests_only: bool = False) -> None:
+    """Retire the matching inbox entries while holding the case lock.
+
+    Cancelling an opt-in must not invalidate an unrelated pending chat batch.
+    Delivery retires all outstanding events for the closed investigation.
+    """
     ids = key.workspace_id, key.case_id
+    retired = await db.execute(
+        """UPDATE otterpost.inbox SET status='superseded'
+           WHERE workspace_id=%s AND case_id=%s AND status IN ('pending','claimed')
+             AND (NOT %s OR event_type='customer.followup_requested') RETURNING batch_id""",
+        (*ids, requests_only),
+    )
+    active = [row["batch_id"] async for row in retired if row["batch_id"]]
+    if not active:
+        return
+    # A cancelled worker can finish a checkpoint after losing its lease.
+    # Retire that writer's thread before another batch can claim this case.
+    await db.execute(
+        """UPDATE otterpost.case_sessions SET retired_at=clock_timestamp()
+           WHERE workspace_id=%s AND case_id=%s AND retired_at IS NULL""",
+        ids,
+    )
     await db.execute(
         """UPDATE otterpost.cases SET lease_until=NULL
            WHERE workspace_id=%s AND id=%s""",
@@ -198,16 +226,11 @@ async def retire(db: Connection, key: CaseKey) -> None:
     )
     await db.execute(
         """UPDATE otterpost.runs SET outcome='superseded',finished_at=clock_timestamp()
-           WHERE workspace_id=%s AND case_id=%s AND outcome='running'""",
-        ids,
+           WHERE workspace_id=%s AND case_id=%s AND outcome='running' AND batch_id=ANY(%s)""",
+        (*ids, active),
     )
     await db.execute(
         """UPDATE otterpost.batches SET status='superseded'
-           WHERE workspace_id=%s AND case_id=%s AND status IN ('running','retry')""",
-        ids,
-    )
-    await db.execute(
-        """UPDATE otterpost.inbox SET status='superseded'
-           WHERE workspace_id=%s AND case_id=%s AND status IN ('pending','claimed')""",
-        ids,
+           WHERE workspace_id=%s AND case_id=%s AND status IN ('running','retry') AND id=ANY(%s)""",
+        (*ids, active),
     )

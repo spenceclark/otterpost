@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from otterpost.adapters.intake import add_text, register
+from otterpost.adapters.intake import add_text, register, request_delay
 from otterpost.adapters.postgres import load, resolve, snapshot
 from otterpost.api.auth import identify, pool
 from otterpost.domain.contracts import Accepted, Principal, TextInput
@@ -56,7 +56,9 @@ async def write(
         if isinstance(payload, TextInput):
             return await add_text(db, key, case, actor, payload)
         receipt, fresh = await register(db, key, actor, payload.request_id, payload.action)
-        if fresh:
+        if fresh and payload.action == "subscribe":
+            await request_delay(db, key, case, actor, receipt, payload.expected_version)
+        elif fresh:
             await apply(db, key, case, payload)
         return receipt
 

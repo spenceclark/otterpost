@@ -1,15 +1,17 @@
 import asyncio
 import logging
-import traceback
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from otterpost.agent.harness import Budget, RunContext, RunFailure, plan, run_messages
-from otterpost.agent.provider import Turn
+from langgraph.checkpoint.memory import InMemorySaver
+from otterpost.agent.harness import RunContext, RunFailure
+from otterpost.agent.langchain.models import AgentSettings
+from otterpost.agent.langchain.planner import OttoPlanner
 from otterpost.domain.contracts import CaseKey, CustomerMessage, RunPlan
 from otterpost.domain.promise import Entry, Snapshot
+from otterpost.runtime.batches import Batch
 
 NOW = datetime(2026, 7, 13, 14, tzinfo=UTC)
 
@@ -42,14 +44,12 @@ def context() -> RunContext:
 
 
 def run(ctx: RunContext) -> RunPlan:
-    return asyncio.run(
-        run_messages(
-            case=ctx.case,
-            messages=ctx.messages,
-            batch_id=ctx.batch_id,
-            thread_id=ctx.thread_id,
-        )
+    settings = AgentSettings(model_provider="scripted", langsmith_tracing=False)
+    planner = OttoPlanner(settings, InMemorySaver())
+    batch = Batch(
+        ctx.messages[0].scope, ctx.batch_id, ctx.thread_id, 1, ctx.case, ctx.messages, None
     )
+    return asyncio.run(planner(batch))
 
 
 def test_one_replayable_plan_in_inbox_order(
@@ -67,7 +67,7 @@ def test_one_replayable_plan_in_inbox_order(
     ctx = replace(context, messages=(first, second))
     with caplog.at_level(logging.INFO):
         result = run(ctx)
-    assert run(ctx) == result
+    assert run(ctx).model_dump(exclude={"execution"}) == result.model_dump(exclude={"execution"})
     assert result.scope == first.scope
     assert result.event_ids == (first.event_id, second.event_id)
     assert result.control_version == 7
@@ -76,8 +76,8 @@ def test_one_replayable_plan_in_inbox_order(
     assert result.reply == (
         "Thanks, I’ve received your messages. The latest delivery estimate is 18:00 on 13 Jul (BST)."
     )
-    assert str(ctx.thread_id) in caplog.text
-    assert "provider_turns=2 tool_calls=1" in caplog.text
+    assert result.execution and result.execution.thread_id == ctx.thread_id
+    assert result.execution.model_calls == result.execution.tool_calls == 2
     assert "sentinel" not in caplog.text
 
 
@@ -118,71 +118,9 @@ def test_reject_mixed_or_invalid_batches(context: RunContext) -> None:
 
 
 def test_tool_projects_only_public_facts(context: RunContext) -> None:
-    turns: list[Turn] = []
-
-    async def provider(turn: Turn) -> dict[str, object]:
-        turns.append(turn)
-        return {"tool": "get_case"} if turn.facts is None else {"reply": "received"}
-
-    asyncio.run(plan(context, provider))
-    assert len(turns) == 2
-    assert turns[0].facts is None
-    assert turns[1].facts is not None
-    assert turns[1].facts.model_dump() == {
+    assert context.get_case().model_dump() == {
         "clock_at": NOW,
         "eta": context.case.eta,
         "delivered_at": None,
     }
-    assert "sentinel" not in turns[1].model_dump_json()
-    assert "sentinel" not in repr(turns)
     assert "sentinel" not in repr(context)
-
-
-@pytest.mark.parametrize(
-    "response",
-    [
-        {"tool": "shell"},
-        {"tool": "get_case", "case_id": str(uuid4())},
-        {"tool": "notify_customer", "destination": "Phone sentinel"},
-        {"reply": "received", "follow_ups": []},
-        {"reply": "Your booking is confirmed."},
-        {"reply": "include_status"},
-    ],
-)
-def test_reject_untrusted_requests(context: RunContext, response: dict[str, object]) -> None:
-    async def provider(turn: Turn) -> dict[str, object]:
-        return response
-
-    with pytest.raises(RunFailure) as exc:
-        asyncio.run(plan(context, provider))
-    assert "sentinel" not in "".join(traceback.format_exception(exc.value))
-
-
-@pytest.mark.parametrize(
-    ("budget", "reason"),
-    [
-        (Budget(model_calls=2), "Model budget"),
-        (Budget(tool_calls=1), "Tool budget"),
-    ],
-)
-def test_repeated_reads_are_bounded(context: RunContext, budget: Budget, reason: str) -> None:
-    async def loop(turn: Turn) -> dict[str, object]:
-        return {"tool": "get_case"}
-
-    with pytest.raises(RunFailure, match=reason):
-        asyncio.run(plan(context, loop, budget))
-
-
-def test_wall_timeout_and_provider_failure(context: RunContext) -> None:
-    async def stall(turn: Turn) -> dict[str, object]:
-        await asyncio.sleep(10)
-        return {"reply": "received"}
-
-    async def fail(turn: Turn) -> dict[str, object]:
-        raise RuntimeError("Provider sentinel")
-
-    with pytest.raises(TimeoutError):
-        asyncio.run(plan(context, stall, Budget(seconds=0.01)))
-    with pytest.raises(RunFailure, match="Provider failed") as exc:
-        asyncio.run(plan(context, fail))
-    assert "sentinel" not in "".join(traceback.format_exception(exc.value))

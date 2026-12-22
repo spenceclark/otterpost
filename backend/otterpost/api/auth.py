@@ -42,6 +42,7 @@ class Credentials(Contract):
 
 
 class Session(Contract):
+    model_provider: Literal["scripted", "openrouter"]
     display_name: str
     role: Literal["customer", "operator"]
     csrf: str
@@ -85,6 +86,7 @@ async def identify(request: Request) -> Principal:
 async def describe(request: Request, actor: Principal, token: str) -> Session:
     async with pool(request).connection() as db:
         return Session(
+            model_provider=request.app.state.runtime.model_provider,
             display_name=actor.display_name,
             role=actor.role,
             csrf=csrf(token),

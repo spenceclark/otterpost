@@ -1,0 +1,186 @@
+"""Translate OtterPost batches to LangGraph threads and return validated proposals."""
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from importlib.metadata import version
+from uuid import UUID
+
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.types import StateSnapshot
+from langsmith import tracing_context
+
+from otterpost.agent.harness import RunContext, RunFailure, render_reply
+from otterpost.agent.langchain.checkpoints import open_saver
+from otterpost.agent.langchain.graph import build_graph
+from otterpost.agent.langchain.models import AgentSettings, build_model
+from otterpost.agent.langchain.tools import Reply, Schedule
+from otterpost.agent.langchain.traces import Traces
+from otterpost.domain.contracts import Execution, FollowUp, RunPlan
+from otterpost.domain.followups import allowed_minutes
+from otterpost.runtime.batches import Batch
+
+logger = logging.getLogger(__name__)
+
+
+def config(thread: UUID) -> RunnableConfig:
+    """LangGraph restores by thread_id. A lease recovery gets a different writer ID."""
+    return {"configurable": {"thread_id": str(thread)}, "recursion_limit": 48}
+
+
+def marker(context: RunContext) -> str:
+    # An otherwise identical batch must replan when consent or ownership changes.
+    return f"{context.batch_id}:{context.case.control_version}"
+
+
+def completed(state: StateSnapshot, context: RunContext) -> bool:
+    """Match only a finished proposal for this batch, never a partial tool exchange."""
+    messages = state.values.get("messages", [])
+    last_input = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
+    return bool(
+        not state.next
+        and last_input
+        and last_input.id == marker(context)
+        and isinstance(messages[-1], ToolMessage)
+        and messages[-1].status == "success"
+        and messages[-1].name in ("stage_reply", "schedule_follow_up")
+    )
+
+
+def proposal(context: RunContext, result: ToolMessage) -> RunPlan:
+    """Decode a terminal tool receipt. Ignore model prose and re-evaluate the policy."""
+    messages = context.messages
+    follow_ups: tuple[FollowUp, ...] = ()
+    reply = None
+    if context.scheduling and result.name == "schedule_follow_up":
+        minutes = Schedule.model_validate_json(result.text).minutes
+        if not context.case.sms_consent or minutes not in allowed_minutes(context.case):
+            raise RunFailure("Invalid delay proposal")
+        follow_ups = (
+            FollowUp(
+                due_at=context.case.eta + timedelta(minutes=minutes),
+                purpose="delay_sms",
+                condition="undelivered",
+                evidence_ids=(messages[0].event_id,),
+                reason="Customer requested a delay-only text after the delivery estimate.",
+            ),
+        )
+    elif not context.scheduling and result.name == "stage_reply":
+        choice = Reply.model_validate_json(result.text)
+        reply = render_reply(context, include_status=choice.reply == "include_status")
+    else:
+        raise RunFailure("Tool result mismatched the authorised event")
+    return RunPlan(
+        scope=messages[0].scope,
+        batch_id=context.batch_id,
+        event_ids=tuple(m.event_id for m in messages),
+        control_version=context.case.control_version,
+        follow_ups=follow_ups,
+        reply=reply,
+    )
+
+
+class OttoPlanner:
+    """One compiled agent shared by concurrent workers. Scope lives on each invocation."""
+
+    def __init__(self, settings: AgentSettings, saver: BaseCheckpointSaver):
+        self.model_id = (
+            "otto-fixture" if settings.model_provider == "scripted" else settings.model_id
+        )
+        # Persist local configuration with the input. Recovery may run in a
+        # different deployment, so report the settings that produced the receipt.
+        self.run_metadata = {
+            "requested_model": self.model_id,
+            "model_settings": {
+                "adapter": settings.model_provider,
+                "timeout_seconds": settings.model_timeout_seconds,
+                "output_tokens": settings.model_output_tokens,
+                "reasoning": settings.model_reasoning,
+            },
+            "versions": {
+                name: version(name)
+                for name in ("langchain", "langgraph", "deepagents", "langchain-openrouter")
+            },
+        }
+        self.graph = build_graph(
+            build_model(settings), saver, f"{settings.model_provider}:{self.model_id}"
+        )
+        self.traces = Traces(settings)
+
+    async def __call__(self, batch: Batch) -> RunPlan:
+        context = RunContext(batch.batch_id, batch.thread_id, batch.case, batch.messages)
+        if batch.key != context.messages[0].scope:
+            raise RunFailure("Wrong case for batch")
+        started = datetime.now(UTC)
+        try:
+            # Prevent implicit LangSmith callbacks from serialising graph state,
+            # including when the host has LANGSMITH_TRACING=true.
+            with tracing_context(enabled=False):
+                plan, execution = await self._run(context, batch.previous_thread)
+        except Exception as exc:  # noqa: BLE001 - sanitise third-party exceptions at the SDK boundary
+            # SDK exceptions can contain prompts or HTTP headers. The retrying
+            # worker needs only a safe failure classification.
+            logger.warning("Agent run rejected (%s)", type(exc).__name__)
+            raise RunFailure("Agent did not return a verified decision") from None
+        trace_id = self.traces.submit(context, execution, started)
+        return plan.model_copy(
+            update={"execution": execution.model_copy(update={"trace_id": trace_id})}
+        )
+
+    async def _run(self, context: RunContext, previous: UUID | None) -> tuple[RunPlan, Execution]:
+        current = config(context.thread_id)
+        thread = previous or context.thread_id
+        # The previous process might have died after its last graph write but
+        # before the Postgres business commit. Inspect that generation read-only.
+        state = await self.graph.aget_state(config(thread))
+        restored = completed(state, context)
+        if not restored:
+            thread = context.thread_id
+            # Stable message IDs prevent duplicate customer turns on replay.
+            # No identity, ownership or private notes come from customer text.
+            text = "\n".join(m.body for m in context.messages)
+            user = HumanMessage(
+                content=f"Customer via web:\n{text}",
+                id=marker(context),
+                response_metadata=self.run_metadata,
+            )
+            # Synchronous durability waits for each step's checkpoint before
+            # the next node runs. The SQL commit still belongs to the worker.
+            await self.graph.ainvoke(
+                {"messages": [user]}, current, context=context, durability="sync"
+            )
+            state = await self.graph.aget_state(current)
+        if not completed(state, context):
+            raise RunFailure("No complete graph checkpoint")
+        history = state.values["messages"]
+        start = max(i for i, m in enumerate(history) if isinstance(m, HumanMessage))
+        run = history[start].response_metadata
+        calls = [m for m in history[start:] if isinstance(m, AIMessage)]
+        latest = calls[-1].response_metadata
+        execution = Execution(
+            thread_id=thread,
+            checkpoint_id=state.config.get("configurable", {})["checkpoint_id"],
+            requested_model=run["requested_model"],
+            model_settings=run["model_settings"],
+            versions=run["versions"],
+            returned_model=latest.get("model_name"),
+            provider=latest.get("provider"),
+            restored=restored,
+            model_calls=0 if restored else len(calls),
+            tool_calls=0 if restored else sum(len(m.tool_calls) for m in calls),
+        )
+        return proposal(context, history[-1]), execution
+
+
+@asynccontextmanager
+async def open_planner(dsn: str, settings: AgentSettings) -> AsyncIterator[OttoPlanner]:
+    """Keep checkpoint connections alive until the workers have drained."""
+    async with open_saver(dsn) as saver:
+        planner = OttoPlanner(settings, saver)
+        try:
+            yield planner
+        finally:
+            await planner.traces.close()

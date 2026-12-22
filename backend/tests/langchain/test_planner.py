@@ -1,0 +1,232 @@
+"""Exercise the compiled graph offline. Never contact a model or tracing service."""
+
+import asyncio
+import json
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langgraph.checkpoint.memory import InMemorySaver
+from openrouter.chat import Chat
+from otterpost.agent.harness import DEFAULT_BUDGET, RunFailure
+from otterpost.agent.langchain import traces
+from otterpost.agent.langchain.models import AgentSettings, ScriptedChat, build_model
+from otterpost.agent.langchain.planner import OttoPlanner, config
+from otterpost.domain.contracts import CaseKey, CustomerMessage
+from otterpost.domain.promise import Entry, Snapshot
+from otterpost.runtime.batches import Batch
+from pydantic import SecretStr
+
+
+def make_batch(*, delay: bool = False) -> Batch:
+    now = datetime(2026, 12, 21, 14, tzinfo=UTC)
+    key = CaseKey(workspace_id=uuid4(), case_id=uuid4())
+    case = Snapshot(
+        reference="OP-1047",
+        control_version=1,
+        owner="otto",
+        customer_name="Private name",
+        clock_at=now,
+        eta=now + timedelta(hours=4),
+        sms_consent=delay,
+        status=None,
+        delivered_at=None,
+        due_at=None,
+        pending_messages=1,
+        timeline=[Entry(sequence=1, occurred_at=now, source="Dispatch", body="Private note")],
+    )
+    message = CustomerMessage(
+        scope=key,
+        event_id=uuid4(),
+        external_id=uuid4(),
+        actor_id=uuid4(),
+        occurred_at=now,
+        event_type="customer.followup_requested" if delay else "customer.message",
+        body="Delivery question? Customer sentinel",
+    )
+    return Batch(key, uuid4(), uuid4(), 1, case, (message,), None)
+
+
+def offline() -> AgentSettings:
+    return AgentSettings(
+        model_provider="scripted",
+        openrouter_api_key=None,
+        langsmith_tracing=False,
+        langsmith_api_key=None,
+    )
+
+
+def test_completed_turn_is_reused_and_the_next_turn_reads_again():
+    async def check():
+        batch = make_batch()
+        saver = InMemorySaver()
+        first = await OttoPlanner(offline(), saver)(batch)
+        assert first.execution and first.execution.model_calls == first.execution.tool_calls == 2
+        assert first.reply and "18:00" in first.reply
+        # Recompile against the same saver to rule out an in-process model cache.
+        planner = OttoPlanner(offline(), saver)
+        again = await planner(batch)
+        assert again.execution and again.execution.restored and not again.execution.model_calls
+        assert again.execution.checkpoint_id == first.execution.checkpoint_id
+        message = batch.messages[0].model_copy(update={"event_id": uuid4(), "body": "Thanks"})
+        next_plan = await planner(replace(batch, batch_id=uuid4(), messages=(message,)))
+        assert next_plan.execution and next_plan.execution.tool_calls == 2
+        state = await planner.graph.aget_state(config(batch.thread_id))
+        messages = state.values["messages"]
+        assert len([m for m in messages if isinstance(m, HumanMessage)]) == 2
+        assert "Private" not in str(state.values)
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("execute", {}),
+        ("stage_reply", {"reply": "received"}),
+        ("get_case", {"case_id": "other"}),
+        ("schedule_follow_up", {"minutes": 30}),
+        ("get_case", {}),
+    ],
+)
+def test_rejects_unavailable_tools_extra_arguments_and_unbounded_reads(monkeypatch, tool, args):
+    calls = 0
+
+    # Bypass the cooperative fixture. A model may emit a tool it was never offered.
+    def generate(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        message = AIMessage(
+            content="",
+            tool_calls=[{"id": uuid4().hex, "name": tool, "args": args, "type": "tool_call"}],
+        )
+        return ChatResult(generations=[ChatGeneration(message=message)])
+
+    monkeypatch.setattr(ScriptedChat, "_generate", generate)
+    with pytest.raises(RunFailure):
+        asyncio.run(OttoPlanner(offline(), InMemorySaver())(make_batch()))
+    assert calls == (DEFAULT_BUDGET.model_calls if tool == "get_case" and not args else 1)
+
+
+def test_no_implicit_fallback_when_live_key_is_missing():
+    with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
+        build_model(AgentSettings(model_provider="openrouter", openrouter_api_key=None))
+
+
+def test_openrouter_two_calls_and_metadata_only_export(monkeypatch):
+    # Replace only the network methods. Exercise actual LangChain tool schemas,
+    # OpenRouter message conversion and the Deep Agents middleware in both calls.
+    requests: list[dict[str, Any]] = []
+    exports: list[dict[str, Any]] = []
+
+    async def send_async(self, **kwargs):
+        requests.append(kwargs)
+        name, args = (
+            ("get_case", "{}") if len(requests) == 1 else ("schedule_follow_up", '{"minutes":45}')
+        )
+        message = {
+            "role": "assistant",
+            "content": "Private prose",
+            "reasoning": "Private reasoning",
+            "tool_calls": [
+                {
+                    "id": uuid4().hex,
+                    "type": "function",
+                    "function": {"name": name, "arguments": args},
+                }
+            ],
+        }
+        return {
+            "model": "returned-fixture",
+            "provider": "example",
+            "choices": [{"message": message, "finish_reason": "tool_calls"}],
+        }
+
+    def capture(self, method, url, **kwargs):
+        # Inspect what LangSmith actually serialises. No credentials or data
+        # leave the process, even with tracing enabled on the test planner.
+        assert method == "POST" and url.endswith("/runs")
+        exports.append(json.loads(kwargs["request_kwargs"]["data"]))
+
+    monkeypatch.setattr(Chat, "send_async", send_async)
+    monkeypatch.setattr(traces.Client, "request_with_retries", capture)
+    settings = AgentSettings(
+        model_provider="openrouter",
+        openrouter_api_key=SecretStr("fixture-key"),
+        langsmith_api_key=SecretStr("fixture-key"),
+        langsmith_tracing=True,
+    )
+
+    async def check():
+        planner = OttoPlanner(settings, InMemorySaver())
+        batch = make_batch(delay=True)
+        plan = await planner(batch)
+        await planner.traces.close()
+        assert plan.follow_ups[0].due_at == batch.case.eta + timedelta(minutes=45)
+        assert plan.follow_ups[0].evidence_ids == (batch.messages[0].event_id,)
+        assert plan.execution and plan.execution.provider == "example"
+        assert plan.execution.returned_model == "returned-fixture"
+        assert len(requests) == 2 and "Private" not in str(requests)
+        assert all(r["tool_choice"] == "required" for r in requests)
+        assert all(r["retries"] is None and r["reasoning"] == {"effort": "none"} for r in requests)
+        assert [{t["function"]["name"] for t in r["tools"]} for r in requests] == [
+            {"get_case"},
+            {"get_case", "schedule_follow_up"},
+        ]
+        state = await planner.graph.aget_state(config(batch.thread_id))
+        assert "Private" not in str(state.values)
+        assert len(exports) == 1 and exports[0]["id"] == str(plan.execution.trace_id)
+        assert exports[0]["inputs"] == {} and "runtime" not in exports[0]["extra"]
+        assert exports[0]["extra"]["metadata"]["batch_id"] == str(batch.batch_id)
+        assert all(s not in str(exports) for s in ("Private", "Customer sentinel", "fixture-key"))
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"reply": "Your booking is confirmed."},
+        {"reply": "received", "follow_ups": []},
+        {"reply": "received", "destination": "Phone sentinel"},
+    ],
+)
+def test_reject_untrusted_reply_after_a_valid_read(monkeypatch, args):
+    original = ScriptedChat._generate
+
+    def generate(self, messages, *pos, **kwargs):
+        result = original(self, messages, *pos, **kwargs)
+        message = result.generations[0].message
+        if isinstance(message, AIMessage) and message.tool_calls[0]["name"] == "stage_reply":
+            message.tool_calls[0]["args"] = args
+        return result
+
+    monkeypatch.setattr(ScriptedChat, "_generate", generate)
+    with pytest.raises(RunFailure):
+        asyncio.run(OttoPlanner(offline(), InMemorySaver())(make_batch()))
+
+
+def test_provider_error_and_client_timeout_are_safe(monkeypatch, caplog):
+    async def fail(*args, **kwargs):
+        raise TimeoutError("Provider sentinel")
+
+    monkeypatch.setattr(ScriptedChat, "_agenerate", fail)
+    with pytest.raises(RunFailure) as exc:
+        asyncio.run(OttoPlanner(offline(), InMemorySaver())(make_batch()))
+    assert "sentinel" not in str(exc.value) + caplog.text
+
+
+def test_delay_requires_current_consent_and_eligible_deadline():
+    batch = make_batch(delay=True)
+    planner = OttoPlanner(offline(), InMemorySaver())
+    plan = asyncio.run(planner(batch))
+    assert plan.follow_ups[0].due_at == batch.case.eta + timedelta(minutes=30)
+    for changes in ({"sms_consent": False}, {"clock_at": batch.case.eta + timedelta(hours=1)}):
+        # A saved tool receipt cannot overrule changed business facts.
+        changed = replace(batch, case=batch.case.model_copy(update=changes))
+        with pytest.raises(RunFailure):
+            asyncio.run(planner(changed))

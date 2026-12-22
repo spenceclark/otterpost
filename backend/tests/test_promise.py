@@ -1,15 +1,10 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from otterpost.agent.scripted import check_time
 from otterpost.domain.promise import Investigation, Status
 
 ETA = datetime(2026, 12, 21, 18, tzinfo=UTC)
-DUE = check_time(ETA)
-
-
-def test_scripted_check() -> None:
-    assert DUE == datetime(2026, 12, 21, 18, 30, tzinfo=UTC)
+DUE = ETA + timedelta(minutes=30)
 
 
 @pytest.mark.parametrize(

@@ -1,12 +1,17 @@
 """One fenced commit path for staged web replies and timer decisions."""
 
+from datetime import timedelta
 from random import uniform
 from typing import Literal
 
-from otterpost.adapters.postgres import Connection, record
-from otterpost.domain.contracts import RunPlan
+from psycopg.types.json import Jsonb
+
+from otterpost.adapters.postgres import Connection, load, record
+from otterpost.domain.contracts import FollowUp, RunPlan
+from otterpost.domain.followups import allowed_minutes
 from otterpost.runtime.batches import Batch
 from otterpost.runtime.timers import queue_sms
+from otterpost.simulation.fixture import local_time
 
 
 class InvalidPlan(ValueError):
@@ -26,9 +31,53 @@ def validate(batch: Batch, plan: RunPlan | None) -> None:
         or plan.event_ids != tuple(message.event_id for message in batch.messages)
     ):
         raise InvalidPlan("Plan does not match its batch.")
-    # In this slice only an explicit customer opt-in can create a commitment.
+    if len(batch.messages) == 1 and batch.messages[0].event_type == "customer.followup_requested":
+        if (
+            plan.reply
+            or len(plan.follow_ups) != 1
+            or not batch.case.sms_consent
+            or plan.follow_ups[0].evidence_ids != plan.event_ids
+        ):
+            raise InvalidPlan("Expected a proposal backed by explicit consent.")
+        return
     if plan.follow_ups or not plan.reply or not plan.reply.strip():
         raise InvalidPlan("Expected a web acknowledgement only.")
+
+
+async def _promise(db: Connection, batch: Batch, proposal: FollowUp) -> None:
+    """Recheck the current shared clock, then render only the persisted deadline."""
+    case = await load(db, batch.key)
+    if not case.sms_consent or proposal.due_at not in {
+        case.eta + timedelta(minutes=delay) for delay in allowed_minutes(case)
+    }:
+        raise InvalidPlan("Consent, deadline or delivery state changed.")
+    cursor = await db.execute(
+        """INSERT INTO otterpost.commitments
+           (workspace_id,case_id,due_at,purpose,status,evidence_id,reason)
+           VALUES (%s,%s,%s,'delay_sms','scheduled',%s,%s)
+           ON CONFLICT (workspace_id,case_id,purpose) DO UPDATE SET
+             generation=commitments.generation+1, status='scheduled',fired_at=NULL,
+             due_at=EXCLUDED.due_at,evidence_id=EXCLUDED.evidence_id,reason=EXCLUDED.reason
+           WHERE commitments.status='cancelled' RETURNING due_at""",
+        (
+            batch.key.workspace_id,
+            batch.key.case_id,
+            proposal.due_at,
+            proposal.evidence_ids[0],
+            proposal.reason,
+        ),
+    )
+    stored = await cursor.fetchone()
+    if not stored:
+        raise InvalidPlan("A live check already exists.")
+    await record(
+        db,
+        batch.key,
+        "Otto",
+        f"I’ll check again at {local_time(stored['due_at'])} and text you if it still "
+        "hasn’t arrived. You can close this window.",
+        batch_id=batch.batch_id,
+    )
 
 
 async def _finish(
@@ -72,6 +121,12 @@ async def commit(
     db: Connection, batch: Batch, plan: RunPlan | None, *, failed: bool = False
 ) -> bool:
     """A lost fence cannot write anything, including a failure or a lease release."""
+    if batch.messages and batch.messages[0].event_type == "customer.followup_requested":
+        # Use the same workspace -> case lock order as the simulator. A second
+        # case can advance the shared clock while the provider is running.
+        await db.execute(
+            "SELECT id FROM otterpost.workspaces WHERE id=%s FOR UPDATE", (batch.key.workspace_id,)
+        )
     await db.execute(
         "SELECT id FROM otterpost.cases WHERE workspace_id=%s AND id=%s FOR UPDATE",
         (batch.key.workspace_id, batch.key.case_id),
@@ -97,11 +152,26 @@ async def commit(
     if not failed:
         try:
             validate(batch, plan)
+            if plan and plan.follow_ups:
+                await _promise(db, batch, plan.follow_ups[0])
         except InvalidPlan:
             failed = True
     if failed:
         terminal = current["failures"] >= 2
         if terminal:
+            if batch.messages and batch.messages[0].event_type == "customer.followup_requested":
+                await db.execute(
+                    """UPDATE otterpost.cases SET sms_consent=false,control_version=control_version+1
+                       WHERE workspace_id=%s AND id=%s""",
+                    (batch.key.workspace_id, batch.key.case_id),
+                )
+                await record(
+                    db,
+                    batch.key,
+                    "Otto",
+                    "I couldn’t schedule your check. No text is planned.",
+                    batch_id=batch.batch_id,
+                )
             await record(
                 db,
                 batch.key,
@@ -126,5 +196,11 @@ async def commit(
             return False
     elif plan and plan.reply:
         await record(db, batch.key, "Otto", plan.reply, batch_id=batch.batch_id)
+    if plan and plan.execution:
+        await db.execute(
+            """UPDATE otterpost.runs SET execution=%s WHERE workspace_id=%s AND case_id=%s
+               AND batch_id=%s AND lease_generation=%s""",
+            (Jsonb(plan.execution.model_dump(mode="json")), *batch.ids, batch.fence),
+        )
     await _finish(db, batch, "committed")
     return True

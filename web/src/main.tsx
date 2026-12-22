@@ -107,7 +107,7 @@ function App() {
       <a href="/dispatch" aria-current={dispatch ? "page" : undefined}>Dispatch</a>
     </nav></header>
     <main className={dispatch && rightRole ? "wide" : ""}>
-      <div className="demo">Scripted demo · Simulated SMS
+      <div className="demo">{session ? session.model_provider === "openrouter" ? "OpenRouter" : "Scripted demo" : "Local demo"} · Simulated SMS
         {session && <button className="link" onClick={async () => {
           try { await logout(session); location.reload(); }
           catch (err) {

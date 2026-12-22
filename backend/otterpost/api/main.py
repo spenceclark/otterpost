@@ -12,21 +12,20 @@ from psycopg import Error
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 from pydantic import Field, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from otterpost.adapters.intake import Conflict
 from otterpost.adapters.postgres import Connection, MissingCase
+from otterpost.agent.langchain.models import AgentSettings
+from otterpost.agent.langchain.planner import open_planner
 from otterpost.api import auth, cases
-from otterpost.runtime.worker import Workers, plan_messages
+from otterpost.runtime.worker import Planner, Workers
 
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(hide_input_in_errors=True)
+class Settings(AgentSettings):
     database_url: SecretStr = Field(default_factory=lambda: SecretStr(""), min_length=1)
     app_env: Literal["local"] = "local"
     app_role: Literal["all"] = "all"
-    model_provider: Literal["scripted"] = "scripted"
     sms_provider: Literal["simulated"] = "simulated"
     live_sms_enabled: bool = False
     clock_mode: Literal["simulated"] = "simulated"
@@ -34,7 +33,7 @@ class Settings(BaseSettings):
 
 
 class Runtime:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, planner: Planner):
         if settings.live_sms_enabled or not settings.demo_controls:
             raise ValueError("This build requires local demo controls and simulated SMS.")
         self.pool = AsyncConnectionPool[Connection](
@@ -45,20 +44,23 @@ class Runtime:
             timeout=2,
             kwargs={"row_factory": dict_row},
         )
-        self.workers = Workers(self.pool, plan_messages)
+        self.workers = Workers(self.pool, planner)
+        self.model_provider = settings.model_provider
         self.limits = auth.Limits()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    runtime = Runtime(Settings())
-    app.state.runtime = runtime
-    async with runtime.pool, asyncio.TaskGroup() as workers:
-        workers.create_task(runtime.workers.run())
-        try:
-            yield
-        finally:
-            runtime.workers.stop.set()
+    settings = Settings()
+    async with open_planner(settings.database_url.get_secret_value(), settings) as planner:
+        runtime = Runtime(settings, planner)
+        app.state.runtime = runtime
+        async with runtime.pool, asyncio.TaskGroup() as workers:
+            workers.create_task(runtime.workers.run())
+            try:
+                yield
+            finally:
+                runtime.workers.stop.set()
 
 
 app = FastAPI(title="OtterPost local simulator", lifespan=lifespan)
@@ -84,7 +86,7 @@ async def ready() -> dict[str, bool]:
             ).fetchone()
     except Error, PoolTimeout:
         row = None
-    if not row or row["version"] != 3 or not service.workers.ready():
+    if not row or row["version"] != 4 or not service.workers.ready():
         raise HTTPException(503, "Simulator is not ready")
     return {"ready": True}
 

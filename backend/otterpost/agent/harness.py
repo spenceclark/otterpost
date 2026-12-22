@@ -1,25 +1,26 @@
-"""Stage one offline web acknowledgement. The worker owns persistence and retries."""
+"""Shared authority, run limits and customer copy. No framework or network calls."""
 
-import asyncio
-import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from pydantic import Field, SecretStr, ValidationError
+from pydantic import Field
 
-from otterpost.agent.provider import Acknowledge, CaseFacts, GetCase, Provider, Turn, decision
-from otterpost.agent.scripted import scripted_turn
-from otterpost.domain.contracts import Contract, CustomerMessage, RunPlan
+from otterpost.domain.contracts import Contract, CustomerMessage
 from otterpost.domain.promise import Investigation
 
-logger = logging.getLogger(__name__)
 LONDON = ZoneInfo("Europe/London")
 
 
 class RunFailure(Exception):
     """Safe reason for a rejected run. Never include provider payloads here."""
+
+
+class CaseFacts(Contract):
+    clock_at: datetime
+    eta: datetime
+    delivered_at: datetime | None
 
 
 class Budget(Contract):
@@ -49,6 +50,12 @@ class RunContext:
         if len({m.event_id for m in self.messages}) != len(self.messages):
             raise RunFailure("Duplicate event in batch")
 
+    @property
+    def scheduling(self) -> bool:
+        return (
+            len(self.messages) == 1 and self.messages[0].event_type == "customer.followup_requested"
+        )
+
     def get_case(self) -> CaseFacts:
         # Project explicitly even if given a Snapshot containing Dispatch notes.
         return CaseFacts(
@@ -62,68 +69,15 @@ def _when(value: datetime) -> str:
     return value.astimezone(LONDON).strftime("%H:%M on %d %b (%Z)")
 
 
-def _render(choice: Acknowledge, turn: Turn) -> str:
-    noun = "message" if len(turn.messages) == 1 else "messages"
+def render_reply(context: RunContext, *, include_status: bool) -> str:
+    """Use current server facts even when decoding a replayed tool receipt."""
+    noun = "message" if len(context.messages) == 1 else "messages"
     received = f"Thanks, I’ve received your {noun}."
-    if choice.reply == "received":
+    if not include_status:
         return received
-    facts = turn.facts
-    if facts is None:
-        raise RunFailure("Tracking read required before status reply")
+    facts = context.get_case()
     if facts.delivered_at is not None:
         return f"{received} The courier recorded delivery at {_when(facts.delivered_at)}."
     if facts.clock_at >= facts.eta:
         return f"{received} The estimated time has passed and I can’t see a delivery scan yet."
     return f"{received} The latest delivery estimate is {_when(facts.eta)}."
-
-
-async def plan(context: RunContext, provider: Provider, budget: Budget = DEFAULT_BUDGET) -> RunPlan:
-    turn = Turn(messages=tuple(SecretStr(message.body) for message in context.messages))
-    reads = 0
-    async with asyncio.timeout(budget.seconds):
-        for call in range(1, budget.model_calls + 1):
-            try:
-                raw = await provider(turn)
-            except RuntimeError, OSError, ValueError, TypeError:
-                raise RunFailure("Provider failed") from None
-            try:
-                action = decision.validate_python(raw, strict=True)
-            except ValidationError:
-                raise RunFailure("Unsupported provider response") from None
-            if isinstance(action, GetCase):
-                if reads >= budget.tool_calls:
-                    raise RunFailure("Tool budget exhausted")
-                reads += 1
-                turn = turn.model_copy(update={"facts": context.get_case()})
-                continue
-            reply = _render(action, turn)
-            # Export only identifiers and counters, never the turn or raw provider result.
-            logger.info(
-                "Staged web reply thread=%s batch=%s events=%d provider_turns=%d tool_calls=%d",
-                context.thread_id,
-                context.batch_id,
-                len(context.messages),
-                call,
-                reads,
-            )
-            return RunPlan(
-                scope=context.messages[0].scope,
-                batch_id=context.batch_id,
-                event_ids=tuple(m.event_id for m in context.messages),
-                control_version=context.case.control_version,
-                follow_ups=(),
-                reply=reply,
-            )
-    raise RunFailure("Model budget exhausted")
-
-
-async def run_messages(
-    *,
-    case: Investigation,
-    messages: tuple[CustomerMessage, ...],
-    batch_id: UUID,
-    thread_id: UUID,
-) -> RunPlan:
-    """Accept a worker-scoped batch in inbox order without performing any writes."""
-    context = RunContext(batch_id=batch_id, thread_id=thread_id, case=case, messages=messages)
-    return await plan(context, scripted_turn)

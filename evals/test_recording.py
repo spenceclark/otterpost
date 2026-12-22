@@ -5,6 +5,7 @@ import subprocess
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -69,7 +70,7 @@ CONTROLS = "/api/demo/parcels/OP-1047/commands"
 
 def command(client: Actors, action: str, key: str | None = None) -> httpx.Response:
     customer = action in ("subscribe", "cancel")
-    return (client.alex if customer else client.dispatch).post(
+    response = (client.alex if customer else client.dispatch).post(
         PARCEL + "/commands" if customer else CONTROLS,
         json={
             "action": action,
@@ -77,6 +78,12 @@ def command(client: Actors, action: str, key: str | None = None) -> httpx.Respon
             "expected_version": state(client)["control_version"],
         },
     )
+    if action == "subscribe" and response.is_success:
+        deadline = time.monotonic() + (85 if os.getenv("MODEL_PROVIDER") == "openrouter" else 15)
+        while state(client)["status"] != "scheduled" and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert state(client)["status"] == "scheduled"
+    return response
 
 
 def state(client: Actors) -> dict[str, Any]:
@@ -100,20 +107,55 @@ def receipts() -> int:
 
 
 def test_replace_before_due(client: Actors) -> None:
+    live = os.getenv("MODEL_PROVIDER") == "openrouter"
+    assert client.alex.get("/api/session").json()["model_provider"] == (
+        "openrouter" if live else "scripted"
+    )
     key = str(uuid4())
     command(client, "subscribe", key).raise_for_status()
     command(client, "subscribe", key).raise_for_status()
     assert command(client, "cancel", key).status_code == 409
     command(client, "before_restart").raise_for_status()
     before = state(client)
-    assert before["due_at"] == "2026-12-21T18:30:00Z"
-    assert before["clock_at"] == "2026-12-21T18:20:00Z"
+    due = datetime.fromisoformat(before["due_at"])
+    eta = datetime.fromisoformat(before["eta"])
+    assert due - eta in {timedelta(minutes=m) for m in (15, 30, 45, 60)}
+    if not live:
+        assert before["due_at"] == "2026-12-21T18:30:00Z"
+    assert datetime.fromisoformat(before["clock_at"]) == due - timedelta(minutes=10)
     assert len(before["timeline"]) == 3
     assert receipts() == 0
     original = compose("ps", "-q", "backend")
     compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "backend")
     assert compose("ps", "-q", "backend") != original
     assert state(client) == before
+    # Trigger a second graph turn after replacing the application. Verify the
+    # same Postgres thread produced two different final checkpoints.
+    client.alex.post(
+        PARCEL + "/messages",
+        json={"request_id": str(uuid4()), "body": "Where’s my parcel?"},
+    ).raise_for_status()
+    deadline = time.monotonic() + (85 if live else 15)
+    while state(client)["pending_messages"] and time.monotonic() < deadline:
+        time.sleep(0.5)
+    assert state(client)["timeline"][-1]["source"] == "Otto"
+    runs = compose(
+        "exec",
+        "-T",
+        "db",
+        "psql",
+        "-U",
+        "otterpost",
+        "-Atc",
+        """SELECT count(DISTINCT thread_id), count(DISTINCT execution->>'checkpoint_id'),
+                  min((execution->>'tool_calls')::int), min(execution->'model_settings'->>'adapter')
+           FROM otterpost.runs WHERE outcome='committed' AND execution IS NOT NULL""",
+    )
+    threads, checkpoints, calls, adapter = runs.split("|")
+    assert (threads, checkpoints) == ("1", "2") and int(calls) >= 2
+    assert adapter == ("openrouter" if live else "scripted")
+    if live:
+        print(f"OpenRouter scheduled {due:%H:%M}, resumed one thread across two decisions.")
     command(client, "advance").raise_for_status()
     deadline = time.monotonic() + 10
     while state(client)["status"] != "sent" and time.monotonic() < deadline:
@@ -135,7 +177,9 @@ def test_silence(client: Actors, stop: str) -> None:
     parcel = state(client)
     assert parcel["status"] == "cancelled"
     if stop == "deliver":
-        assert parcel["delivered_at"] == "2026-12-21T18:29:00Z"
+        assert datetime.fromisoformat(parcel["delivered_at"]) == datetime.fromisoformat(
+            parcel["due_at"]
+        ) - timedelta(minutes=1)
     else:
         assert not parcel["sms_consent"]
     assert len([row for row in parcel["timeline"] if "cancelled" in row["body"]]) == 1

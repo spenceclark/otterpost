@@ -9,7 +9,7 @@ from psycopg import Error
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from otterpost.adapters.postgres import Connection
-from otterpost.agent.harness import RunFailure, run_messages
+from otterpost.agent.harness import DEFAULT_BUDGET, RunFailure
 from otterpost.domain.contracts import RunPlan
 from otterpost.runtime.batches import LEASE, Batch, claim, renew
 from otterpost.runtime.commit import commit
@@ -18,12 +18,6 @@ from otterpost.runtime.timers import dispatch, schedule
 type Planner = Callable[[Batch], Awaitable[RunPlan]]
 type Pool = AsyncConnectionPool[Connection]
 logger = logging.getLogger(__name__)
-
-
-async def plan_messages(batch: Batch) -> RunPlan:
-    return await run_messages(
-        case=batch.case, messages=batch.messages, batch_id=batch.batch_id, thread_id=batch.thread_id
-    )
 
 
 class Workers:
@@ -72,12 +66,12 @@ class Workers:
                 await commit(db, batch, None)
             return
 
-        # The planner owns no database connection. Only short renewals need one.
+        # The graph has its own checkpoint pool. Release the case connection between renewals.
         plan = None
         failed = False
         task = asyncio.ensure_future(self.planner(batch))
         try:
-            async with asyncio.timeout(90):
+            async with asyncio.timeout(DEFAULT_BUDGET.seconds):
                 while not task.done():
                     done, _ = await asyncio.wait({task}, timeout=LEASE.total_seconds() / 3)
                     if not done:
