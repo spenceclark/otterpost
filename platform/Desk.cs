@@ -2,7 +2,10 @@ using static Problem;
 
 public record Input(Guid RequestId, string? Action = null, long? ExpectedVersion = null, string? Body = null,
     DateTime? DueAt = null, Guid? EvidenceId = null, string? Slot = null, Guid? ApprovalId = null,
-    Guid? TraceId = null, Guid[]? Events = null, long? Generation = null, string? InterruptId = null);
+    Guid? TraceId = null, Guid[]? Events = null, long? Generation = null, string? InterruptId = null,
+    // Omit absent fields so receipt hashes from existing typed commands remain replayable.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? DecisionSequence = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Rating = null);
 public record TextInput(Guid RequestId, string Body);
 public record Receipt(Guid RequestId, Guid ReceiptId, long Version, string Status);
 public record TaskDetail(string Question, string Evidence, string Checks, string NextAction);
@@ -14,6 +17,8 @@ public class Entry
     public string Body { get; set; } = "";
     public Guid? TraceId { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Audience { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? CanRate { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Rating { get; set; }
 }
 public class Parcel
 {
@@ -23,6 +28,7 @@ public class Parcel
     [JsonIgnore] public Guid? RequestEvent { get; set; }
     [JsonIgnore] public Guid? PromiseTrace { get; set; }
     [JsonIgnore] public long Assignment { get; set; }
+    [JsonIgnore] public DateTime? ResolvedAt { get; set; }
     public string Reference { get; set; } = "";
     public string CustomerName { get; set; } = "";
     public long ControlVersion { get; set; }
@@ -30,6 +36,8 @@ public class Parcel
     public DateTime ClockAt { get; set; }
     public DateTime Eta { get; set; }
     public DateTime? DeliveredAt { get; set; }
+    public bool DisputeOpen { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DateTime? DisputeResolvedAt { get; set; }
     public string ScanStatus { get; set; } = "";
     public DateTime? ScanAt { get; set; }
     public bool TrackingUncertain { get; set; }
@@ -53,6 +61,7 @@ public class Parcel
     public Guid? TaskId { get; set; }
     public string? TaskKind { get; set; }
     public DateTime? TaskExpiry { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DateTime? TaskEscalatedAt { get; set; }
     public Guid? EvidenceId { get; set; }
     [JsonIgnore] public string? Finding { get; set; }
     [JsonIgnore] public bool PremiumDeclined { get; set; }
@@ -71,7 +80,8 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
     bool Enabled => config["OTTO_ENABLED"] == "true";
     const string Query = """
         SELECT c.workspace_id AS workspace,c.id,c.shipment_id AS shipment,c.control_version,c.owner,c.assignment,
-          c.request_event,c.sms_consent,c.review_reason,w.clock_at,w.paused,s.reference,s.eta,s.scan_at,
+          c.request_event,c.sms_consent,c.review_reason,c.dispute_open,c.dispute_resolved_at,c.resolved_at,
+          w.clock_at,w.paused,s.reference,s.eta,s.scan_at,
           s.scan_status,s.delivered_at,a.display_name AS customer_name,f.status,f.due_at,f.fired_at,
           coalesce(f.generation,0) AS generation,f.trace_id AS promise_trace,
           coalesce(c.review_reason='conflict' AND s.delivered_at IS NULL,false) AS tracking_uncertain,
@@ -81,6 +91,7 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
           EXISTS(SELECT FROM events e WHERE e.workspace_id=c.workspace_id AND e.case_id=c.id
             AND e.acknowledged_at IS NULL AND e.attempts>=3 AND e.assignment=c.assignment) AS stalled,
           h.id AS task_id,h.kind AS task_kind,h.status AS task_status,h.expires_at AS task_expiry,
+          CASE WHEN @Role='operator' THEN h.escalated_at END AS task_escalated_at,
           e.id AS evidence_id,e.finding,
           EXISTS(SELECT FROM tasks WHERE workspace_id=c.workspace_id AND case_id=c.id AND kind='premium'
             AND version>e.version AND status IN ('rejected','expired','superseded')) AS premium_declined,
@@ -115,12 +126,7 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
         await using var tx = await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
         var p = await Get(actor, reference);
         var staff = actor.Role == "operator";
-        p.Timeline = (await db.QueryAsync<Entry>("""
-            SELECT sequence,occurred_at,source,body,CASE WHEN @staff THEN trace_id END AS trace_id,
-              CASE WHEN @staff THEN audience END AS audience
-            FROM timeline WHERE workspace_id=@Workspace AND case_id=@Id AND (@staff OR audience='shared')
-            ORDER BY sequence
-            """, new { p.Workspace, p.Id, staff })).ToList();
+        p.Timeline = (await db.QueryAsync<Entry>(ActivityQuery + " ORDER BY t.sequence", new { p.Workspace, p.Id, staff })).ToList();
         if (staff) p.TaskDetail = Policy.DescribeTask(p);
         else
         {
@@ -135,8 +141,10 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
         var due = p.Status is "scheduled" or "queued" ? p.DueAt : p.Eta;
         QueueItem Result(string state, string action, DateTime? deadline = null) => new(p.Reference, p.CustomerName, p.Owner, state, action, deadline);
         if (p.BookingStatus == "uncertain") return Result("failed", "Check the existing courier booking");
+        if (p.DisputeOpen) return Result("review", "Review disputed delivery");
         if (p.ReviewReason == "conflict") return Result("review", "Check conflicting scans");
-        if (p.DeliveredAt != null) return Result("resolved", "Delivered");
+        if (p.DeliveredAt != null) return Result("resolved", p.DisputeResolvedAt != null ? "Delivery review closed" : "Delivered");
+        if (p.TaskEscalatedAt != null) return Result("overdue", "Escalated depot call", p.TaskExpiry);
         if (p.TaskId != null) return Result(p.TaskExpiry <= p.ClockAt ? "overdue" : "review",
             p.TaskKind == "premium" ? "Review premium slot" : "Check entrance with depot", p.TaskExpiry);
         if (p.Failed || p.Stalled) return Result("failed", "Review failed work");
@@ -152,7 +160,7 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
     }
     async Task<QueueItem[]> Queue(Actor actor)
     {
-        string[] priority = ["review", "failed", "overdue", "due_soon", "paused", "open", "resolved"];
+        string[] priority = ["overdue", "review", "failed", "due_soon", "paused", "open", "resolved"];
         return (await db.QueryAsync<Parcel>(Query + " ORDER BY c.resolved_at DESC NULLS FIRST,c.id DESC", actor))
             .DistinctBy(x => x.Reference).Select(Item).OrderBy(x => Array.IndexOf(priority, x.State))
             .ThenBy(x => x.Deadline ?? DateTime.MaxValue).ThenBy(x => x.Reference).ToArray();
@@ -194,6 +202,6 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
             Require(x.Action is "reply" or "schedule" or "send" or "review" or "assist" or "book" or "premium" or "failure", "Service action denied.", 403);
             return await Execute(Otto, reference, x);
         }
-        return await Web(ctx, reference, "operator", x, "reply", "schedule", "cancel", "send", "takeover", "handback", "pause", "resume", "claim", "complete", "book", "premium", "approve", "reject", "assist", "late_finding", "reconcile");
+        return await Web(ctx, reference, "operator", x, "reply", "schedule", "cancel", "send", "takeover", "handback", "pause", "resume", "claim", "complete", "book", "premium", "approve", "reject", "assist", "late_finding", "reconcile", "feedback", "reopen_dispute", "resolve_dispute");
     }
 }

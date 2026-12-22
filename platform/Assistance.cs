@@ -178,6 +178,7 @@ public sealed partial class Desk
     {
         await db.ExecuteAsync("UPDATE workspaces SET clock_at=@at WHERE id=@Workspace", new { p.Workspace, at });
         p.ClockAt = at;
+        await EscalateCalls();
         // Expiry is a control event. A pending submission must not outlive
         // its authority, even when the operator advances another parcel.
         var expired = await db.QueryAsync<string>("""

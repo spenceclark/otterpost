@@ -18,18 +18,20 @@ public sealed partial class Desk
 
     async Task Event(Parcel p, string type, Actor actor, Guid cause, object? data = null, Guid? id = null)
     {
-        // Retain one occurrence even when staff own the deadline. Manual events
-        // have no subscriber and must never be handed to a later assignment.
-        if (!Enabled && type != "followup.due") return;
+        // Staff feedback is about a previous decision, not a new assignment.
+        // Keep traced ratings available even when the subscriber is offline.
+        var feedback = type == "operator.feedback";
+        if (!Enabled && type != "followup.due" && !feedback) return;
         await db.ExecuteAsync("""
           INSERT INTO events(id,workspace_id,case_id,reference,case_version,assignment,sequence,event_type,
              actor_kind,actor_id,causation_id,occurred_at,payload,acknowledged_at,handled)
           SELECT @eventId,c.workspace_id,c.id,@Reference,c.control_version,c.assignment,c.last_sequence,@type,
-             @Role,@actorId,@cause,w.clock_at,@payload::jsonb,CASE WHEN @active AND c.owner='otto' AND NOT w.paused THEN NULL ELSE now() END,
-             NOT (@active AND c.owner='otto' AND NOT w.paused)
+             @Role,@actorId,@cause,w.clock_at,@payload::jsonb,
+             CASE WHEN @feedback OR (@active AND c.owner='otto' AND NOT w.paused) THEN NULL ELSE now() END,
+             @feedback OR NOT (@active AND c.owner='otto' AND NOT w.paused)
           FROM cases c JOIN workspaces w ON w.id=c.workspace_id
-          WHERE c.id=@Id AND c.workspace_id=@Workspace AND (@type='followup.due' OR (c.owner='otto' AND NOT w.paused))
-          """, new { active = Enabled, eventId = id ?? Guid.NewGuid(), p.Workspace, p.Id, p.Reference, type, actor.Role, actorId = actor.Id, cause, payload = JsonSerializer.Serialize(data ?? new { }, Wire.Json) });
+          WHERE c.id=@Id AND c.workspace_id=@Workspace AND (@feedback OR @type='followup.due' OR (c.owner='otto' AND NOT w.paused))
+          """, new { feedback, active = Enabled, eventId = id ?? Guid.NewGuid(), p.Workspace, p.Id, p.Reference, type, actor.Role, actorId = actor.Id, cause, payload = JsonSerializer.Serialize(data ?? new { }, Wire.Json) });
     }
     async Task Bump(Parcel p)
     {
@@ -85,9 +87,13 @@ public sealed partial class Desk
         string Text() => !string.IsNullOrWhiteSpace(x.Body) ? x.Body : throw new Problem(422, "Enter a message.");
         var result = "accepted";
         if (action is "customer.message" or "sms_reply" or "subscribe" or "reply" or "assist" or "takeover" or "handback" or "premium" or "book")
-            Require(p.DeliveredAt == null, "Investigation closed.");
+            Require(p.DeliveredAt == null || DispatchPolicy.AllowsAfterDelivery(p, action), "Investigation closed.");
         switch (action)
         {
+            case "feedback": await Feedback(p, x, actor, r); break;
+            case "reopen_dispute":
+            case "resolve_dispute":
+                await Dispute(p, action == "reopen_dispute", actor, r, Text()); break;
             case "operator.note": await Record(p, "Private note · " + name, Text(), true, r); break;
             case "customer.message":
             case "sms_reply":
