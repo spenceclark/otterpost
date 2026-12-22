@@ -5,6 +5,7 @@ public record Input(Guid RequestId, string? Action = null, long? ExpectedVersion
     Guid? TraceId = null, Guid[]? Events = null, long? Generation = null, string? InterruptId = null);
 public record TextInput(Guid RequestId, string Body);
 public record Receipt(Guid RequestId, Guid ReceiptId, long Version, string Status);
+public record TaskDetail(string Question, string Evidence, string Checks, string NextAction);
 public class Entry
 {
     public long Sequence { get; set; }
@@ -12,6 +13,7 @@ public class Entry
     public string Source { get; set; } = "";
     public string Body { get; set; } = "";
     public Guid? TraceId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Audience { get; set; }
 }
 public class Parcel
 {
@@ -52,6 +54,11 @@ public class Parcel
     public string? TaskKind { get; set; }
     public DateTime? TaskExpiry { get; set; }
     public Guid? EvidenceId { get; set; }
+    [JsonIgnore] public string? Finding { get; set; }
+    [JsonIgnore] public bool PremiumDeclined { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public TaskDetail? TaskDetail { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? SupersededTaskId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? BookingId { get; set; }
     public string? BookingStatus { get; set; }
     public Guid? Confirmation { get; set; }
     public List<Entry> Timeline { get; set; } = [];
@@ -74,8 +81,13 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
           EXISTS(SELECT FROM events e WHERE e.workspace_id=c.workspace_id AND e.case_id=c.id
             AND e.acknowledged_at IS NULL AND e.attempts>=3 AND e.assignment=c.assignment) AS stalled,
           h.id AS task_id,h.kind AS task_kind,h.status AS task_status,h.expires_at AS task_expiry,
-          (SELECT id FROM tasks WHERE workspace_id=c.workspace_id AND case_id=c.id AND status='completed'
-             AND kind='access' ORDER BY version DESC LIMIT 1) AS evidence_id,
+          e.id AS evidence_id,e.finding,
+          EXISTS(SELECT FROM tasks WHERE workspace_id=c.workspace_id AND case_id=c.id AND kind='premium'
+            AND version>e.version AND status IN ('rejected','expired','superseded')) AS premium_declined,
+          CASE WHEN @Role='operator' THEN (SELECT id FROM tasks WHERE workspace_id=c.workspace_id AND case_id=c.id
+            AND assignee=@Id AND status='superseded' AND kind='access' AND finding IS NULL
+            ORDER BY version DESC LIMIT 1) END AS superseded_task_id,
+          CASE WHEN @Role='operator' THEN b.id END AS booking_id,
           b.status AS booking_status,b.confirmation
         FROM cases c JOIN workspaces w ON w.id=c.workspace_id
         JOIN shipments s ON (s.workspace_id,s.id)=(c.workspace_id,c.shipment_id)
@@ -83,8 +95,12 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
         JOIN accounts a ON (a.workspace_id,a.id)=(s.workspace_id,s.customer_id)
         LEFT JOIN commitments f ON (f.workspace_id,f.case_id)=(c.workspace_id,c.id)
         LEFT JOIN tasks h ON h.workspace_id=c.workspace_id AND h.case_id=c.id AND h.status IN ('open','claimed','approved')
-        LEFT JOIN LATERAL (SELECT status,confirmation FROM bookings WHERE workspace_id=c.workspace_id AND case_id=c.id
-          ORDER BY due_at DESC LIMIT 1) b ON true
+        LEFT JOIN LATERAL (SELECT id,finding,version FROM tasks WHERE workspace_id=c.workspace_id AND case_id=c.id
+          AND status='completed' AND kind='access'
+          AND NOT EXISTS(SELECT FROM bookings WHERE evidence_id=tasks.id AND status='suppressed')
+          ORDER BY version DESC LIMIT 1) e ON true
+        LEFT JOIN LATERAL (SELECT b.id,b.status,b.confirmation FROM bookings b JOIN tasks proof ON proof.id=b.evidence_id
+          WHERE b.workspace_id=c.workspace_id AND b.case_id=c.id ORDER BY proof.version DESC LIMIT 1) b ON true
         WHERE c.workspace_id=@Workspace AND (@Role!='customer' OR s.customer_id=@Id) AND c.issue='missed_delivery'
         """;
     async Task<Parcel> Get(Actor actor, string reference, bool write = false)
@@ -100,11 +116,13 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
         var p = await Get(actor, reference);
         var staff = actor.Role == "operator";
         p.Timeline = (await db.QueryAsync<Entry>("""
-            SELECT sequence,occurred_at,source,body,CASE WHEN @staff THEN trace_id END AS trace_id
+            SELECT sequence,occurred_at,source,body,CASE WHEN @staff THEN trace_id END AS trace_id,
+              CASE WHEN @staff THEN audience END AS audience
             FROM timeline WHERE workspace_id=@Workspace AND case_id=@Id AND (@staff OR audience='shared')
             ORDER BY sequence
             """, new { p.Workspace, p.Id, staff })).ToList();
-        if (!staff)
+        if (staff) p.TaskDetail = Policy.DescribeTask(p);
+        else
         {
             p.TaskId = p.EvidenceId = p.Confirmation = null;
             p.TaskKind = p.TaskStatus = p.ReviewReason = null;
@@ -116,10 +134,14 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
     {
         var due = p.Status is "scheduled" or "queued" ? p.DueAt : p.Eta;
         QueueItem Result(string state, string action, DateTime? deadline = null) => new(p.Reference, p.CustomerName, p.Owner, state, action, deadline);
+        if (p.BookingStatus == "uncertain") return Result("failed", "Check the existing courier booking");
         if (p.ReviewReason == "conflict") return Result("review", "Check conflicting scans");
         if (p.DeliveredAt != null) return Result("resolved", "Delivered");
-        if (p.TaskId != null || p.ReviewReason == "access") return Result("review", p.TaskKind == "premium" ? "Review premium slot" : "Check entrance with depot", p.TaskExpiry);
-        if (p.Failed || p.Stalled || p.BookingStatus == "uncertain") return Result("failed", "Review failed work");
+        if (p.TaskId != null) return Result(p.TaskExpiry <= p.ClockAt ? "overdue" : "review",
+            p.TaskKind == "premium" ? "Review premium slot" : "Check entrance with depot", p.TaskExpiry);
+        if (p.Failed || p.Stalled) return Result("failed", "Review failed work");
+        if (p.BookingStatus is "pending" or "submitting") return Result("open", "Awaiting courier confirmation");
+        if (p.ReviewReason == "access") return Result("review", p.EvidenceId == null ? "Check entrance with depot" : "Review redelivery options");
         if (p.FiredAt != null && p.Status is "scheduled" or "queued") return Result("overdue", "Delay text due", p.DueAt);
         if (p.Owner == "operator" && p.Status != "scheduled") return Result("paused", "Dispatch owns this case");
         if (p.Status == "sent") return Result("open", "Awaiting delivery");
@@ -172,6 +194,6 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
             Require(x.Action is "reply" or "schedule" or "send" or "review" or "assist" or "book" or "premium" or "failure", "Service action denied.", 403);
             return await Execute(Otto, reference, x);
         }
-        return await Web(ctx, reference, "operator", x, "reply", "schedule", "cancel", "send", "takeover", "handback", "pause", "resume", "claim", "complete", "book", "premium", "approve", "reject", "assist");
+        return await Web(ctx, reference, "operator", x, "reply", "schedule", "cancel", "send", "takeover", "handback", "pause", "resume", "claim", "complete", "book", "premium", "approve", "reject", "assist", "late_finding", "reconcile");
     }
 }

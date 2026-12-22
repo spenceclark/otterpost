@@ -154,10 +154,10 @@ public sealed partial class Desk
         Confirmation? receipt = null;
         try
         {
-            using var response = work.prior == "pending" ?
-                await client.PostAsJsonAsync(Partner + "/bookings", new BookingRequest(id, work.slot), Wire.Json) :
-                await client.GetAsync(Partner + "/bookings/" + id);
+            using var request = Courier.BookingOperation(Partner, id, (string)work.slot, (string)work.prior);
+            using var response = await client.SendAsync(request);
             if (response.IsSuccessStatusCode) receipt = await response.Content.ReadFromJsonAsync<Confirmation>(Wire.Json);
+            if (receipt?.ConfirmationId == Guid.Empty) receipt = null;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
         {
@@ -170,8 +170,8 @@ public sealed partial class Desk
         if (await db.ExecuteAsync("UPDATE bookings SET status=@status,confirmation=@confirmation WHERE id=@id AND status='submitting'",
             new { id, status = receipt == null ? "uncertain" : "confirmed", confirmation = receipt?.ConfirmationId }) != 1) return;
         await Bump(p);
-        if (receipt == null || p.DeliveredAt != null || p.Assignment != work.assignment)
-            await Record(p, "Courier", receipt == null ? "Booking uncertain. Reconcile with courier." : "Courier accepted booking before the change of control. Check with depot.", true);
+        if (receipt == null || !Policy.ConfirmationApplies(p, (Guid)work.evidence_id, (long)work.assignment))
+            await Record(p, "Courier", receipt == null ? "Booking uncertain. Reconcile with courier." : "Courier accepted booking before the case changed. Check with depot.", true);
         else
         {
             await db.ExecuteAsync("""

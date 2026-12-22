@@ -2,6 +2,33 @@ using static Problem;
 
 public static class Policy
 {
+    public static bool NeedsRedelivery(Parcel p) =>
+        p.ScanStatus == "attempt_failed" && p.DeliveredAt == null && !p.TrackingUncertain
+        && p.BookingStatus is null or "suppressed";
+    public static bool CanAssist(Parcel p) => NeedsRedelivery(p) && p.TaskId == null && p.EvidenceId == null;
+    public static bool ConfirmationApplies(Parcel p, Guid evidence, long assignment) =>
+        p.DeliveredAt == null && !p.TrackingUncertain && p.ScanStatus == "attempt_failed"
+        && p.Assignment == assignment && p.EvidenceId == evidence;
+
+    // Reuse this test both when offering slots and when committing a choice.
+    // A declined or superseded proposal must never fall back to a different
+    // booking automatically. Dispatch can still choose a slot explicitly.
+    public static string[] DeliveryOptions(Parcel p, bool automated) =>
+        NeedsRedelivery(p) && p.TaskId == null && p.EvidenceId != null && !string.IsNullOrWhiteSpace(p.Finding)
+        && (!automated || !p.PremiumDeclined) ? ["standard-am"] : [];
+
+    public static TaskDetail? DescribeTask(Parcel p) => p.TaskKind switch
+    {
+        "access" => new("Which entrance should the driver use?",
+            p.ScanAt is DateTime at ? $"Delivery attempt failed at {Wire.Time(at)} London." : "Delivery attempt failed.",
+            "Tracking shows no delivery. The depot has not verified an entrance.",
+            p.TaskStatus == "claimed" ? "Call the depot and record the verified entrance." : "Claim the depot call."),
+        "premium" => new("Approve the £5 premium slot, 09:00–12:00 London?",
+            p.Finding ?? "The depot verified access.", "The failed attempt is still open. No booking has been submitted.",
+            p.TaskStatus == "approved" ? "Submit the approved slot before expiry." : "Approve or reject before expiry."),
+        _ => null
+    };
+
     public static bool ApprovalValid(long version, long proposal, DateTime clock, DateTime expiry, string? slot, string? approvedSlot, Guid? reviewer) =>
         version == proposal && clock < expiry && slot == approvedSlot && reviewer != null;
     public static bool Sendable(Parcel p, bool automated, long assignment) =>
@@ -19,21 +46,24 @@ public sealed partial class Desk
             case "assist":
             case "premium":
                 var premium = x.Action == "premium";
-                Require(p.TaskId == null && p.ScanStatus == "attempt_failed" && p.BookingStatus is not ("confirmed" or "pending"));
-                if (premium) Require((!service || x.InterruptId != null) && p.EvidenceId != null && p.EvidenceId == x.EvidenceId && x.Slot == "premium-am");
+                if (premium)
+                    Require(Policy.DeliveryOptions(p, service).Length > 0 && (!service || !string.IsNullOrWhiteSpace(x.InterruptId))
+                        && p.EvidenceId == x.EvidenceId && x.Slot == "premium-am");
+                else Require(Policy.CanAssist(p) && x.Slot == null);
                 await Bump(p);
                 await db.ExecuteAsync("""
                     INSERT INTO tasks(workspace_id,case_id,kind,status,slot,expires_at,version,interrupt_id)
                     VALUES(@Workspace,@Id,@kind,'open',@Slot,@ClockAt+interval '30 minutes',@ControlVersion,@InterruptId)
                     """, new { p.Workspace, p.Id, kind = premium ? "premium" : "access", x.Slot, p.ClockAt, p.ControlVersion, InterruptId = service ? x.InterruptId : null });
-                await Record(p, actor.Name, premium ? "Approve premium morning slot for £5? Expires in 30 minutes." : "Call the depot to verify the entrance after the failed attempt.", true, r);
+                await Record(p, actor.Name, premium ? "Approve premium morning slot for £5? Expires in 30 minutes." : "Call the depot to verify the entrance after the failed attempt.", true, r, service ? x.TraceId : null);
                 break;
             case "claim":
                 Require(p.TaskId != null && p.TaskId == x.EvidenceId && p.TaskKind == "access" && p.TaskStatus == "open");
                 await db.ExecuteAsync("UPDATE tasks SET status='claimed',assignee=@actorId WHERE id=@TaskId", ids);
                 await Bump(p); await Record(p, actor.Name, "Depot call claimed.", true, r); break;
             case "complete":
-                Require(p.TaskId == x.EvidenceId && !string.IsNullOrWhiteSpace(x.Body) &&
+                Require(p.TaskKind == "access" && p.TaskId == x.EvidenceId && !string.IsNullOrWhiteSpace(x.Body) &&
+                    x.Slot is null or "standard-am" or "premium-am" &&
                     await db.ExecuteAsync("""
                     UPDATE tasks SET status='completed',finding=@Body WHERE id=@TaskId AND assignee=@actorId AND status='claimed'
                     """, ids) == 1);
@@ -41,6 +71,29 @@ public sealed partial class Desk
                 await Record(p, actor.Name, "Verified depot finding · " + x.Body, true, r);
                 await Event(p, "operator.completed", actor, r, new { evidence_id = p.TaskId, x.Slot });
                 break;
+            case "late_finding":
+                Require(!string.IsNullOrWhiteSpace(x.Body), "Enter the finding.", 422);
+                // Like a private note, this cannot change control, invalidate a
+                // current proposal, wake Otto or become verified evidence.
+                Require(p.SupersededTaskId != null && p.SupersededTaskId == x.EvidenceId &&
+                    await db.ExecuteAsync("""
+                    UPDATE tasks SET finding=@Body WHERE workspace_id=@Workspace AND case_id=@Id
+                      AND id=@EvidenceId AND kind='access' AND status='superseded'
+                      AND assignee=@actorId AND finding IS NULL
+                    """, ids) == 1, "This depot call is not awaiting a late finding.");
+                await Record(p, actor.Name, "Late finding · superseded depot call · " + x.Body, true, r);
+                break;
+            case "reconcile":
+                // 'submitting' is on the far side of the submission fence.
+                // The worker can only GET this operation by its original ID.
+                Require(p.BookingId != null && p.BookingId == x.EvidenceId &&
+                    await db.ExecuteAsync("""
+                    UPDATE bookings SET status='submitting' WHERE workspace_id=@Workspace AND case_id=@Id
+                      AND id=@EvidenceId AND status='uncertain'
+                    """, ids) == 1, "This booking is not awaiting reconciliation.");
+                await Bump(p);
+                await Record(p, actor.Name, $"Checking existing courier booking {p.BookingId}.", true, r);
+                return "queued";
             case "approve":
             case "reject":
                 Require(p.TaskKind == "premium" && p.TaskId == x.ApprovalId && p.TaskStatus == "open" && x.Slot == "premium-am");
@@ -54,8 +107,7 @@ public sealed partial class Desk
                 await Event(p, "approval.decided", actor, r, new { approved, approval_id = p.TaskId, interrupt_id = await db.ExecuteScalarAsync<string>("SELECT interrupt_id FROM tasks WHERE id=@TaskId", p) });
                 break;
             case "book":
-                Require(p.ScanStatus == "attempt_failed" && p.EvidenceId != null && x.EvidenceId == p.EvidenceId &&
-                    p.BookingStatus is not ("pending" or "confirmed" or "uncertain") && !p.TrackingUncertain);
+                Require(Policy.NeedsRedelivery(p) && p.EvidenceId != null && x.EvidenceId == p.EvidenceId);
                 if (x.Slot == "premium-am")
                 {
                     Require(p.TaskStatus == "approved" && p.TaskId == x.ApprovalId);
@@ -63,14 +115,14 @@ public sealed partial class Desk
                     Require(Policy.ApprovalValid(p.ControlVersion, a.version, p.ClockAt, a.expires_at, x.Slot, a.slot, a.decided_by), "Approval expired.");
                     await db.ExecuteAsync("UPDATE tasks SET status='used' WHERE id=@TaskId", ids);
                 }
-                else Require(x.Slot == "standard-am" && p.TaskId == null && x.ApprovalId == null, "Invalid slot.");
+                else Require(x.ApprovalId == null && x.Slot != null && Policy.DeliveryOptions(p, service).Contains(x.Slot), "Invalid slot.");
                 await Bump(p);
                 await db.ExecuteAsync("""
                     INSERT INTO bookings(id,workspace_id,case_id,evidence_id,slot,approval_id,status,automated,assignment,due_at)
                     VALUES(@r,@Workspace,@Id,@EvidenceId,@Slot,@ApprovalId,'pending',@service,@Assignment,
                         (((@ClockAt AT TIME ZONE 'Europe/London')::date+1)+time '12:00') AT TIME ZONE 'Europe/London')
                     """, new { r, p.Workspace, p.Id, x.EvidenceId, x.Slot, x.ApprovalId, service, p.Assignment, p.ClockAt });
-                await Record(p, actor.Name, "Redelivery submitted. Awaiting courier confirmation.", true, r);
+                await Record(p, actor.Name, $"Redelivery submitted ({x.Slot}). Awaiting courier confirmation.", true, r, service ? x.TraceId : null);
                 return "queued";
         }
         return "accepted";

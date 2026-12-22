@@ -2,7 +2,7 @@ using static Problem;
 using System.Net.Http.Headers;
 
 public record Eligible(Guid WorkspaceId, Guid CaseId, string Reference, long Assignment, long CaseVersion, DateTime ClockAt, DateTime OpenedAt);
-public record Assigned(Guid WorkspaceId, Guid CaseId, long Assignment, Parcel Parcel, Guid? RequestEvent, string? Finding, string[] Actions);
+public record Assigned(Guid WorkspaceId, Guid CaseId, long Assignment, Parcel Parcel, Guid? RequestEvent, string? Finding, string[] Actions, string[] DeliveryOptions);
 
 public sealed partial class Desk
 {
@@ -56,7 +56,6 @@ public sealed partial class Desk
         var p = await Get(Otto, reference);
         Require(p.AutomationEnabled && p.Owner == "otto" && p.DeliveredAt == null, "No active assignment.", 404);
         p.CustomerName = "Customer";
-        var finding = await db.ExecuteScalarAsync<string>("SELECT finding FROM tasks WHERE id=@EvidenceId AND case_id=@Id AND workspace_id=@Workspace", p);
         p.Timeline = (await db.QueryAsync<Entry>("""
             SELECT sequence,occurred_at,CASE WHEN source IN ('Otto','Depot','Courier','Simulated SMS') THEN source ELSE 'Participant' END AS source,body
             FROM timeline WHERE workspace_id=@Workspace AND case_id=@Id AND audience='shared'
@@ -65,8 +64,10 @@ public sealed partial class Desk
         List<string> actions = ["reply", "review"];
         if (p.SmsConsent && p.CanPlan) actions.Add("schedule");
         if (p.Status == "scheduled" && p.FiredAt != null && p.SmsConsent) actions.Add("send");
-        if (p.ScanStatus == "attempt_failed" && p.TaskId == null) actions.Add(finding == null ? "assist" : "book");
-        return new(p.Workspace, p.Id, p.Assignment, p, p.RequestEvent, finding, actions.ToArray());
+        var options = Policy.DeliveryOptions(p, automated: true);
+        if (Policy.CanAssist(p)) actions.Add("assist");
+        if (options.Length > 0) actions.Add("book");
+        return new(p.Workspace, p.Id, p.Assignment, p, p.RequestEvent, p.Finding, actions.ToArray(), options);
     }
     HttpClient Agent()
     {
