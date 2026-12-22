@@ -23,7 +23,7 @@ public sealed class Accounts(DbContextOptions<Accounts> options) : DbContext(opt
 
 public record Actor(Guid Workspace, Guid? Id, string Name, string Role);
 public record Credentials(string Username, string Password);
-public record Session(string ModelProvider, string DisplayName, string Role, string Csrf, string[] References);
+public record Session(string ModelProvider, string DisplayName, string Role, string Csrf, string[] References, string SmsMode);
 
 public static class Sessions
 {
@@ -45,16 +45,16 @@ public static class Sessions
             Wire.Equal(ctx.Request.Headers["X-CSRF-Token"].ToString(), Csrf(token))), "Access denied.", 403);
         return new Actor(actor.workspace, actor.id, actor.name, actor.role);
     }
-    static async Task<Session> Describe(Actor actor, string token, NpgsqlConnection db, IConfiguration config) =>
+    static async Task<Session> Describe(Actor actor, string token, NpgsqlConnection db, IConfiguration config, ISmsGateway sms) =>
         new(config["MODEL_PROVIDER"] ?? "scripted", actor.Name, actor.Role, Csrf(token),
             (await db.QueryAsync<string>("""
                 SELECT DISTINCT s.reference FROM shipments s JOIN cases c ON c.workspace_id=s.workspace_id AND c.shipment_id=s.id
                 WHERE s.workspace_id=@Workspace AND (@Role='operator' OR s.customer_id=@Id) ORDER BY 1
-                """, actor)).ToArray());
+                """, actor)).ToArray(), sms.Mode);
 
     public static void Map(WebApplication app)
     {
-        app.MapPost("/api/session/login", async (Credentials input, HttpContext ctx, Accounts accounts, NpgsqlConnection db, IConfiguration config) =>
+        app.MapPost("/api/session/login", async (Credentials input, HttpContext ctx, Accounts accounts, NpgsqlConnection db, IConfiguration config, ISmsGateway sms) =>
         {
             Require(ctx.Request.Headers["X-OtterPost-Login"] == "local", "Use the local sign-in form.", 403);
             Require(input.Username is { Length: > 0 and <= 60 } && input.Password is { Length: > 0 and <= 256 }, "Invalid credentials.", 422);
@@ -67,10 +67,10 @@ public static class Sessions
                 INSERT INTO web_sessions(workspace_id,account_id,token_hash,expires_at) VALUES (@workspace_id,@id,@hash,now()+interval '8 hours')
                 """, new { user.workspace_id, user.id, hash = Wire.Hash(token), old = Wire.Hash(Token(ctx)) });
             ctx.Response.Cookies.Append(Cookie, token, new CookieOptions { HttpOnly = true, Secure = ctx.Request.IsHttps, SameSite = SameSiteMode.Strict, Path = "/", MaxAge = TimeSpan.FromHours(8) });
-            return await Describe(new(user.workspace_id, user.id, user.display_name, user.role), token, db, config);
+            return await Describe(new(user.workspace_id, user.id, user.display_name, user.role), token, db, config, sms);
         });
-        app.MapGet("/api/session", async (HttpContext ctx, NpgsqlConnection db, IConfiguration config) =>
-            await Describe(await Identify(ctx, db), Token(ctx), db, config));
+        app.MapGet("/api/session", async (HttpContext ctx, NpgsqlConnection db, IConfiguration config, ISmsGateway sms) =>
+            await Describe(await Identify(ctx, db), Token(ctx), db, config, sms));
         app.MapPost("/api/session/logout", async (HttpContext ctx, NpgsqlConnection db) =>
         {
             await Identify(ctx, db);

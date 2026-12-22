@@ -1,0 +1,20 @@
+# Explicit overlay for the isolated filming stack. Publish ONLY the two
+# webhook routes through the configured HTTPS origin. The portal stays local.
+services:
+  backend:
+    environment:
+      APP_ENV: filming
+      SMS_PROVIDER: twilio
+      LIVE_SMS_ENABLED: ${LIVE_SMS_ENABLED:-false}
+      LIVE_SMS_ALLOWLIST: ${LIVE_SMS_ALLOWLIST:?Set one enrolled phone}
+      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:?Set the two-way UK number}
+      TWILIO_CUSTOMER: ${TWILIO_CUSTOMER:?Choose alex or sam}
+      TWILIO_PUBLIC_ORIGIN: ${TWILIO_PUBLIC_ORIGIN:?Set the public HTTPS origin}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:?Set the Twilio account}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:?Set the webhook signing secret}
+      LIVE_SMS_ARM_ID: ${LIVE_SMS_ARM_ID:-}
+      SMS_DAILY_SEGMENT_LIMIT: ${SMS_DAILY_SEGMENT_LIMIT:-1}
+      CI: ${CI:-}
+      GITHUB_ACTIONS: ${GITHUB_ACTIONS:-}
+      OTTERPOST_REPLAY: ${OTTERPOST_REPLAY:-}
+      OTTERPOST_E2E: ${OTTERPOST_E2E:-}

@@ -16,6 +16,12 @@ DELETE FROM otto.batches WHERE workspace_id='10000000-0000-4000-8000-00000000000
 DELETE FROM otto.case_sessions WHERE workspace_id='10000000-0000-4000-8000-000000000001';
 DELETE FROM otto.lanes WHERE workspace_id='10000000-0000-4000-8000-000000000001';
 DELETE FROM otterpost.courier_receipts WHERE id IN (SELECT id FROM otterpost.bookings WHERE workspace_id='10000000-0000-4000-8000-000000000001');
+-- Reset the local phone only. Retain real opt-outs, SID tombstones and
+-- live spend across takes. Never route a pending reply to a reseeded case.
+DELETE FROM otterpost.sms_inbound WHERE workspace_id='10000000-0000-4000-8000-000000000001' AND simulated;
+DELETE FROM otterpost.sms_optouts WHERE workspace_id='10000000-0000-4000-8000-000000000001' AND simulated;
+UPDATE otterpost.sms_inbound SET status='ignored',body=NULL
+WHERE workspace_id='10000000-0000-4000-8000-000000000001' AND status='pending';
 -- Retire case history before the accounts that authored it. Cascades include
 -- rating receipts, disputes and escalations for this demo workspace only.
 DELETE FROM otterpost.cases WHERE workspace_id = '10000000-0000-4000-8000-000000000001';

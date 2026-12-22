@@ -19,12 +19,17 @@ var builder = WebApplication.CreateBuilder(args);
 var services = builder.Services;
 var config = builder.Configuration;
 var partner = config["ROLE"] == "partner";
-if (config["APP_ENV"] != "local" || config["LIVE_SMS_ENABLED"] != "false")
-    throw new InvalidOperationException("Only the local simulated deployment is enabled.");
+if (config["APP_ENV"] is not ("local" or "filming"))
+    throw new InvalidOperationException("Use the local demo or an isolated filming environment.");
 var dsn = config["OPERATIONS_DSN"] ?? throw new InvalidOperationException("Missing operational connection");
 services.AddDbContext<Accounts>(o => o.UseNpgsql(dsn));
 services.AddScoped(_ => new NpgsqlConnection(dsn));
-services.AddScoped<Desk>();
+services.AddSingleton<ISmsGateway>(s => SmsChannels.Create(config, s.GetRequiredService<IHttpClientFactory>()));
+services.AddScoped(s => new Desk(s.GetRequiredService<NpgsqlConnection>(), config,
+    s.GetRequiredService<IHttpClientFactory>()) { Sms = s.GetRequiredService<ISmsGateway>() });
+services.AddHttpClient("twilio", c => c.Timeout = TimeSpan.FromSeconds(8))
+    .RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 services.AddHttpClient("internal", c => c.Timeout = TimeSpan.FromSeconds(3))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
 services.AddOpenTelemetry().WithTracing(b => b.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddSource("OtterPost"));
@@ -67,8 +72,10 @@ app.MapGet("/health/live", () => new { live = true });
 if (partner) Courier.Map(app);
 else
 {
+    // Validate channel settings before starting the outbox workers.
+    _ = app.Services.GetRequiredService<ISmsGateway>();
     app.UseRateLimiter();
-    app.MapGet("/health/ready", async (NpgsqlConnection db) => await db.ExecuteScalarAsync<int>("select max(version) from migrations") == 9 && Jobs.Healthy
+    app.MapGet("/health/ready", async (NpgsqlConnection db) => await db.ExecuteScalarAsync<int>("select max(version) from migrations") == 11 && Jobs.Healthy
         ? Results.Ok(new { ready = true }) : Results.StatusCode(503));
     app.MapOpenApi("/openapi.json");
     app.UseStaticFiles();
@@ -76,6 +83,7 @@ else
         app.MapGet(path, () => Results.File(Path.Combine(app.Environment.ContentRootPath, "wwwroot", "index.html"), "text/html"));
     Sessions.Map(app);
     Desk.Map(app);
+    SmsChannels.Map(app);
 }
 app.Run();
 return 0;

@@ -64,6 +64,16 @@ SELECT NOT EXISTS (SELECT FROM otterpost.migrations WHERE version=9) AS dispatch
     \ir migrations/009_dispatch.sql
     INSERT INTO otterpost.migrations(version) VALUES (9);
 \endif
+SELECT NOT EXISTS (SELECT FROM otterpost.migrations WHERE version=10) AS outbound \gset
+\if :outbound
+    \ir migrations/010_sms.sql
+    INSERT INTO otterpost.migrations(version) VALUES (10);
+\endif
+SELECT NOT EXISTS (SELECT FROM otterpost.migrations WHERE version=11) AS inbound \gset
+\if :inbound
+    \ir migrations/011_inbound.sql
+    INSERT INTO otterpost.migrations(version) VALUES (11);
+\endif
 -- The checkpointer's Python setup job needs DDL on checkpoints only.
 SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname='otto_setup') AS needs_setup \gset
 \if :needs_setup

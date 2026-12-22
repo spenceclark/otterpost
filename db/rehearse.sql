@@ -28,7 +28,10 @@ DO $$ BEGIN
     OR EXISTS(TABLE old_deadline EXCEPT SELECT id,case_id,workspace_id,generation,due_at,status FROM otterpost.commitments)
     OR (SELECT count(*) FROM otterpost.cases WHERE control_version=17)<>1
     OR (SELECT count(*) FROM otterpost.timeline)<>3
-    OR NOT EXISTS(SELECT FROM otterpost.migrations WHERE version=9)
+    OR (SELECT max(version) FROM otterpost.migrations)<>11
+    OR EXISTS(SELECT FROM otterpost.cases WHERE sms_enrollment <> 'simulated')
+    OR EXISTS(SELECT FROM otterpost.sms_segment_spend)
+    OR EXISTS(SELECT FROM otterpost.sms_inbound)
     OR EXISTS(SELECT FROM otterpost.cases WHERE dispute_open OR dispute_resolved_at IS NOT NULL)
     OR EXISTS(SELECT FROM otterpost.decision_feedback)
     OR EXISTS(SELECT FROM otterpost.tasks)

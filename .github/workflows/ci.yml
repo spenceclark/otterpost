@@ -61,6 +61,7 @@ jobs:
           OTTERPOST_E2E: "1"
           OTTERPOST_PHASE3A: "1"
           OTTERPOST_PHASE3B: "1"
+          OTTERPOST_PHASE4A: "1"
         run: |
           docker compose up --build --wait --wait-timeout 120
           uv run pytest evals
@@ -68,7 +69,19 @@ jobs:
           docker compose run --rm --no-deps migrate /db/reset-demo.sql
           npm --prefix web test -- phase3b.spec.ts
           docker compose run --rm --no-deps migrate /db/reset-demo.sql
+          npm --prefix web test -- phase4a.spec.ts
+          docker compose run --rm --no-deps migrate /db/reset-demo.sql
           npm --prefix web test -- demo.spec.ts
+      - name: Verify synthetic signed SMS callbacks with outbound disabled
+        env:
+          COMPOSE_PROFILES: otto
+          OTTO_ENABLED: "true"
+          OTTERPOST_E2E: "1"
+          OTTERPOST_SMS_FIXTURE: "1"
+          COMPOSE_FILE: compose.yaml:evals/compose.sms.yaml
+        run: |
+          docker compose up --wait --wait-timeout 120
+          uv run pytest evals/test_twilio.py
       - if: always()
         run: |
           docker compose --profile otto down --volumes

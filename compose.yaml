@@ -58,6 +58,7 @@ services:
       - OPERATIONS_DSN=Host=db;Database=otterpost;Username=otterpost_app;Password=local-demo
       - OTTO_ENABLED=${OTTO_ENABLED:-false}
       - APP_ENV=local
+      - SMS_PROVIDER=simulated
       - LIVE_SMS_ENABLED=false
       - MODEL_PROVIDER=${MODEL_PROVIDER:-scripted}
       - COURIER_WEBHOOK_SECRET

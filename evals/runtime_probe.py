@@ -158,6 +158,9 @@ async def probe(which: str, pool: Pool, client: Platform) -> None:
         "feedback",
         "reopen_dispute",
         "resolve_dispute",
+        "release_sms",
+        "sms_select",
+        "sms_stop",
     ):
         denied = await client.http.post(
             "/api/v1/cases/" + ref + "/actions",
