@@ -14,7 +14,7 @@ type Props = { session: Session; reference: string; select: (reference: string) 
   filter: string; setFilter: (value: string) => void };
 
 function Workspace({ session, reference, select, filter, setFilter }: Props) {
-  const { parcel, queue, offline, refresh } = useParcel(reference);
+  const { parcel, queue, offline, refreshing, refresh } = useParcel(reference);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const retry = useRef<{ action: Action; version: number; id: string } | null>(null);
@@ -28,14 +28,16 @@ function Workspace({ session, reference, select, filter, setFilter }: Props) {
       return true;
     } catch (err) {
       if (err instanceof ApiError && [401, 403].includes(err.status)) location.reload();
-      setError(err instanceof ApiError ? err.message : "Couldn’t confirm that change. Check for updates before retrying.");
+      const message = err instanceof ApiError ? err.message : "Couldn’t confirm that change. Check for updates before retrying.";
+      setError(dispatch && err instanceof ApiError && err.status === 409
+        ? message + " Review the latest case activity before retrying." : message);
       return false;
     } finally { setBusy(false); refresh(); }
   }
 
   const props: CaseView | undefined = parcel && {
     parcel,
-    busy: busy || offline,
+    busy: busy || offline || refreshing,
     act: action => {
       // Reuse the command ID if the response was lost and the same edit is retried.
       const version = parcel.control_version;

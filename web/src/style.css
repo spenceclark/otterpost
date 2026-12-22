@@ -138,7 +138,18 @@ details[open] summary::after { content: "−" }
 .controls button { padding: 10px; flex: 1 0 auto; font-size: .875rem }
 .controls button:not(:last-child):enabled { background: white }
 .controls button:not(:last-child):enabled:hover { background: #ffcb90 }
-.activity { max-height: max(560px, 75vh); overflow: auto }
+.activity { overflow: auto }
+.activity-link { display: none }
+.activity-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px }
+.activity-heading button {
+  font-size: .82rem; padding: 7px 10px; gap: 5px; background: #eff5f2; border-radius: 8px;
+}
+.activity-heading button[aria-pressed="true"] { background: var(--teal); color: white }
+.activity-heading button:hover:enabled { background: #cce9df; color: var(--teal) }
+.private {
+  color: #814104; background: #fff1d9; display: inline-flex; align-items: center;
+  gap: 4px; padding: 1px 5px; border-radius: 5px; font-size: .75rem; font-weight: 600;
+}
 .activity li { padding: 15px 0; margin-left: 8px; padding-left: 20px; position: relative; font-size: .935rem }
 .activity li::before { content: ""; position: absolute; left: 0; width: 2px; top: 0; bottom: 0; background: var(--line) }
 .activity li:first-child::before { top: 22px }
@@ -150,7 +161,27 @@ details[open] summary::after { content: "−" }
 }
 .activity li:first-child::after { background: #f5741c }
 .activity time { margin-left: auto }
-.activity h2 { margin-bottom: 6px }
+.activity a { font-size: .85rem }
+.task { border-top: 4px solid var(--orange) }
+.task h2 span { margin-left: auto; font-size: .875rem; font-weight: 500; color: var(--muted); text-transform: capitalize }
+.task p, .booking p, .booking button { margin-top: 12px }
+.task .question { font-size: 1.05rem; font-weight: 650 }
+.deadline { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; color: #884009 }
+.deadline time { font-size: .85rem; margin-left: auto }
+.deadline.late { color: #932b10 }
+.task dl { border-bottom: 1px solid var(--line); padding-bottom: 14px; overflow-wrap: anywhere }
+.task dt { margin-top: 10px; font-size: .8rem; font-weight: 650 }
+.task dd { font-weight: 400; font-size: .94rem; white-space: pre-wrap }
+.work p.hint { margin-top: -4px; color: var(--muted) }
+.wide > [role="alert"] {
+  position: sticky; top: 8px; z-index: 2; background: #fff1d9; padding: 10px 16px; border-radius: 10px;
+}
+@media (min-width: 771px) {
+  .activity { position: sticky; top: 16px; max-height: calc(100vh - 32px) }
+}
+@media (min-width: 1031px) {
+  .queue { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto }
+}
 
 @media (max-width: 1030px) {
   .dispatch { grid-template-columns: 1fr 1fr; gap: 16px }
@@ -182,7 +213,7 @@ details[open] summary::after { content: "−" }
   .signin img { display: none }
   .dispatch > * { width: 100% }
   .case, .notes, .controls, .activity { padding: 18px }
-  .activity { max-height: none }
+  .activity-link { display: flex; align-items: center; gap: 6px; font-size: .9rem; margin-top: 14px }
 }
 @media (max-width: 365px) {
   nav img { width: 105px }
@@ -193,5 +224,5 @@ details[open] summary::after { content: "−" }
 .work fieldset > * { margin-top: 12px }
 .work fieldset div { display: flex; flex-wrap: wrap; gap: 8px }
 .work p { font-size: .9rem; overflow-wrap: anywhere }
-.work button, .work select { flex: 1 0 auto; padding: 10px }
+.work button, .work select { flex: 1 0 auto; max-width: 100%; padding: 10px }
 .work label { display: block }
