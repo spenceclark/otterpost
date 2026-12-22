@@ -15,6 +15,8 @@ and simulated SMS adapter work independently of the model libraries.
    claimed batch. A LangGraph thread is a history of model and tool messages.
    Its ID comes from the case session in Postgres. The human message ID combines
    the batch ID and control version so the planner can recognise a replay.
+   For investigations it also includes tracking freshness, the eligible
+   terminal tools, slots and reasons. Changing an option forces a fresh read.
 3. [graph.py](graph.py) builds the Deep Agents graph. A harness profile disables
    delegation and excludes built-in tools. The virtual backend has no host file
    access. Middleware narrows the tools on every model call, checks the returned
@@ -37,6 +39,37 @@ and simulated SMS adapter work independently of the model libraries.
    resumes the tool. .NET checks the reviewer, expiry, version and slot again
    before accepting a booking.
 
+## Follow an investigation
+
+[Admission checks](../../runtime/operations.py) compare a single triggering event
+with the current assigned case. Unchanged scans, invalidated timer generations,
+unrelated receipts and obsolete evidence consume no model calls. Routine morning
+checks still use [the private review schedule](../../runtime/reviews.py).
+
+The profile lists the three [read-only skills](skills.py). The protected
+`get_case` tool loads just one set of instructions for the current turn.
+Disputed proof takes precedence over failed delivery and depot assistance.
+Ordinary delay checks use the missed delivery skill. The profile denies file
+access, so customers and tools cannot change this guidance.
+
+After the read, the model chooses from the permitted proposals. The worker
+checks the returned receipt against the same [typed options](../../domain/operations.py).
+
+| Tool | Limit on the proposed change |
+| --- | --- |
+| `request_assistance` | Ask Dispatch to check missing entrance evidence. The platform supplies the task details and deadline. |
+| `arrange_redelivery` | Select an eligible standard slot after verified access. Only the worker supplies the evidence ID. The courier must confirm before the customer sees success. |
+| `notify_customer` | Propose a due, consented delay SMS. The worker supplies the current generation. During a partner outage, the platform can hold the queued message until fresh tracking permits dispatch. |
+| `record_no_action` | Choose a permitted reason code. The worker renders a fixed private review with the next step. |
+
+A handback can offer assistance or redelivery alongside a request for
+clarification. Middleware labels the explicit handback as untrusted data and
+adds it only to copies of that turn's provider messages. The original event
+stays in the private inbox. The note is absent from the case thread and
+LangSmith export. The model sees whether access was verified without receiving
+the raw depot finding. Each investigation uses only its own turn, and later
+customer calls exclude earlier investigation turns.
+
 ## Model and recovery
 
 [models.py](models.py) selects the offline fixture or OpenRouter. Both implement
@@ -58,7 +91,10 @@ The previous thread's full conversation is not copied across a lease rollover.
 
 [traces.py](traces.py) exports one optional LangSmith record per staged decision.
 Automatic graph tracing is disabled. Export uses a fixed set of opaque IDs,
-versions, model settings and counters. Trace delivery is best effort. A trace ID
+versions, model settings and counters. The execution's `model_settings` stores
+the selected versioned `skill` and terminal tool name as `decision`. LangSmith
+receives them under `settings` with prompt version `otto-v2`. A due notification
+has its own decision trace. Trace delivery is best effort. A trace ID
 identifies an export attempt, while the application database records the outcome.
 The commitment retains the original decision trace when a timer fires. Once the
 simulated receipt commits, the worker attaches `simulated_sms_sent` feedback to
@@ -94,6 +130,9 @@ WHERE billing_day = (clock_timestamp() AT TIME ZONE 'UTC')::date;
 ## Verify changes
 
 Run `uv run pytest backend/tests/langchain` from the repository root.
+The [investigation tests](../../../tests/langchain/test_investigations.py)
+exercise scoped guidance, adversarial proposals, handback privacy, replay,
+changed eligibility and approval across planner replacement.
 The [adapter tests](../../../tests/langchain/test_planner.py) replace the provider
 and trace transports, keeping tool binding, message conversion and trace serialisation real.
 The [recovery probe](../../../../evals/runtime_probe.py) uses separate processes
