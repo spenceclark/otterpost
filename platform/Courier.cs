@@ -7,6 +7,16 @@ public record Confirmation(Guid ConfirmationId);
 
 public static class Courier
 {
+    // Only the worker that fenced a fresh pending operation may submit it.
+    // Recovery and operator reconciliation must use the original operation ID.
+    public static HttpRequestMessage BookingOperation(string partner, Guid id, string slot, string prior) => prior switch
+    {
+        "pending" => new(HttpMethod.Post, partner + "/bookings")
+            { Content = JsonContent.Create(new BookingRequest(id, slot), options: Wire.Json) },
+        "submitting" => new(HttpMethod.Get, $"{partner}/bookings/{id}"),
+        _ => throw new InvalidOperationException("Invalid booking state.")
+    };
+
     public static bool Verified(string key, string stamp, string supplied, byte[] body, long now) =>
         stamp.Length == 10 && long.TryParse(stamp, out var sent) && Math.Abs(now - sent) <= 300 &&
         Wire.Equal(supplied, Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key),

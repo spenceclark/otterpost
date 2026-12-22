@@ -130,13 +130,13 @@ public sealed partial class Desk
                     INSERT INTO sms_outbox(workspace_id,commitment_id,generation,body,status,automated,assignment)
                     SELECT workspace_id,id,generation,@message,'pending',@service,@Assignment FROM f
                     """, new { p.Workspace, p.Id, p.Assignment, service, message = $"OtterPost: {p.Reference} is still on its way. Is there anything the driver should know?" });
-                await Record(p, name, "Delay text queued.", true, r); result = "queued"; break;
+                await Record(p, name, "Delay text queued.", true, r, service ? x.TraceId : null); result = "queued"; break;
             case "reply": await Record(p, name, Text(), false, r, service ? x.TraceId : null); break;
             case "takeover":
             case "handback":
                 var take = action == "takeover";
                 Require(take ? p.Owner == "otto" : p.Owner == "operator" && p.AutomationEnabled);
-                await ChangeOwner(p, take ? "operator" : "otto", actor, r, x.Body);
+                await ChangeOwner(p, take ? "operator" : "otto", actor, r, take ? x.Body : Text().Trim());
                 break;
             case "pause":
             case "resume":
@@ -150,13 +150,16 @@ public sealed partial class Desk
             case "assist":
             case "claim":
             case "complete":
+            case "late_finding":
+            case "reconcile":
             case "book":
             case "premium":
             case "approve":
             case "reject":
                 result = await Assistance(p, x, actor, r); break;
             case "review":
-                await Record(p, "Morning review", Text(), true, r); break;
+                Require(Text().Length <= 500, "Decision reason too long.", 422);
+                await Record(p, name, Text().Trim(), true, r, x.TraceId); break;
             case "failure":
                 await db.ExecuteAsync("UPDATE cases SET automation_failed=true WHERE workspace_id=@Workspace AND id=@Id", p);
                 if (p.RequestEvent == x.EvidenceId && p.CanPlan) await Cancel(p, "The delay check could not be scheduled. Dispatch will review it.");
