@@ -3,14 +3,16 @@
 Start with [OttoPlanner.__call__](planner.py). The application builds one planner at
 startup and gives it to the [case workers](../../runtime/worker.py). Each call takes
 a claimed `Batch` and returns a typed `RunPlan`. The scheduler, SQL commit rules
-and simulated SMS adapter work independently of the model libraries.
+and SMS adapter work independently of the model libraries.
 
 ## Follow a delay request
 
 1. A customer selects **Text me if it’s late**. [Platform intake](../../../../platform/Actions.cs)
    records consent and a distinct `customer.followup_requested` event. Writing
    the same words in chat produces an ordinary message. The event type determines
-   which tool can finish the run.
+   which tool can finish the run. Web and SMS replies share the same case
+   thread. Otto sees the channel and untrusted message text without the
+   provider envelope, sender number or delivery identifiers.
 2. [planner.py](planner.py) creates a fresh [RunContext](../harness.py) from the
    claimed batch. A LangGraph thread is a history of model and tool messages.
    Its ID comes from the case session in Postgres. The human message ID combines

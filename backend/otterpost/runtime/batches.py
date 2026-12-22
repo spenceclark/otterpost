@@ -97,7 +97,13 @@ class Work:
             messages.append(
                 OperationalEvent.model_validate(identity)
                 if options
-                else CustomerMessage.model_validate({**identity, "body": e["payload"]["body"]})
+                else CustomerMessage.model_validate(
+                    {
+                        **identity,
+                        "body": e["payload"]["body"],
+                        "source": e["payload"].get("channel", "web"),
+                    }
+                )
             )
         return Batch(
             self.key,

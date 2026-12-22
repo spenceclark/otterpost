@@ -255,8 +255,13 @@ class OttoPlanner:
             if context.options:
                 text = f"Platform investigation event: {context.messages[0].event_type}"
             else:
-                bodies = (m.body for m in context.messages if isinstance(m, CustomerMessage))
-                text = "Customer via web:\n" + "\n".join(bodies)
+                # Web and SMS can share a burst and checkpoint thread. Label
+                # each turn without embedding a destination or provider ID.
+                text = "\n".join(
+                    f"Customer via {'SMS' if m.source == 'sms' else 'web'}:\n{m.body}"
+                    for m in context.messages
+                    if isinstance(m, CustomerMessage)
+                )
             user = HumanMessage(
                 content=text,
                 id=marker(context),

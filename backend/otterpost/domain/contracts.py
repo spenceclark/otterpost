@@ -48,9 +48,16 @@ class CaseEvent(Contract):
     payload_version: Literal[1] = 1
 
 
+class CustomerText(Contract):
+    """Only message text and a channel may cross the SMS adapter boundary."""
+
+    channel: Literal["web", "sms"] = "web"
+    body: str = Field(min_length=1, max_length=2000, pattern=r"\S")
+
+
 class CustomerMessage(CaseEvent):
     actor_id: UUID
-    source: Literal["web"] = "web"
+    source: Literal["web", "sms"] = "web"
     event_type: Literal["customer.message", "customer.followup_requested", "operator.completed"] = (
         "customer.message"
     )
