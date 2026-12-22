@@ -150,7 +150,15 @@ async def probe(which: str, pool: Pool, client: Platform) -> None:
         assert conflict.status_code == 409
         return
 
-    for action in ("approve", "late_finding", "reconcile", "handback"):
+    for action in (
+        "approve",
+        "late_finding",
+        "reconcile",
+        "handback",
+        "feedback",
+        "reopen_dispute",
+        "resolve_dispute",
+    ):
         denied = await client.http.post(
             "/api/v1/cases/" + ref + "/actions",
             json={

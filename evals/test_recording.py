@@ -1,116 +1,34 @@
 """Black-box recording checks for a disposable, already running Compose project."""
 
 import asyncio
-import hashlib
-import hmac
 import json
 import os
-import subprocess
 import time
-from collections.abc import Iterator
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
 from uuid import uuid4
 
-import httpx
 import pytest
-
-pytestmark = pytest.mark.skipif(
-    os.getenv("OTTERPOST_E2E") != "1", reason="Requires a disposable *_check Compose project"
+from recording import (
+    CONTROLS,
+    DECISION_TIMEOUT,
+    DESK,
+    LIVE,
+    PARCEL,
+    Actors,
+    command,
+    compose,
+    expect_sql,
+    login,
+    post_scan,
+    read_event,
+    receipts,
+    sql,
+    staff,
+    state,
+    wait_for_desk,
 )
-
-
-def compose(*args: str) -> str:
-    result = subprocess.run(
-        ["docker", "compose", *args], check=False, capture_output=True, text=True, timeout=90
-    )
-    assert result.returncode == 0, result.stderr
-    return result.stdout.strip()
-
-
-@dataclass
-class Actors:
-    alex: httpx.Client
-    dispatch: httpx.Client
-    sam: httpx.Client
-
-
-def login(client: httpx.Client, user: str, password: str) -> None:
-    response = client.post(
-        "/api/session/login",
-        headers={"X-OtterPost-Login": "local"},
-        json={"username": user, "password": password},
-    )
-    client.headers["X-CSRF-Token"] = response.raise_for_status().json()["csrf"]
-
-
-@pytest.fixture
-def client() -> Iterator[Actors]:
-    project = os.environ["COMPOSE_PROJECT_NAME"]
-    assert project.startswith("otterpost_") and project.endswith("_check")
-    address = compose("port", "backend", "8080")
-    assert address.startswith("127.0.0.1:")
-    compose("run", "--rm", "--no-deps", "migrate", "/db/reset-demo.sql")
-    url = f"http://{address}"
-    try:
-        with (
-            httpx.Client(base_url=url, trust_env=False) as alex,
-            httpx.Client(base_url=url, trust_env=False) as dispatch,
-            httpx.Client(base_url=url, trust_env=False) as sam,
-        ):
-            login(alex, "alex", "blue-gate")
-            login(dispatch, "dispatch", "mill-lane")
-            yield Actors(alex, dispatch, sam)
-    finally:
-        compose("run", "--rm", "--no-deps", "migrate", "/db/reset-demo.sql")
-
-
-PARCEL = "/api/me/parcels/OP-1047"
-DESK = "/api/dispatch/parcels/OP-1047"
-CONTROLS = "/api/demo/parcels/OP-1047/commands"
-LIVE = os.getenv("MODEL_PROVIDER") == "openrouter"
-DECISION_TIMEOUT = 95 if LIVE else 15
-
-
-def command(client: Actors, action: str, key: str | None = None) -> httpx.Response:
-    customer = action in ("subscribe", "cancel")
-    response = (client.alex if customer else client.dispatch).post(
-        PARCEL + "/commands" if customer else CONTROLS,
-        json={
-            "action": action,
-            "request_id": key or str(uuid4()),
-            "expected_version": state(client)["control_version"],
-        },
-    )
-    if action == "subscribe" and response.is_success:
-        deadline = time.monotonic() + DECISION_TIMEOUT
-        while state(client)["status"] != "scheduled" and time.monotonic() < deadline:
-            time.sleep(0.2)
-        assert state(client)["status"] == "scheduled"
-    return response
-
-
-def state(client: Actors) -> dict[str, Any]:
-    return client.alex.get(PARCEL).raise_for_status().json()
-
-
-def receipts() -> int:
-    return int(
-        compose(
-            "exec",
-            "-T",
-            "db",
-            "psql",
-            "-U",
-            "otterpost",
-            "-Atc",
-            "SELECT count(simulated_receipt) FROM otterpost.sms_outbox "
-            "WHERE workspace_id = '10000000-0000-4000-8000-000000000001'",
-        )
-    )
 
 
 def test_replace_before_due(client: Actors) -> None:
@@ -335,21 +253,6 @@ def probe(stage: str) -> None:
     )
 
 
-def read_event(client: httpx.Client, cursor: int | None = None) -> dict[str, str]:
-    headers = {} if cursor is None else {"Last-Event-ID": str(cursor)}
-    with client.stream("GET", "/api/events", headers=headers) as response:
-        response.raise_for_status()
-        assert response.headers["content-type"].startswith("text/event-stream")
-        fields: dict[str, str] = {}
-        for line in response.iter_lines():
-            if not line and fields:
-                return fields
-            if line and not line.startswith(":"):
-                key, value = line.split(": ", 1)
-                fields[key] = value
-    raise AssertionError("Expected an SSE frame")
-
-
 def test_scoped_queue_and_stream_replay(client: Actors) -> None:
     assert client.sam.get("/api/events").status_code == 401
     assert client.alex.get("/api/dispatch/queue").status_code == 403
@@ -388,20 +291,6 @@ def test_scoped_queue_and_stream_replay(client: Actors) -> None:
 
 @pytest.mark.skipif(not os.getenv("COURIER_WEBHOOK_SECRET"), reason="Use a disposable webhook key")
 def test_signed_courier_delivery_and_stale_replay(client: Actors) -> None:
-    def post(event: dict[str, str], *, age: int = 0, tamper: bool = False) -> httpx.Response:
-        body = json.dumps(event).encode()
-        stamp = str(int(time.time()) - age)
-        signature = hmac.new(
-            os.environ["COURIER_WEBHOOK_SECRET"].encode(),
-            stamp.encode() + b"." + body,
-            hashlib.sha256,
-        ).hexdigest()
-        return client.sam.post(
-            "/hooks/courier",
-            content=body + (b" " if tamper else b""),
-            headers={"X-OtterPost-Timestamp": stamp, "X-OtterPost-Signature": signature},
-        )
-
     command(client, "subscribe").raise_for_status()
     command(client, "before_restart").raise_for_status()
     parcel = state(client)
@@ -411,22 +300,30 @@ def test_signed_courier_delivery_and_stale_replay(client: Actors) -> None:
         "occurred_at": parcel["clock_at"],
         "status": "delivered",
     }
-    assert post(event, tamper=True).status_code == post(event, age=601).status_code == 401
-    assert post({**event, "reference": "OP-9999"}).status_code == 404
+    assert (
+        post_scan(client, event, tamper=True).status_code
+        == post_scan(client, event, age=601).status_code
+        == 401
+    )
+    assert post_scan(client, {**event, "reference": "OP-9999"}).status_code == 404
     assert state(client) == parcel
-    assert post(event).json() == {"outcome": "applied"}
-    assert post(event).json() == {"outcome": "duplicate"}
-    assert post({**event, "status": "attempt_failed"}).status_code == 409
+    assert post_scan(client, event).json() == {"outcome": "applied"}
+    assert post_scan(client, event).json() == {"outcome": "duplicate"}
+    assert post_scan(client, {**event, "status": "attempt_failed"}).status_code == 409
     older = {
         **event,
         "event_id": str(uuid4()),
         "status": "attempt_failed",
         "occurred_at": "2026-12-21T14:01:00Z",
     }
-    assert post(older).json() == {"outcome": "stale"}
-    assert post(older).json() == post(older).json() == {"outcome": "duplicate"}
-    assert post(
-        {**older, "event_id": str(uuid4()), "occurred_at": event["occurred_at"]}
+    assert post_scan(client, older).json() == {"outcome": "stale"}
+    assert (
+        post_scan(client, older).json()
+        == post_scan(client, older).json()
+        == {"outcome": "duplicate"}
+    )
+    assert post_scan(
+        client, {**older, "event_id": str(uuid4()), "occurred_at": event["occurred_at"]}
     ).json() == {"outcome": "conflict"}
     command(client, "advance").raise_for_status()
     after = state(client)
@@ -448,17 +345,6 @@ def test_signed_courier_delivery_and_stale_replay(client: Actors) -> None:
         )
         == "3|3"
     )
-
-
-def sql(query: str) -> str:
-    return compose("exec", "-T", "db", "psql", "-U", "otterpost", "-Atc", query)
-
-
-def expect_sql(query: str, expected: str) -> None:
-    deadline = time.monotonic() + 15
-    while (actual := sql(query)) != expected and time.monotonic() < deadline:
-        time.sleep(0.25)
-    assert actual == expected
 
 
 def test_unchanged_polls_and_morning_review(client: Actors) -> None:
@@ -528,29 +414,6 @@ def test_partner_outage_holds_sms_until_recovery(client: Actors) -> None:
     expect_sql("SELECT count(*) FROM otterpost.sms_outbox WHERE status='sent'", "1")
     assert "Tracking restored" in client.dispatch.get(DESK).text
     assert receipts() == 1
-
-
-def staff(client: Actors, action: str, **fields: Any) -> httpx.Response:
-    desk = client.dispatch.get(DESK).raise_for_status().json()
-    return client.dispatch.post(
-        "/api/v1/cases/OP-1047/actions",
-        json={
-            "action": action,
-            "expected_version": desk["control_version"],
-            "request_id": str(uuid4()),
-            **fields,
-        },
-    )
-
-
-def wait_for_desk(client: Actors, field: str, value: str | int) -> dict[str, Any]:
-    deadline = time.monotonic() + DECISION_TIMEOUT
-    while True:
-        desk = client.dispatch.get(DESK).raise_for_status().json()
-        if desk[field] == value:
-            return desk
-        assert time.monotonic() < deadline, (field, desk[field])
-        time.sleep(0.25)
 
 
 def finding(client: Actors, task: str) -> None:

@@ -8,19 +8,48 @@ from otterpost.agent.langchain.models import AgentSettings
 from otterpost.agent.langchain.traces import resolve_project_id
 
 
-async def verify_hosted(
-    trace_ids: list[str], receipt: str, cost: Decimal, expected_triggers: tuple[str, ...]
-) -> None:
-    """Wait for ingestion, then compare hosted metadata and feedback with Postgres."""
+def _hosted_client() -> Client:
     settings = AgentSettings()
     assert settings.langsmith_tracing and settings.langsmith_api_key
-    client = Client(
+    return Client(
         api_url=settings.langsmith_endpoint,
         api_key=settings.langsmith_api_key.get_secret_value(),
         auto_batch_tracing=False,
         timeout_ms=5000,
         omit_traced_runtime_info=True,
     )
+
+
+async def verify_operator_feedback(trace: str, receipt: str, private_note: str) -> None:
+    """Only read the current test's trace, never feedback from a previous recording."""
+    client = _hosted_client()
+
+    def read_rating():
+        return list(client.list_feedback(run_ids=[trace], feedback_key=["operator_helpful"]))
+
+    try:
+        for _ in range(25):
+            results = await asyncio.to_thread(read_rating)
+            if results:
+                break
+            await asyncio.sleep(1)
+        else:
+            raise AssertionError("Operator rating did not arrive on the original trace")
+        assert len(results) == 1
+        rating = results[0]
+        assert str(rating.id) == receipt and str(rating.run_id) == trace
+        assert rating.score == 0 and not rating.comment
+        assert private_note not in str(rating)
+    finally:
+        await asyncio.to_thread(client.close)
+
+
+async def verify_hosted(
+    trace_ids: list[str], receipt: str, cost: Decimal, expected_triggers: tuple[str, ...]
+) -> None:
+    """Wait for ingestion, then compare hosted metadata and feedback with Postgres."""
+    settings = AgentSettings()
+    client = _hosted_client()
 
     def read_feedback():
         # The synchronous SDK iterator fetches pages as it is consumed.
