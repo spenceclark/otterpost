@@ -16,8 +16,10 @@ from otterpost.adapters.postgres import Connection
 from otterpost.agent.harness import DEFAULT_BUDGET, BudgetExhausted, RunContext, RunFailure
 from otterpost.agent.langchain.planner import OttoPlanner
 from otterpost.domain.contracts import CustomerMessage, Execution
+from otterpost.domain.operations import REASONS
 from otterpost.runtime.batches import LEASE, Work, claim, renew
 from otterpost.runtime.commit import finish, stage
+from otterpost.runtime.operations import options_for
 from otterpost.runtime.reviews import decision, latest, schedule_review
 
 type Pool = AsyncConnectionPool[Connection]
@@ -69,7 +71,9 @@ class Workers:
         if (
             work.key.case_id != current.case_id
             or work.key.workspace_id != current.workspace_id
-            or e["assignment"] != current.assignment
+            or any(row["assignment"] != current.assignment for row in work.events)
+            or p.owner != "otto"
+            or p.delivered_at is not None
         ):
             return None, None
 
@@ -85,10 +89,16 @@ class Workers:
         if (kind == "operator.completed" and e["payload"].get("slot") == "premium-am") or (
             kind == "approval.decided" and e["payload"].get("interrupt_id")
         ):
-            if not current.finding or not p.evidence_id:
+            if (
+                not current.finding
+                or not p.evidence_id
+                or p.tracking_uncertain
+                or p.scan_status != "attempt_failed"
+            ):
                 return None, None
             if kind == "operator.completed" and (
-                "book" not in current.actions or str(p.evidence_id) != e["payload"]["evidence_id"]
+                "book" not in current.actions
+                or str(p.evidence_id) != e["payload"].get("evidence_id")
             ):
                 return None, None
             # The platform carries the opaque proposal thread and interrupt
@@ -127,37 +137,23 @@ class Workers:
                 ), None
             return None, None
         if kind == "review.due":
-            if latest(p.clock_at) != e["review_date"]:
+            if "review" not in current.actions or latest(p.clock_at) != e["review_date"]:
                 return None, None
             return command("review", body=decision(p)), None
-        if kind in ("followup.due", "ownership.returned") and "send" in current.actions:
-            if (
-                kind == "followup.due"
-                and (e["generation"] or e["payload"].get("generation")) != p.generation
-            ):
-                return None, None
-            return command("send", generation=p.generation), None
-        if (
-            kind in ("courier.scan", "tracking.changed", "ownership.returned")
-            and "assist" in current.actions
-        ):
-            return command("assist"), None
-        if (
-            kind in ("operator.completed", "ownership.returned")
-            and "book" in current.actions
-            and current.finding
-        ):
-            if kind == "operator.completed" and e["payload"]["evidence_id"] != str(p.evidence_id):
-                return None, None
-            return command("book", slot="standard-am", evidence_id=p.evidence_id), None
+        options = None
         if kind == "customer.followup_requested":
             if current.request_event != e["id"] or "schedule" not in current.actions:
                 return None, None
-        elif kind != "customer.message":
-            return None, None
+        elif kind == "customer.message":
+            if "reply" not in current.actions:
+                return None, None
+        else:
+            options = options_for(work, current)
+            if not options:
+                return None, None
 
         try:
-            plan = await self.guarded(self.planner(work.batch(p)), work, name)
+            plan = await self.guarded(self.planner(work.batch(p, options)), work, name)
             if (
                 plan.batch_id != work.batch_id
                 or plan.scope != work.key
@@ -166,6 +162,27 @@ class Workers:
             ):
                 raise RunFailure("Invalid batch")
             trace = plan.execution.trace_id if plan.execution else None
+            if options:
+                intent = plan.decision
+                if not intent or not options.permits(intent) or plan.reply or plan.follow_ups:
+                    raise RunFailure("Invalid operational proposal")
+                # Only the current platform projection can supply evidence or
+                # the generation. Never accept a destination or model prose.
+                match intent.action:
+                    case "send":
+                        return command(
+                            "send", generation=p.generation, trace_id=trace
+                        ), plan.execution
+                    case "assist":
+                        return command("assist", trace_id=trace), plan.execution
+                    case "book":
+                        return command(
+                            "book", slot=intent.slot, evidence_id=p.evidence_id, trace_id=trace
+                        ), plan.execution
+                    case "review":
+                        return command(
+                            "review", body=REASONS[intent.reason], trace_id=trace
+                        ), plan.execution
             if (
                 kind == "customer.followup_requested"
                 and len(plan.follow_ups) == 1

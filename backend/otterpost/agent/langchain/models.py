@@ -81,6 +81,23 @@ class ScriptedChat(BaseChatModel):
             elif facts["request"] == "delay_text":
                 name = "schedule_follow_up"
                 args = {"minutes": facts["allowed_minutes"][0]}
+            elif facts["request"] == "investigation":
+                # The fixture prefers action on clear evidence. Real providers
+                # choose independently, including clarification on a handback.
+                name = next(
+                    tool
+                    for tool in (
+                        "notify_customer",
+                        "request_assistance",
+                        "arrange_redelivery",
+                        "record_no_action",
+                    )
+                    if tool in facts["permitted"]
+                )
+                if name == "arrange_redelivery":
+                    args = {"slot": facts["delivery_options"][0]}
+                elif name == "record_no_action":
+                    args = {"reason": facts["allowed_reasons"][0]}
             else:
                 name = "stage_reply"
                 user = next(m for m in reversed(messages) if isinstance(m, HumanMessage))

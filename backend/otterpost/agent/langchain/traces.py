@@ -34,7 +34,7 @@ def metadata(context: RunContext, result: Execution) -> dict[str, object]:
         "event_ids": [str(m.event_id) for m in context.messages],
         "trigger": context.messages[0].event_type,
         "policy": "missed-delivery-v1",
-        "prompt": "otto-v1",
+        "prompt": "otto-v2",
         "model": result.requested_model,
         # Do not forward arbitrary provider strings or raw usage dictionaries.
         "returned_model": result.returned_model

@@ -7,7 +7,8 @@ from zoneinfo import ZoneInfo
 
 from pydantic import Field
 
-from otterpost.domain.contracts import Contract, CustomerMessage
+from otterpost.domain.contracts import Contract, CustomerMessage, OperationalEvent
+from otterpost.domain.operations import Options
 from otterpost.domain.promise import Investigation
 
 LONDON = ZoneInfo("Europe/London")
@@ -41,7 +42,8 @@ class RunContext:
     batch_id: UUID
     thread_id: UUID
     case: Investigation = field(repr=False)
-    messages: tuple[CustomerMessage, ...] = field(repr=False)
+    messages: tuple[CustomerMessage | OperationalEvent, ...] = field(repr=False)
+    options: Options | None = None
 
     def __post_init__(self) -> None:
         if self.case.owner != "otto":
@@ -49,6 +51,10 @@ class RunContext:
         if not self.messages:
             raise RunFailure("Empty message batch")
         first = self.messages[0]
+        if any(isinstance(m, OperationalEvent) != bool(self.options) for m in self.messages):
+            raise RunFailure("Wrong trigger for options")
+        if self.options and len(self.messages) != 1:
+            raise RunFailure("Only customer messages can share a turn")
         if any(m.scope != first.scope or m.actor_id != first.actor_id for m in self.messages):
             raise RunFailure("Mixed case or actor")
         if len({m.event_id for m in self.messages}) != len(self.messages):
@@ -62,7 +68,11 @@ class RunContext:
 
     @property
     def premium(self) -> bool:
-        return len(self.messages) == 1 and self.messages[0].event_type == "operator.completed"
+        return (
+            self.options is None
+            and len(self.messages) == 1
+            and self.messages[0].event_type == "operator.completed"
+        )
 
     def get_case(self) -> CaseFacts:
         # Project explicitly even if given a Snapshot containing Dispatch notes.

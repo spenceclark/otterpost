@@ -33,18 +33,66 @@ class Accepted(Contract):
     receipt_id: UUID
 
 
-class CustomerMessage(Contract):
+class CaseEvent(Contract):
     scope: CaseKey
     event_id: UUID
     external_id: UUID
-    actor_id: UUID
     occurred_at: AwareDatetime
+    payload_version: Literal[1] = 1
+
+
+class CustomerMessage(CaseEvent):
+    actor_id: UUID
     source: Literal["web"] = "web"
     event_type: Literal["customer.message", "customer.followup_requested", "operator.completed"] = (
         "customer.message"
     )
-    payload_version: Literal[1] = 1
     body: str
+
+
+class OperationalEvent(CaseEvent):
+    """Machine events need no invented customer identity or message body."""
+
+    actor_id: UUID | None
+    event_type: Literal[
+        "courier.scan",
+        "tracking.changed",
+        "ownership.returned",
+        "operator.completed",
+        "followup.due",
+    ]
+
+
+type Reason = Literal[
+    "disputed_proof",
+    "await_dispatch",
+    "check_booking",
+    "await_tracking",
+    "no_slot",
+    "clarify_handback",
+    "monitor",
+]
+
+
+class Assistance(Contract):
+    action: Literal["assist"] = "assist"
+
+
+class Notification(Contract):
+    action: Literal["send"] = "send"
+
+
+class Redelivery(Contract):
+    action: Literal["book"] = "book"
+    slot: Literal["standard-am"]
+
+
+class NoAction(Contract):
+    action: Literal["review"] = "review"
+    reason: Reason
+
+
+type Decision = Assistance | Notification | Redelivery | NoAction
 
 
 class FollowUp(Contract):
@@ -80,6 +128,7 @@ class RunPlan(Contract):
     event_ids: tuple[UUID, ...] = Field(min_length=1)
     control_version: int = Field(ge=1)
     follow_ups: tuple[FollowUp, ...] = Field(max_length=2)
+    decision: Decision | None = Field(default=None, discriminator="action")
     reply: str | None = Field(default=None, min_length=1, max_length=1200)
     execution: Execution | None = None
 
