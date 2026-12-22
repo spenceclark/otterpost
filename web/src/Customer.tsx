@@ -1,0 +1,88 @@
+import { useLayoutEffect, useRef } from "react";
+import { ArrowRight, BellRing, Clock3, PackageCheck, Truck } from "lucide-react";
+import head from "../../artwork/Otter head with tangerine cap-3.png";
+import otto from "../../artwork/Otter courier waving with a parcel-2.png";
+import { Composer } from "./Composer";
+import { delivery, time, type CaseView } from "./demo";
+
+function PromisePanel({ parcel, act, busy }: CaseView) {
+  const { due_at, status, delivered_at } = parcel;
+  const active = status === "scheduled" || status === "queued";
+  const canResume = status === "cancelled" && !delivered_at && due_at &&
+    Date.parse(parcel.clock_at) < Date.parse(due_at);
+  const title = {
+    scheduled: "Otto will check at " + (due_at && time(due_at)),
+    queued: "Delay text queued",
+    sent: "Delay text sent",
+    cancelled: "Delay text cancelled",
+    available: "Want Otto to check?",
+  }[status ?? "available"];
+  return <section className="promise" aria-live="polite">
+    <h2><BellRing size={20} />{title}</h2>
+    <p>{active || !status
+      ? "Otto will text you only if your parcel still hasn’t arrived. You can close this page."
+      : status === "sent" ? "You can read the simulated text in your conversation."
+      : delivered_at ? "Your parcel arrived before the check."
+      : "You won’t receive a text about this delay."}</p>
+    {(!status || canResume) && <button disabled={busy} onClick={() => act("subscribe")}>
+      {canResume ? "Turn delay text back on" : "Text me if it’s late"} <ArrowRight size={19} />
+    </button>}
+    {active && <button className="secondary" disabled={busy} onClick={() => act("cancel")}>
+      Cancel delay text
+    </button>}
+  </section>;
+}
+
+function Conversation({ parcel, busy, submit }: CaseView) {
+  const list = useRef<HTMLOListElement>(null);
+  const followLatest = useRef(true);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (el && followLatest.current) el.scrollTop = el.scrollHeight;
+  }, [parcel.timeline.at(-1)?.sequence]);
+
+  return <section className="conversation">
+    <h2><img src={head} alt="" />Conversation with Otto</h2>
+    <ol aria-label="Parcel updates" role="log" tabIndex={0} ref={list} onScroll={event => {
+      const el = event.currentTarget;
+      followLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    }}>
+      {parcel.timeline.map(entry => {
+        const mine = entry.source === parcel.customer_name;
+        const sms = entry.source === "Simulated SMS";
+        const author = mine ? "You · Web" : sms ? "Otto · Simulated SMS" :
+          entry.source === "Otto" ? "Otto · Web" : entry.source;
+        return <li key={entry.sequence} className={mine ? "mine" : sms ? "sms" : ""}>
+          <div className="byline"><strong>{author}</strong>
+            <time dateTime={entry.occurred_at}>{time(entry.occurred_at)}</time>
+          </div>
+          <p>{entry.body}</p>
+        </li>;
+      })}
+    </ol>
+    {!!parcel.pending_messages && <p className="pending" role="status">
+      <Clock3 size={15} />{parcel.pending_messages === 1 ? "Message queued for Otto" :
+        parcel.pending_messages + " messages queued for Otto"}
+    </p>}
+    {parcel.delivered_at ? <p className="closed">Delivery confirmed. This conversation is closed.</p> :
+      <Composer submit={submit} busy={busy} />}
+  </section>;
+}
+
+export function Customer(props: CaseView) {
+  const { parcel } = props;
+  return <div className="customer">
+    <div className="summary">
+      <section className="hero">
+        <div>
+          <strong>{parcel.delivered_at ? <PackageCheck /> : <Truck />} {parcel.reference}</strong>
+          <h1>{parcel.delivered_at ? "Delivered" : "Out for delivery"}</h1>
+          <p>{delivery(parcel)}</p>
+        </div>
+        <img src={otto} alt="" />
+      </section>
+      {(!parcel.delivered_at || parcel.status) && <PromisePanel {...props} />}
+    </div>
+    <Conversation {...props} />
+  </div>;
+}
