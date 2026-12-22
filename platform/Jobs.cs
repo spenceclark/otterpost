@@ -33,13 +33,14 @@ public sealed partial class Desk
         await db.OpenAsync();
         await using var tx = await db.BeginTransactionAsync();
         await Lock();
+        await EscalateCalls();
         var p = await db.QueryFirstOrDefaultAsync<Parcel>(Query + " " + """
             AND c.resolved_at IS NULL AND f.due_at<=w.clock_at AND
             ((f.status='scheduled' AND f.fired_at IS NULL) OR
              (f.status='queued' AND t.next_poll_at>w.clock_at AND t.failures=0))
             ORDER BY f.due_at,c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED
             """, SystemActor);
-        if (p == null) return;
+        if (p == null) { await tx.CommitAsync(); return; }
         p.AutomationEnabled = Enabled && !p.Paused;
         if (p.Status == "scheduled")
         {

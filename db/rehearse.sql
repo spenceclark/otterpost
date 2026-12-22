@@ -1,4 +1,4 @@
--- Standalone v7 -> split drill. Refuse an existing operations database.
+-- Standalone v7 -> split -> Dispatch drill. Refuse an existing operations database.
 \set ON_ERROR_STOP on
 DO $$ BEGIN
     IF to_regnamespace('otterpost') IS NOT NULL THEN RAISE EXCEPTION 'Use an empty disposable database'; END IF;
@@ -28,6 +28,9 @@ DO $$ BEGIN
     OR EXISTS(TABLE old_deadline EXCEPT SELECT id,case_id,workspace_id,generation,due_at,status FROM otterpost.commitments)
     OR (SELECT count(*) FROM otterpost.cases WHERE control_version=17)<>1
     OR (SELECT count(*) FROM otterpost.timeline)<>3
+    OR NOT EXISTS(SELECT FROM otterpost.migrations WHERE version=9)
+    OR EXISTS(SELECT FROM otterpost.cases WHERE dispute_open OR dispute_resolved_at IS NOT NULL)
+    OR EXISTS(SELECT FROM otterpost.decision_feedback)
     OR EXISTS(SELECT FROM otterpost.tasks)
     OR has_schema_privilege('otto_app','otterpost','USAGE')
     OR has_schema_privilege('otto_setup','otterpost','USAGE')

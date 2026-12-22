@@ -16,7 +16,8 @@ DELETE FROM otto.batches WHERE workspace_id='10000000-0000-4000-8000-00000000000
 DELETE FROM otto.case_sessions WHERE workspace_id='10000000-0000-4000-8000-000000000001';
 DELETE FROM otto.lanes WHERE workspace_id='10000000-0000-4000-8000-000000000001';
 DELETE FROM otterpost.courier_receipts WHERE id IN (SELECT id FROM otterpost.bookings WHERE workspace_id='10000000-0000-4000-8000-000000000001');
--- Retire case history before the accounts that authored it.
+-- Retire case history before the accounts that authored it. Cascades include
+-- rating receipts, disputes and escalations for this demo workspace only.
 DELETE FROM otterpost.cases WHERE workspace_id = '10000000-0000-4000-8000-000000000001';
 DELETE FROM otterpost.workspaces WHERE id = '10000000-0000-4000-8000-000000000001';
 \ir seed.sql

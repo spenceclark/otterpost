@@ -59,6 +59,11 @@ SELECT NOT EXISTS (SELECT FROM otterpost.migrations WHERE version=8) AS split \g
     \ir migrations/008_platform.sql
     INSERT INTO otterpost.migrations(version) VALUES (8);
 \endif
+SELECT NOT EXISTS (SELECT FROM otterpost.migrations WHERE version=9) AS dispatch \gset
+\if :dispatch
+    \ir migrations/009_dispatch.sql
+    INSERT INTO otterpost.migrations(version) VALUES (9);
+\endif
 -- The checkpointer's Python setup job needs DDL on checkpoints only.
 SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname='otto_setup') AS needs_setup \gset
 \if :needs_setup

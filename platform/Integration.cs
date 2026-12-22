@@ -90,7 +90,8 @@ public sealed partial class Desk
               ORDER BY e.retry_at LIMIT 1 FOR UPDATE OF e SKIP LOCKED)
             UPDATE events e SET attempts=attempts+1,retry_at=now()+interval '8 seconds' FROM due WHERE due.id=e.id
             RETURNING e.id AS event_id,e.workspace_id,e.case_id,e.reference,e.case_version,e.assignment,e.event_type,e.sequence,
-              e.actor_kind,e.actor_id,e.causation_id,e.occurred_at,CASE WHEN due.assigned OR e.event_type='sms.receipt' THEN e.payload::text ELSE '{}' END AS data,e.attempts
+              e.actor_kind,e.actor_id,e.causation_id,e.occurred_at,
+              CASE WHEN due.assigned OR e.event_type IN ('sms.receipt','operator.feedback') THEN e.payload::text ELSE '{}' END AS data,e.attempts
             """);
         if (ev == null) return;
         Guid id = ev.event_id;
