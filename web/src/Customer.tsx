@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight, BellRing, Clock3, PackageCheck, Truck } from "lucide-react";
 import head from "../../artwork/Otter head with tangerine cap-3.png";
 import otto from "../../artwork/Otter courier waving with a parcel-2.png";
@@ -7,10 +7,11 @@ import { delivery, stamp, time, type CaseView } from "./demo";
 
 function PromisePanel({ parcel, act, busy }: CaseView) {
   const { due_at, status, delivered_at } = parcel;
+  const owner = parcel.owner === "operator" ? "Dispatch" : "Otto";
   const active = status === "scheduled" || status === "queued";
   if (parcel.sms_consent && !active && status !== "sent" && !delivered_at) {
     return <section className="promise" aria-live="polite">
-      <h2><Clock3 size={20} />Otto is choosing a check time</h2>
+      <h2><Clock3 size={20} />{owner === "Otto" ? "Otto is choosing a check time" : "Check requested from Dispatch"}</h2>
       <p>We’ll show the time here once it’s confirmed.</p>
       <button className="secondary" disabled={busy} onClick={() => act("cancel")}>
         Cancel delay text
@@ -19,16 +20,16 @@ function PromisePanel({ parcel, act, busy }: CaseView) {
   }
   if (!status && !parcel.can_request_delay) return null;
   const title = {
-    scheduled: "Otto will check at " + (due_at && time(due_at)),
+    scheduled: owner + " will check at " + (due_at && time(due_at)),
     queued: "Delay text queued",
     sent: "Delay text sent",
     cancelled: "Delay text cancelled",
-    available: "Want Otto to check?",
+    available: `Want ${owner} to check?`,
   }[status ?? "available"];
   return <section className="promise" aria-live="polite">
     <h2><BellRing size={20} />{title}</h2>
     <p>{active || !status
-      ? "Otto will text you only if your parcel still hasn’t arrived. You can close this page."
+      ? "We’ll text you only if your parcel still hasn’t arrived. You can close this page."
       : status === "sent" ? "You can read the simulated text in your conversation."
       : delivered_at ? "Your parcel arrived before the check."
       : "You won’t receive a text about this delay."}</p>
@@ -41,7 +42,9 @@ function PromisePanel({ parcel, act, busy }: CaseView) {
   </section>;
 }
 
-function Conversation({ parcel, busy, submit }: CaseView) {
+function Conversation({ parcel, busy, submit, business }: CaseView) {
+  const [sms, setSms] = useState("");
+  const manual = parcel.owner === "operator";
   const list = useRef<HTMLOListElement>(null);
   const followLatest = useRef(true);
   useLayoutEffect(() => {
@@ -50,7 +53,7 @@ function Conversation({ parcel, busy, submit }: CaseView) {
   }, [parcel.timeline.at(-1)?.sequence]);
 
   return <section className="conversation">
-    <h2><img src={head} alt="" />Conversation with Otto</h2>
+    <h2><img src={head} alt="" />Conversation with {manual ? "Dispatch" : "Otto"}</h2>
     <ol aria-label="Parcel updates" role="log" tabIndex={0} ref={list} onScroll={event => {
       const el = event.currentTarget;
       followLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
@@ -73,7 +76,13 @@ function Conversation({ parcel, busy, submit }: CaseView) {
         parcel.pending_messages + " messages queued for Otto"}
     </p>}
     {parcel.delivered_at ? <p className="closed">Delivery confirmed. This conversation is closed.</p> :
-      <Composer submit={submit} busy={busy} />}
+      <Composer submit={submit} busy={busy} manual={manual} />}
+    {parcel.status === "sent" && !parcel.delivered_at && <div className="composer">
+      <label>Simulated SMS reply<input value={sms} maxLength={1000} onChange={e => setSms(e.target.value)} /></label>
+      <button disabled={busy || !sms.trim()} onClick={async () => {
+        if (await business("sms_reply", {body: sms})) setSms("");
+      }}>Reply by SMS</button>
+    </div>}
   </section>;
 }
 
@@ -96,7 +105,7 @@ export function Customer(props: CaseView) {
           <p>No delay text is planned while Dispatch checks the delivery status.</p>
         </section> : parcel.scan_status === "attempt_failed" ?
         <section className="promise"><h2><Clock3 size={20} />Access check needed</h2>
-          <p>No delay text is planned. You can leave Otto a message about the entrance.</p>
+          <p>No delay text is planned. You can leave a message about the entrance.</p>
         </section> :
         (!parcel.delivered_at || parcel.status) && <PromisePanel {...props} />}
     </div>

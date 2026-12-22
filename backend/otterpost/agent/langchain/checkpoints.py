@@ -19,15 +19,15 @@ OPTIONS = "-csearch_path=checkpoints"
 async def setup() -> None:
     """Compose runs this entry point with the migration role before starting the API."""
     async with await AsyncConnection[DictRow].connect(
-        os.environ["DATABASE_URL"], autocommit=True, row_factory=dict_row, options=OPTIONS
+        os.environ["OTTO_DSN"], autocommit=True, row_factory=dict_row, options=OPTIONS
     ) as db:
         # Saver migrations include concurrent index builds, hence autocommit.
         # A session lock still serialises overlapping migration containers.
         await db.execute("SELECT pg_advisory_lock(1048)")
         await AsyncPostgresSaver(db).setup()
-        await db.execute("GRANT USAGE ON SCHEMA checkpoints TO otterpost_app")
+        await db.execute("GRANT USAGE ON SCHEMA checkpoints TO otto_app")
         await db.execute(
-            "GRANT SELECT, INSERT, UPDATE ON checkpoints, checkpoint_blobs, checkpoint_writes TO otterpost_app"
+            "GRANT SELECT, INSERT, UPDATE ON checkpoints, checkpoint_blobs, checkpoint_writes TO otto_app"
         )
         # Closing the connection releases the advisory lock, including on failure.
 

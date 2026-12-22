@@ -228,3 +228,6 @@ playwright-report/
 .env.*
 !.env.example
 .worktrees/
+**/bin/
+**/obj/
+.local-backups/

@@ -10,3 +10,5 @@
 !artwork/*-4.png
 !artwork/*-3.png
 !artwork/*-2.png
+!platform/*.cs
+!platform/*.csproj

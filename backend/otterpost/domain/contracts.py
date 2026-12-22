@@ -40,7 +40,9 @@ class CustomerMessage(Contract):
     actor_id: UUID
     occurred_at: AwareDatetime
     source: Literal["web"] = "web"
-    event_type: Literal["customer.message", "customer.followup_requested"] = "customer.message"
+    event_type: Literal["customer.message", "customer.followup_requested", "operator.completed"] = (
+        "customer.message"
+    )
     payload_version: Literal[1] = 1
     body: str
 

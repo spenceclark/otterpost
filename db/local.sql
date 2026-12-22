@@ -50,11 +50,39 @@ SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'otterpost_partner') AS 
 \if :needs_partner
     CREATE ROLE otterpost_partner LOGIN PASSWORD 'local-fixture';
 \endif
+SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname='otto_app') AS needs_otto \gset
+\if :needs_otto
+    CREATE ROLE otto_app LOGIN PASSWORD 'local-otto';
+\endif
+SELECT NOT EXISTS (SELECT FROM otterpost.migrations WHERE version=8) AS split \gset
+\if :split
+    \ir migrations/008_platform.sql
+    INSERT INTO otterpost.migrations(version) VALUES (8);
+\endif
+-- The checkpointer's Python setup job needs DDL on checkpoints only.
+SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname='otto_setup') AS needs_setup \gset
+\if :needs_setup
+    CREATE ROLE otto_setup LOGIN PASSWORD 'local-checkpoints';
+\endif
+ALTER SCHEMA checkpoints OWNER TO otto_setup;
+SELECT format('ALTER TABLE checkpoints.%I OWNER TO otto_setup',tablename)
+FROM pg_tables WHERE schemaname='checkpoints' AND tableowner<>'otto_setup' \gexec
+ALTER ROLE otto_setup SET search_path=checkpoints;
+ALTER ROLE otterpost_app SET search_path=otterpost;
+ALTER ROLE otterpost_partner SET search_path=otterpost;
+GRANT SELECT, INSERT ON otterpost.courier_receipts TO otterpost_partner;
 GRANT USAGE ON SCHEMA otterpost TO otterpost_partner;
 GRANT SELECT ON otterpost.partner_feed TO otterpost_partner;
 GRANT USAGE ON SCHEMA otterpost TO otterpost_app;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA otterpost TO otterpost_app;
+REVOKE ALL ON otterpost.courier_receipts FROM otterpost_app;
 REVOKE INSERT, UPDATE ON otterpost.migrations, otterpost.accounts FROM otterpost_app;
 GRANT DELETE ON otterpost.web_sessions TO otterpost_app;
 \ir seed.sql
+\getenv enabled OTTO_ENABLED
+\if :enabled
+\else
+    UPDATE otterpost.cases SET owner='operator',assignment=assignment+1,control_version=control_version+1
+    WHERE owner='otto' AND resolved_at IS NULL;
+\endif
 COMMIT;

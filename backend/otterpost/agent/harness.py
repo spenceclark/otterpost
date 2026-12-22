@@ -60,6 +60,10 @@ class RunContext:
             len(self.messages) == 1 and self.messages[0].event_type == "customer.followup_requested"
         )
 
+    @property
+    def premium(self) -> bool:
+        return len(self.messages) == 1 and self.messages[0].event_type == "operator.completed"
+
     def get_case(self) -> CaseFacts:
         # Project explicitly even if given a Snapshot containing Dispatch notes.
         return CaseFacts(

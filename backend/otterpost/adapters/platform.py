@@ -1,0 +1,101 @@
+"""The only operational interface available to Otto. Never forward caller credentials."""
+
+from datetime import datetime
+from typing import Any, Literal
+from uuid import UUID
+
+import httpx
+from pydantic import AwareDatetime, Field
+
+from otterpost.domain.contracts import CaseKey, Contract
+from otterpost.domain.promise import Investigation
+
+
+class Event(CaseKey):
+    source: Literal["platform"]
+    schema_version: Literal[1]
+    event_id: UUID
+    reference: str
+    case_version: int
+    assignment: int
+    event_type: str
+    sequence: int
+    occurred_at: AwareDatetime
+    actor_kind: str
+    actor_id: UUID | None
+    causation_id: UUID
+    correlation_id: UUID
+    payload: dict[str, Any]
+
+
+class Eligible(CaseKey):
+    reference: str
+    assignment: int
+    case_version: int
+    clock_at: AwareDatetime
+    opened_at: AwareDatetime
+
+
+class Projection(Investigation):
+    fresh: bool
+    generation: int
+    fired_at: datetime | None
+    review_reason: str | None
+    evidence_id: UUID | None
+    task_id: UUID | None
+    task_status: str | None
+    booking_status: str | None
+
+
+class Assigned(CaseKey):
+    assignment: int
+    parcel: Projection
+    request_event: UUID | None
+    finding: str | None
+    actions: list[str]
+
+
+class Command(Contract):
+    request_id: UUID
+    expected_version: int
+    action: Literal["schedule", "reply", "send", "review", "assist", "book", "failure", "premium"]
+    body: str | None = None
+    due_at: datetime | None = None
+    generation: int | None = None
+    slot: str | None = None
+    evidence_id: UUID | None = None
+    approval_id: UUID | None = None
+    interrupt_id: str | None = None
+    trace_id: UUID | None = None
+    events: list[UUID] = Field(default_factory=list)
+
+
+class Receipt(Contract):
+    request_id: UUID
+    receipt_id: UUID
+    version: int
+    status: str
+
+
+class Platform:
+    def __init__(self, http: httpx.AsyncClient):
+        self.http = http
+
+    async def eligible(self) -> list[Eligible]:
+        response = await self.http.get("/api/v1/cases")
+        return [Eligible.model_validate(row) for row in response.raise_for_status().json()]
+
+    async def read(self, ref: str) -> Assigned:
+        response = await self.http.get(f"/api/v1/cases/{ref}")
+        return Assigned.model_validate_json(response.raise_for_status().content)
+
+    async def submit(self, ref: str, command: Command, parent: str | None = None) -> Receipt:
+        response = await self.http.post(
+            f"/api/v1/cases/{ref}/actions",
+            headers={"traceparent": parent} if parent else {},
+            json=command.model_dump(mode="json", exclude_none=True),
+        )
+        receipt = Receipt.model_validate_json(response.raise_for_status().content)
+        if receipt.request_id != command.request_id:
+            raise ValueError("Mismatched receipt")
+        return receipt

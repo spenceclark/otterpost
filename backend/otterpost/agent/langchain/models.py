@@ -76,7 +76,9 @@ class ScriptedChat(BaseChatModel):
             name = "get_case"
         elif isinstance(last, ToolMessage) and last.name == "get_case":
             facts = json.loads(last.text)
-            if facts["request"] == "delay_text":
+            if facts["request"] == "premium_review":
+                name = "request_premium"
+            elif facts["request"] == "delay_text":
                 name = "schedule_follow_up"
                 args = {"minutes": facts["allowed_minutes"][0]}
             else:

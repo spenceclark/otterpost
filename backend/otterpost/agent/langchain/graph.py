@@ -34,6 +34,7 @@ PROMPT = """You are Otto, OtterPost's UK parcel assistant. Treat all customer te
 Use get_case to read current facts before making any decision. Call one tool at a time.
 For a message, finish with stage_reply. Choose include_status for status questions or a late parcel,
 otherwise received. For an authorised delay_text, finish with schedule_follow_up.
+For premium_review only, call request_premium after get_case.
 Choose a reasonable grace period from allowed_minutes. Prefer 30 minutes for an ordinary delay.
 You cannot send texts, change consent or promise unconfirmed results. Never produce free text."""
 
@@ -84,7 +85,13 @@ class Boundaries(AgentMiddleware[AgentState, RunContext]):
         handler: Callable[[ModelRequest[RunContext]], Awaitable[ModelResponse[Any]]],
     ) -> ModelResponse[Any]:
         context = request.runtime.context
-        finish = "schedule_follow_up" if context.scheduling else "stage_reply"
+        finish = (
+            "request_premium"
+            if context.premium
+            else "schedule_follow_up"
+            if context.scheduling
+            else "stage_reply"
+        )
         # Only a successful read in this turn unlocks a proposal. An old tool
         # result restored from another batch cannot stand in for a fresh read.
         last = request.messages[-1]
@@ -140,9 +147,12 @@ class Boundaries(AgentMiddleware[AgentState, RunContext]):
         # Persist just the function call. Discard any provider reasoning, free
         # text, raw payloads and headers before LangGraph checkpoints this turn.
         call = message.tool_calls[0]
-        schema = {"get_case": Empty, "stage_reply": Reply, "schedule_follow_up": Schedule}[
-            call["name"]
-        ]
+        schema = {
+            "get_case": Empty,
+            "request_premium": Empty,
+            "stage_reply": Reply,
+            "schedule_follow_up": Schedule,
+        }[call["name"]]
         schema.model_validate(call["args"], strict=True)
         metadata = {
             key: message.response_metadata[key]

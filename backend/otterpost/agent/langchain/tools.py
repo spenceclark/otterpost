@@ -1,8 +1,9 @@
-"""The three operations exposed to Otto. No tool has database or network access."""
+"""The operations exposed to Otto. No tool has database or network access."""
 
 from typing import Literal
 
 from langchain.tools import ToolRuntime, tool
+from langgraph.types import interrupt
 from pydantic import BaseModel, ConfigDict
 
 from otterpost.agent.harness import RunContext
@@ -36,7 +37,11 @@ def get_case(runtime: ToolRuntime[RunContext]) -> dict[str, object]:
         "late": facts.clock_at >= facts.eta,
         "delivered": facts.delivered_at is not None,
         "scan_status": context.case.scan_status,
-        "request": "delay_text" if context.scheduling else "message",
+        "request": "premium_review"
+        if context.premium
+        else "delay_text"
+        if context.scheduling
+        else "message",
         "allowed_minutes": allowed_minutes(context.case) if context.scheduling else (),
     }
 
@@ -56,5 +61,15 @@ def schedule_follow_up(minutes: Literal[15, 30, 45, 60]) -> dict[str, int]:
     return {"minutes": minutes}
 
 
-TOOLS = (get_case, stage_reply, schedule_follow_up)
+@tool(args_schema=Empty, return_direct=True)
+def request_premium() -> dict[str, bool]:
+    """Pause the premium morning slot proposal for Dispatch review."""
+    # Native LangGraph interrupt inside the Deep Agents tool node. A resumed
+    # tool may run its prefix twice, so there are no side effects here. Only
+    # the platform can approve or submit the actual chargeable booking.
+    approved = interrupt({"slot": "premium-am", "cost_pence": 500})
+    return {"approved": approved is True}
+
+
+TOOLS = (get_case, stage_reply, schedule_follow_up, request_premium)
 ALLOWED = frozenset(t.name for t in TOOLS)

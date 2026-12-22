@@ -25,11 +25,11 @@ class SpendLedger:
                 """WITH today AS (
                        SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date AS day
                    )
-                   INSERT INTO otterpost.inference_calls(batch_id,billing_day,reserved_usd)
+                   INSERT INTO otto.inference_calls(batch_id,billing_day,reserved_usd)
                    SELECT %s, day, %s FROM today
                    WHERE %s + (
                        SELECT coalesce(sum(coalesce(cost_usd,reserved_usd)),0)
-                       FROM otterpost.inference_calls WHERE billing_day=today.day
+                       FROM otto.inference_calls WHERE billing_day=today.day
                    ) <= %s RETURNING id""",
                 (batch_id, amount, amount, self.daily_usd),
             )
@@ -43,7 +43,7 @@ class SpendLedger:
         async with self.pool.connection() as db:
             await db.execute("SELECT pg_advisory_xact_lock(1049)")
             await db.execute(
-                """UPDATE otterpost.inference_calls
+                """UPDATE otto.inference_calls
                    SET cost_usd=%s,input_tokens=%s,output_tokens=%s,finished_at=clock_timestamp()
                    WHERE id=%s AND finished_at IS NULL""",
                 (cost, inputs, outputs, call_id),

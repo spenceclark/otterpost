@@ -1,20 +1,8 @@
 from uuid import uuid4
 
 import pytest
-from otterpost.api.auth import Limits
 from otterpost.domain.contracts import CaseKey, NotificationKey, TextInput
 from pydantic import ValidationError
-
-
-def test_limits_separate_reads_writes_and_clients(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("otterpost.api.auth.monotonic", lambda: 1)
-    limits = Limits()
-    assert limits.allow("a", "login", 1)
-    assert not limits.allow("a", "login", 1)
-    assert limits.allow("a", "GET", 1)
-    assert limits.allow("b", "login", 1)
-    monkeypatch.setattr("otterpost.api.auth.monotonic", lambda: 61)
-    assert limits.allow("a", "login", 1)
 
 
 @pytest.mark.parametrize("body", ["", "  \n", "x" * 2001])

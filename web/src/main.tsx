@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Clock3 } from "lucide-react";
 import logo from "../../artwork/OtterPost horizontal logo lockup-4.png";
 
-import { type Action, type CaseView, type Session, ApiError, current, logout, save, dispatch, send, stamp } from "./demo";
+import { type Action, type CaseView, type Session, ApiError, current, logout, save, dispatch, send, stamp, operate } from "./demo";
 import { SignIn } from "./SignIn";
 import { Customer } from "./Customer";
 import { Dispatch } from "./Dispatch";
@@ -19,6 +19,7 @@ function Workspace({ session, reference, select, filter, setFilter }: Props) {
   const [busy, setBusy] = useState(false);
   const retry = useRef<{ action: Action; version: number; id: string } | null>(null);
 
+  const pending = useRef<{ fingerprint: string; id: string } | null>(null);
   async function submit(write: () => Promise<unknown>) {
     setBusy(true);
     setError("");
@@ -48,6 +49,14 @@ function Workspace({ session, reference, select, filter, setFilter }: Props) {
         if (accepted && retry.current?.id === id) retry.current = null;
       });
     },
+    business: async (action, args = {}) => {
+      const fingerprint = JSON.stringify([reference, action, args, parcel.control_version]);
+      const id = pending.current?.fingerprint === fingerprint ? pending.current.id : crypto.randomUUID();
+      pending.current = { fingerprint, id };
+      const accepted = await submit(() => operate(session, parcel, action, args, id));
+      if (accepted) pending.current = null;
+      return accepted;
+    },
     submit: input => submit(() => save(session, reference, input)),
   };
 
@@ -56,7 +65,7 @@ function Workspace({ session, reference, select, filter, setFilter }: Props) {
     {error && <p role="alert">{error}</p>}
     {props && <>
       <div className="account">
-        <strong>{session.display_name}</strong>
+        <strong>{session.display_name} · {props.parcel.automation_enabled ? "Otto enabled" : "Manual desk"}</strong>
         {!dispatch && session.references.length > 1 &&
           <select value={reference} aria-label="Parcel" onChange={e => select(e.target.value)}>
             {session.references.map(ref => <option key={ref}>{ref}</option>)}

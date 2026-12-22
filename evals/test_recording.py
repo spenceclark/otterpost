@@ -51,7 +51,7 @@ def login(client: httpx.Client, user: str, password: str) -> None:
 def client() -> Iterator[Actors]:
     project = os.environ["COMPOSE_PROJECT_NAME"]
     assert project.startswith("otterpost_") and project.endswith("_check")
-    address = compose("port", "backend", "8000")
+    address = compose("port", "backend", "8080")
     assert address.startswith("127.0.0.1:")
     compose("run", "--rm", "--no-deps", "migrate", "/db/reset-demo.sql")
     url = f"http://{address}"
@@ -131,10 +131,12 @@ def test_replace_before_due(client: Actors) -> None:
     assert datetime.fromisoformat(before["clock_at"]) == due - timedelta(minutes=10)
     assert len(before["timeline"]) == 3
     assert receipts() == 0
-    original = compose("ps", "-q", "backend")
-    compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "backend")
-    assert compose("ps", "-q", "backend") != original
-    assert state(client) == before
+    original = compose("ps", "-q", "otto")
+    compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "otto")
+    assert compose("ps", "-q", "otto") != original
+    # The independent platform poller can finish while Python is replacing.
+    after_restart = state(client)
+    assert after_restart == {**before, "fresh": after_restart["fresh"]}
     first = read_event(client.alex, cursor)
     assert first["event"] == "timeline" and json.loads(first["data"])["reference"] == "OP-1047"
     # Trigger a second graph turn after replacing the application. Verify the
@@ -160,7 +162,7 @@ def test_replace_before_due(client: Actors) -> None:
         "-Atc",
         """SELECT count(DISTINCT thread_id), count(DISTINCT execution->>'checkpoint_id'),
                   min((execution->>'tool_calls')::int), min(execution->'model_settings'->>'adapter')
-           FROM otterpost.runs WHERE outcome='committed' AND execution IS NOT NULL""",
+           FROM otto.runs WHERE outcome='committed' AND execution IS NOT NULL""",
     )
     threads, checkpoints, calls, adapter = runs.split("|")
     assert (threads, checkpoints) == ("1", "2") and int(calls) >= 2
@@ -192,12 +194,13 @@ def test_replace_before_due(client: Actors) -> None:
             "-U",
             "otterpost",
             "-Atc",
-            """SELECT (SELECT simulated_receipt FROM otterpost.sms_outbox WHERE status='sent'),
+            """SELECT
                       count(*), count(cost_usd), sum(cost_usd)
-               FROM otterpost.inference_calls i JOIN otterpost.runs r USING (batch_id)
+               FROM otto.inference_calls i JOIN otto.runs r USING (batch_id)
                WHERE r.outcome='committed'""",
         )
-        receipt, total, settled, cost = billing.split("|")
+        receipt = sql("SELECT simulated_receipt FROM otterpost.sms_outbox WHERE status='sent'")
+        total, settled, cost = billing.split("|")
         assert total == settled and int(total) >= 4
         asyncio.run(verify_hosted(trace_ids, receipt, Decimal(cost)))
         link = client.dispatch.get(path, timeout=15)
@@ -270,7 +273,7 @@ def test_authority_and_intake(client: Actors) -> None:
             "-U",
             "otterpost",
             "-Atc",
-            "SELECT id FROM otterpost.inbox WHERE event_type='customer.message'",
+            "SELECT id FROM otterpost.events WHERE event_type='customer.message'",
         )
         == first.json()["receipt_id"]
     )
@@ -286,28 +289,31 @@ def test_authority_and_intake(client: Actors) -> None:
 
 
 def test_competing_workers_and_crash_recovery(client: Actors) -> None:
-    # The fixture enforces the disposable project name and resets before/after.
-    compose("stop", "backend")
+    compose("stop", "otto")
     try:
         for stage in ("abandon", "recover"):
-            compose(
-                "run",
-                "--rm",
-                "-T",
-                "--no-deps",
-                "-e",
-                "OTTERPOST_E2E=1",
-                "-v",
-                f"{Path(__file__).resolve().parent}:/checks:ro",
-                "backend",
-                "python",
-                "/checks/runtime_probe.py",
-                stage,
-            )
+            probe(stage)
     finally:
-        compose("up", "-d", "--no-deps", "--wait", "backend")
+        compose("up", "-d", "--no-deps", "--wait", "otto")
     assert state(client)["pending_messages"] == 0
     assert receipts() == 0
+
+
+def probe(stage: str) -> None:
+    compose(
+        "run",
+        "--rm",
+        "-T",
+        "--no-deps",
+        "-e",
+        "OTTERPOST_E2E=1",
+        "-v",
+        f"{Path(__file__).resolve().parent}:/checks:ro",
+        "otto",
+        "python",
+        "/checks/runtime_probe.py",
+        stage,
+    )
 
 
 def read_event(client: httpx.Client, cursor: int | None = None) -> dict[str, str]:
@@ -359,7 +365,7 @@ def test_scoped_queue_and_stream_replay(client: Actors) -> None:
             "-U",
             "otterpost",
             "-Atc",
-            "SELECT count(*) FROM otterpost.runs",
+            "SELECT count(*) FROM otto.runs WHERE execution IS NOT NULL",
         )
         == "0"
     )
@@ -462,19 +468,19 @@ def test_unchanged_polls_and_morning_review(client: Actors) -> None:
         )
     assert state(client)["timeline"] == before["timeline"]
     assert state(client)["scan_at"] is None
-    assert sql("SELECT count(*) FROM otterpost.runs") == "0"
+    assert sql("SELECT count(*) FROM otto.runs") == "0"
     assert sql("SELECT count(*) FROM otterpost.courier_scans WHERE outcome='unchanged'") == "1"
     command(client, "morning_review").raise_for_status()
     expect_sql(
         """SELECT count(*),count(DISTINCT case_id),count(DISTINCT review_date)
-                  FROM otterpost.inbox WHERE event_type='review.due' AND status='processed'""",
+                  FROM otto.inbox WHERE event_type='review.due' AND status='processed'""",
         "3|3|1",
     )
     assert "No update needed." in client.dispatch.get(DESK).text
     assert state(client)["can_request_delay"]
     assert not client.dispatch.get("/api/dispatch/parcels/OP-1052").json()["can_request_delay"]
     assert state(client)["timeline"] == before["timeline"]
-    assert sql("SELECT count(*) FROM otterpost.runs WHERE execution IS NOT NULL") == "0"
+    assert sql("SELECT count(*) FROM otto.runs WHERE execution IS NOT NULL") == "0"
     assert receipts() == 0
 
 
@@ -492,7 +498,7 @@ def test_partner_poll_at_sms_deadline(client: Actors) -> None:
     assert receipts() == 0
     command(client, "morning_review").raise_for_status()
     expect_sql(
-        "SELECT count(*) FROM otterpost.inbox WHERE event_type='review.due' AND status='processed'",
+        "SELECT count(*) FROM otto.inbox WHERE event_type='review.due' AND status='processed'",
         "2",
     )
     assert sql("SELECT poll_count FROM otterpost.tracking WHERE last_cursor=1") == "1"
@@ -512,3 +518,169 @@ def test_partner_outage_holds_sms_until_recovery(client: Actors) -> None:
     expect_sql("SELECT count(*) FROM otterpost.sms_outbox WHERE status='sent'", "1")
     assert "Tracking restored" in client.dispatch.get(DESK).text
     assert receipts() == 1
+
+
+def staff(client: Actors, action: str, **fields: Any) -> httpx.Response:
+    desk = client.dispatch.get(DESK).raise_for_status().json()
+    return client.dispatch.post(
+        "/api/v1/cases/OP-1047/actions",
+        json={
+            "action": action,
+            "expected_version": desk["control_version"],
+            "request_id": str(uuid4()),
+            **fields,
+        },
+    )
+
+
+def wait_for_desk(client: Actors, field: str, value: str | int) -> dict[str, Any]:
+    deadline = time.monotonic() + 15
+    while True:
+        desk = client.dispatch.get(DESK).raise_for_status().json()
+        if desk[field] == value:
+            return desk
+        assert time.monotonic() < deadline, (field, desk[field])
+        time.sleep(0.25)
+
+
+def finding(client: Actors, task: str) -> None:
+    staff(client, "claim", evidence_id=task).raise_for_status()
+    staff(
+        client,
+        "complete",
+        evidence_id=task,
+        body="Driver confirmed access via Mill Lane. Blue gate opens at 09:00.",
+    ).raise_for_status()
+
+
+def test_assisted_redelivery(client: Actors) -> None:
+    command(client, "subscribe").raise_for_status()
+    command(client, "advance").raise_for_status()
+    wait_for_desk(client, "status", "sent")
+    client.alex.post(
+        PARCEL + "/commands",
+        json={
+            "action": "sms_reply",
+            "body": "It’s the blue gate.",
+            "expected_version": state(client)["control_version"],
+            "request_id": str(uuid4()),
+        },
+    ).raise_for_status()
+    wait_for_desk(client, "pending_messages", 0)
+    command(client, "depot_failed").raise_for_status()
+    task = wait_for_desk(client, "task_status", "open")
+    finding(client, task["task_id"])
+    done = wait_for_desk(client, "booking_status", "confirmed")
+    assert done["confirmation"] and "Mill Lane" not in str(state(client))
+    assert sum("Redelivery confirmed" in t["body"] for t in state(client)["timeline"]) == 1
+    assert sql("SELECT count(*) FROM otterpost.courier_receipts") == "1"
+    assert sql("SELECT count(*) FROM otterpost.bookings") == "1"
+    print([(row["occurred_at"], row["source"], row["body"]) for row in state(client)["timeline"]])
+
+
+def test_lost_booking_response(client: Actors) -> None:
+    compose("stop", "otto")
+    try:
+        client.dispatch.post(
+            DESK + "/notes", json={"request_id": str(uuid4()), "body": "Private sentinel"}
+        ).raise_for_status()
+        command(client, "depot_failed").raise_for_status()
+        staff(client, "assist").raise_for_status()
+        finding(client, wait_for_desk(client, "task_status", "open")["task_id"])
+        probe("booking")
+        wait_for_desk(client, "booking_status", "confirmed")
+    finally:
+        compose("up", "-d", "--no-deps", "--wait", "otto")
+    expect_sql("SELECT count(*) FROM otterpost.events WHERE acknowledged_at IS NULL", "0")
+    assert sql("SELECT count(*) FROM otterpost.bookings") == "1"
+    assert sql("SELECT count(*) FROM otterpost.courier_receipts") == "1"
+
+
+def test_stop_takeover_and_replay(client: Actors) -> None:
+    command(client, "subscribe").raise_for_status()
+    compose("stop", "otto")
+    try:
+        staff(client, "takeover").raise_for_status()
+        staff(client, "reply", body="I’m checking with the driver.").raise_for_status()
+        assert "checking with the driver" in str(state(client))
+        command(client, "deliver").raise_for_status()
+        command(client, "past_check").raise_for_status()
+        assert state(client)["status"] == "cancelled"
+    finally:
+        compose("up", "-d", "--no-deps", "--wait", "otto")
+    for _ in range(2):
+        command(client, "replay").raise_for_status()
+        expect_sql("SELECT count(*) FROM otterpost.events WHERE acknowledged_at IS NULL", "0")
+    assert state(client)["owner"] == "operator"
+    assert (
+        sql("SELECT count(*) FROM otto.inbox WHERE event_type='customer.followup_requested'") == "1"
+    )
+    assert receipts() == 0
+
+
+def test_pause_and_expired_approval(client: Actors) -> None:
+    staff(client, "pause").raise_for_status()
+    staff(client, "resume").raise_for_status()
+    assert state(client)["owner"] == "operator"
+    command(client, "depot_failed").raise_for_status()
+    staff(client, "assist").raise_for_status()
+    finding(client, wait_for_desk(client, "task_status", "open")["task_id"])
+    evidence = client.dispatch.get(DESK).json()["evidence_id"]
+    staff(client, "premium", slot="premium-am", evidence_id=evidence).raise_for_status()
+    approval = wait_for_desk(client, "task_kind", "premium")["task_id"]
+    command(client, "expire").raise_for_status()
+    assert staff(client, "approve", slot="premium-am", approval_id=approval).status_code == 409
+    assert sql("SELECT count(*) FROM otterpost.bookings") == "0"
+
+
+def test_premium_interrupt_restart(client: Actors) -> None:
+    command(client, "depot_failed").raise_for_status()
+    task = wait_for_desk(client, "task_status", "open")["task_id"]
+    staff(client, "claim", evidence_id=task).raise_for_status()
+    staff(
+        client, "complete", evidence_id=task, body="Depot verified access.", slot="premium-am"
+    ).raise_for_status()
+    premium = wait_for_desk(client, "task_kind", "premium")
+    assert sql("SELECT count(*) FROM otterpost.tasks WHERE interrupt_id IS NOT NULL") == "1"
+    compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "otto")
+    approval = premium["task_id"]
+    assert staff(client, "approve", slot="standard-am", approval_id=approval).status_code == 409
+    staff(client, "approve", slot="premium-am", approval_id=approval).raise_for_status()
+    wait_for_desk(client, "booking_status", "confirmed")
+    assert sql("SELECT slot FROM otterpost.courier_receipts") == "premium-am"
+    assert staff(client, "approve", slot="premium-am", approval_id=approval).status_code == 409
+
+
+def test_otto_down_until_promise_overdue(client: Actors) -> None:
+    command(client, "subscribe").raise_for_status()
+    compose("stop", "otto")
+    try:
+        command(client, "past_check").raise_for_status()
+        expect_sql("SELECT count(*) FROM otterpost.events WHERE event_type='followup.due'", "1")
+        assert receipts() == 0
+        queue = client.dispatch.get("/api/dispatch/queue").raise_for_status().json()
+        assert any(item["reference"] == "OP-1047" and item["state"] == "overdue" for item in queue)
+        staff(client, "takeover").raise_for_status()
+        staff(client, "send", generation=1).raise_for_status()
+        wait_for_desk(client, "status", "sent")
+    finally:
+        compose("up", "-d", "--no-deps", "--wait", "otto")
+    for _ in range(2):
+        command(client, "replay").raise_for_status()
+        expect_sql("SELECT count(*) FROM otterpost.events WHERE acknowledged_at IS NULL", "0")
+    assert receipts() == 1 and state(client)["owner"] == "operator"
+    assert sql("SELECT count(*) FROM otto.inbox WHERE event_type='followup.due'") == "1"
+
+
+def test_refund_desk_scope_and_replay(client: Actors) -> None:
+    client.dispatch.post(
+        DESK + "/notes", json={"request_id": str(uuid4()), "body": "Private sentinel"}
+    ).raise_for_status()
+    peer = ("--profile", "peer", "run", "--rm", "--no-deps", "-T", "refund")
+    task_id, scan = compose(*peer).split()
+    assert scan == "out_for_delivery"
+    assert sql("SELECT count(*) FROM otto.inbox WHERE source='refund-desk'") == "1"
+    assert sql("SELECT count(*) FROM otto.runs WHERE execution IS NOT NULL") == "0"
+    assert len(state(client)["timeline"]) == 1
+    staff(client, "takeover").raise_for_status()
+    compose(*peer, task_id)

@@ -15,6 +15,11 @@ jobs:
       OPENROUTER_API_KEY: ""
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build
+      - run: dotnet test --no-build
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -32,13 +37,34 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
-      - run: docker compose up --build --wait --wait-timeout 90
-      - run: uv run pytest evals
-        env:
-          OTTERPOST_E2E: "1"
       - run: npx playwright install --with-deps chromium
         working-directory: web
-      - run: npm test
-        working-directory: web
+      - name: Rehearse upgrade with a pending deadline
+        env:
+          COMPOSE_PROJECT_NAME: otterpost_upgrade_check
+          OTTO_ENABLED: "true"
+        run: |
+          docker compose up --wait db
+          docker compose run --rm --no-deps migrate /db/rehearse.sql
+      - name: Run Dispatch without Python
+        env:
+          COMPOSE_PROJECT_NAME: otterpost_manual_check
+          OTTERPOST_MANUAL: "1"
+        run: |
+          docker compose up --build --wait
+          npm --prefix web test -- manual.spec.ts
+          docker compose down --volumes
+      - name: Run the integrated platform, replacement and outage drills
+        env:
+          COMPOSE_PROFILES: otto
+          OTTO_ENABLED: "true"
+          OTTERPOST_E2E: "1"
+        run: |
+          docker compose up --build --wait --wait-timeout 120
+          uv run pytest evals
+          npm --prefix web test -- demo.spec.ts
       - if: always()
-        run: docker compose down --volumes
+        run: |
+          docker compose --profile otto down --volumes
+          docker compose -p otterpost_manual_check down --volumes
+          docker compose -p otterpost_upgrade_check down --volumes

@@ -189,3 +189,9 @@ details[open] summary::after { content: "−" }
   .hero img { width: 23% }
   .queue button { font-size: .92rem; padding: 10px }
 }
+.work fieldset { padding: 0; border: 0; margin: 0; min-width: 0 }
+.work fieldset > * { margin-top: 12px }
+.work fieldset div { display: flex; flex-wrap: wrap; gap: 8px }
+.work p { font-size: .9rem; overflow-wrap: anywhere }
+.work button, .work select { flex: 1 0 auto; padding: 10px }
+.work label { display: block }

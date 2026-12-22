@@ -2,9 +2,10 @@
 
 from dataclasses import dataclass
 from datetime import date, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
-from otterpost.adapters.postgres import Connection, load
+from otterpost.adapters.postgres import Connection
 from otterpost.domain.contracts import CaseKey, CustomerMessage
 from otterpost.domain.promise import Investigation
 
@@ -40,7 +41,7 @@ class Batch:
 async def _session(db: Connection, key: CaseKey, *, rollover: bool) -> UUID:
     ids = key.workspace_id, key.case_id
     cursor = await db.execute(
-        """SELECT thread_id, generation, retired_at FROM otterpost.case_sessions
+        """SELECT thread_id, generation, retired_at FROM otto.case_sessions
            WHERE workspace_id=%s AND case_id=%s ORDER BY generation DESC LIMIT 1""",
         ids,
     )
@@ -51,33 +52,73 @@ async def _session(db: Connection, key: CaseKey, *, rollover: bool) -> UUID:
         if not rollover:
             return latest["thread_id"]
         await db.execute(
-            """UPDATE otterpost.case_sessions SET retired_at=clock_timestamp()
+            """UPDATE otto.case_sessions SET retired_at=clock_timestamp()
                WHERE workspace_id=%s AND case_id=%s AND retired_at IS NULL""",
             ids,
         )
     thread = uuid4()
     await db.execute(
-        """INSERT INTO otterpost.case_sessions (workspace_id,case_id,thread_id,generation)
+        """INSERT INTO otto.case_sessions (workspace_id,case_id,thread_id,generation)
            VALUES (%s,%s,%s,%s)""",
         (*ids, thread, latest["generation"] + 1 if latest else 1),
     )
     return thread
 
 
-async def claim(db: Connection) -> Batch | None:
+@dataclass(frozen=True)
+class Work:
+    key: CaseKey
+    batch_id: UUID
+    thread_id: UUID
+    fence: int
+    reference: str
+    previous_thread: UUID | None
+    events: list[dict[str, Any]]
+    command: dict[str, Any] | None
+    failures: int
+
+    @property
+    def ids(self) -> tuple[UUID, UUID, UUID]:
+        return self.key.workspace_id, self.key.case_id, self.batch_id
+
+    def batch(self, case: Investigation) -> Batch:
+        messages = tuple(
+            CustomerMessage(
+                scope=self.key,
+                event_id=e["id"],
+                external_id=e["external_id"],
+                actor_id=e["actor_id"],
+                event_type=e["event_type"],
+                occurred_at=e["occurred_at"],
+                body=e["payload"]["body"],
+            )
+            for e in self.events
+        )
+        return Batch(
+            self.key,
+            self.batch_id,
+            self.thread_id,
+            self.fence,
+            case,
+            messages,
+            None,
+            self.previous_thread,
+        )
+
+
+async def claim(db: Connection) -> Work | None:
     # Only the head may wake a case. Never overtake a retry or extend a recovered batch.
     ready = await db.execute(
-        """SELECT c.workspace_id, c.id AS case_id, c.lease_generation, i.batch_id, i.id AS head
-           FROM otterpost.cases c
+        """SELECT c.workspace_id, c.id AS case_id, c.lease_generation,c.reference,i.case_version,b.command,b.failures,i.batch_id, i.id AS head
+           FROM otto.lanes c
            CROSS JOIN LATERAL (
-               SELECT id,batch_id,received_at,event_type FROM otterpost.inbox
+               SELECT id,batch_id,received_at,event_type,case_version FROM otto.inbox
                WHERE workspace_id=c.workspace_id AND case_id=c.id
-                 AND status IN ('pending','claimed') ORDER BY sequence LIMIT 1
+                 AND status IN ('pending','claimed') ORDER BY arrival LIMIT 1
            ) i
-           LEFT JOIN otterpost.batches b
+           LEFT JOIN otto.batches b
              ON (b.workspace_id,b.case_id,b.id)=(c.workspace_id,c.id,i.batch_id)
-           WHERE c.owner='otto' AND c.resolved_at IS NULL
-             AND (c.lease_until IS NULL OR c.lease_until <= clock_timestamp())
+           WHERE (c.lease_until IS NULL OR c.lease_until <= clock_timestamp())
              AND (b.retry_at IS NULL OR b.retry_at <= clock_timestamp())
              AND (i.batch_id IS NOT NULL OR i.event_type <> 'customer.message'
                   OR i.received_at + %s <= clock_timestamp())
@@ -93,7 +134,7 @@ async def claim(db: Connection) -> Batch | None:
     # A competing commit can finish between the lateral read and locking the case.
     # Check the head again in a fresh READ COMMITTED statement under the lock.
     confirmed = await db.execute(
-        """SELECT 1 FROM otterpost.inbox WHERE workspace_id=%s AND case_id=%s
+        """SELECT 1 FROM otto.inbox WHERE workspace_id=%s AND case_id=%s
            AND id=%s AND status IN ('pending','claimed')
            AND batch_id IS NOT DISTINCT FROM %s::uuid""",
         (*ids, row["head"], previous),
@@ -105,7 +146,7 @@ async def claim(db: Connection) -> Batch | None:
     previous_thread = None
     if previous:
         expired = await db.execute(
-            """UPDATE otterpost.runs SET outcome='expired',finished_at=clock_timestamp()
+            """UPDATE otto.runs SET outcome='expired',finished_at=clock_timestamp()
                WHERE workspace_id=%s AND case_id=%s AND batch_id=%s AND outcome='running'
                RETURNING thread_id""",
             (*ids, batch_id),
@@ -113,19 +154,19 @@ async def claim(db: Connection) -> Batch | None:
         if abandoned := await expired.fetchone():
             previous_thread = abandoned["thread_id"]
         await db.execute(
-            """UPDATE otterpost.batches SET status='running',retry_at=NULL
+            """UPDATE otto.batches SET status='running',retry_at=NULL
                WHERE workspace_id=%s AND case_id=%s AND id=%s""",
             (*ids, batch_id),
         )
     else:
         await db.execute(
-            "INSERT INTO otterpost.batches (workspace_id,case_id,id,status) VALUES (%s,%s,%s,'running')",
+            "INSERT INTO otto.batches (workspace_id,case_id,id,status) VALUES (%s,%s,%s,'running')",
             (*ids, batch_id),
         )
         cursor = await db.execute(
-            """SELECT id,actor_id,event_type,received_at FROM otterpost.inbox
+            """SELECT id,actor_id,event_type,received_at,assignment FROM otto.inbox
                WHERE workspace_id=%s AND case_id=%s AND status='pending'
-               ORDER BY sequence LIMIT %s""",
+               ORDER BY arrival LIMIT %s""",
             (*ids, MAX_MESSAGES),
         )
         candidates = await cursor.fetchall()
@@ -136,107 +177,52 @@ async def claim(db: Connection) -> Batch | None:
                 head["event_type"] != "customer.message"
                 or event["event_type"] != head["event_type"]
                 or event["actor_id"] != head["actor_id"]
+                or event["assignment"] != head["assignment"]
                 or event["received_at"] > head["received_at"] + BURST
             ):
                 break
             selected.append(event["id"])
         await db.execute(
-            """UPDATE otterpost.inbox SET batch_id=%s,status='claimed'
+            """UPDATE otto.inbox SET batch_id=%s,status='claimed'
                WHERE workspace_id=%s AND case_id=%s AND id=ANY(%s)""",
             (batch_id, *ids, selected),
         )
 
-    case = await load(db, key)
     thread = await _session(db, key, rollover=previous is not None)
     await db.execute(
-        """UPDATE otterpost.cases SET lease_generation=%s,lease_until=clock_timestamp()+%s
+        """UPDATE otto.lanes SET lease_generation=%s,lease_until=clock_timestamp()+%s
            WHERE workspace_id=%s AND id=%s""",
         (fence, LEASE, *ids),
     )
     await db.execute(
-        """INSERT INTO otterpost.runs
+        """INSERT INTO otto.runs
            (workspace_id,case_id,batch_id,lease_generation,thread_id,input_version,outcome)
            VALUES (%s,%s,%s,%s,%s,%s,'running')""",
-        (*ids, batch_id, fence, thread, case.control_version),
+        (*ids, batch_id, fence, thread, row["case_version"]),
     )
     events = await db.execute(
-        """SELECT * FROM otterpost.inbox WHERE workspace_id=%s AND case_id=%s AND batch_id=%s
-           ORDER BY sequence""",
+        """SELECT * FROM otto.inbox WHERE workspace_id=%s AND case_id=%s AND batch_id=%s
+           ORDER BY arrival""",
         (*ids, batch_id),
     )
-    messages: list[CustomerMessage] = []
-    timer = None
-    review_date = None
-    async for event in events:
-        if event["event_type"] == "review.due":
-            review_date = event["review_date"]
-        elif event["event_type"] == "followup.due":
-            timer = Timer(event["id"], event["commitment_id"], event["generation"])
-        else:
-            messages.append(
-                CustomerMessage(
-                    scope=key,
-                    event_id=event["id"],
-                    external_id=event["external_id"],
-                    actor_id=event["actor_id"],
-                    event_type=event["event_type"],
-                    occurred_at=event["occurred_at"],
-                    source=event["source"],
-                    payload_version=event["payload_version"],
-                    body=event["payload"]["body"],
-                )
-            )
-    return Batch(
-        key, batch_id, thread, fence, case, tuple(messages), timer, previous_thread, review_date
+    return Work(
+        key,
+        batch_id,
+        thread,
+        fence,
+        row["reference"],
+        previous_thread,
+        await events.fetchall(),
+        row["command"],
+        row["failures"] or 0,
     )
 
 
-async def renew(db: Connection, batch: Batch) -> bool:
-    result = await db.execute(
-        """UPDATE otterpost.cases SET lease_until=clock_timestamp()+%s
-           WHERE workspace_id=%s AND id=%s AND lease_generation=%s
-             AND lease_until > clock_timestamp() AND owner='otto' AND resolved_at IS NULL
-             AND control_version=%s""",
-        (LEASE, batch.key.workspace_id, batch.key.case_id, batch.fence, batch.case.control_version),
+async def renew(db: Connection, work: Work) -> bool:
+    # Lock the lane before any journal write. The network never holds this lock.
+    row = await db.execute(
+        """UPDATE otto.lanes SET lease_until=clock_timestamp()+%s
+       WHERE workspace_id=%s AND id=%s AND lease_generation=%s AND lease_until>clock_timestamp()""",
+        (LEASE, work.key.workspace_id, work.key.case_id, work.fence),
     )
-    return result.rowcount == 1
-
-
-async def retire(db: Connection, key: CaseKey, *, requests_only: bool = False) -> None:
-    """Retire the matching inbox entries while holding the case lock.
-
-    Cancelling an opt-in must not invalidate an unrelated pending chat batch.
-    Delivery retires all outstanding events for the closed investigation.
-    """
-    ids = key.workspace_id, key.case_id
-    retired = await db.execute(
-        """UPDATE otterpost.inbox SET status='superseded'
-           WHERE workspace_id=%s AND case_id=%s AND status IN ('pending','claimed')
-             AND (NOT %s OR event_type='customer.followup_requested') RETURNING batch_id""",
-        (*ids, requests_only),
-    )
-    active = [row["batch_id"] async for row in retired if row["batch_id"]]
-    if not active:
-        return
-    # A cancelled worker can finish a checkpoint after losing its lease.
-    # Retire that writer's thread before another batch can claim this case.
-    await db.execute(
-        """UPDATE otterpost.case_sessions SET retired_at=clock_timestamp()
-           WHERE workspace_id=%s AND case_id=%s AND retired_at IS NULL""",
-        ids,
-    )
-    await db.execute(
-        """UPDATE otterpost.cases SET lease_until=NULL
-           WHERE workspace_id=%s AND id=%s""",
-        ids,
-    )
-    await db.execute(
-        """UPDATE otterpost.runs SET outcome='superseded',finished_at=clock_timestamp()
-           WHERE workspace_id=%s AND case_id=%s AND outcome='running' AND batch_id=ANY(%s)""",
-        (*ids, active),
-    )
-    await db.execute(
-        """UPDATE otterpost.batches SET status='superseded'
-           WHERE workspace_id=%s AND case_id=%s AND status IN ('running','retry') AND id=ANY(%s)""",
-        (*ids, active),
-    )
+    return row.rowcount == 1

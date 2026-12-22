@@ -19,19 +19,13 @@ services:
         condition: service_healthy
     volumes:
       - ./db:/db:ro
+      - keys:/keys
+      - peer:/peer
     environment:
+      OTTO_ENABLED: ${OTTO_ENABLED:-false}
       PGPASSWORD: local-migrations
     entrypoint: ["psql", "-X", "-h", "db", "-U", "otterpost", "-d", "otterpost", "-f"]
-    command: ["/db/local.sql"]
-  checkpoints:
-    image: ${COMPOSE_PROJECT_NAME}-backend
-    pull_policy: never
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    environment:
-      - DATABASE_URL=postgresql://otterpost:local-migrations@db/otterpost
-    command: ["python", "-m", "otterpost.agent.langchain.checkpoints"]
+    command: ["/db/bootstrap.sql"]
   partner:
     image: ${COMPOSE_PROJECT_NAME}-backend
     pull_policy: never
@@ -39,29 +33,67 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      - DATABASE_URL=postgresql://otterpost_partner:local-fixture@db/otterpost
-    command: ["uvicorn", "otterpost.simulation.partner:app", "--host", "0.0.0.0", "--port", "8001"]
+      - OPERATIONS_DSN=Host=db;Database=otterpost;Username=otterpost_partner;Password=local-fixture
+      - ROLE=partner
+      - APP_ENV=local
+      - LIVE_SMS_ENABLED=false
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/openapi.json', timeout=2)"]
-      interval: 3s
-      timeout: 3s
+      test: ["CMD", "dotnet", "OtterPost.dll", "probe", "live"]
+      interval: 4s
+      timeout: 4s
       retries: 20
   backend:
-    build: .
+    build:
+      context: .
+      target: desk
     image: ${COMPOSE_PROJECT_NAME}-backend
     depends_on:
-      checkpoints:
-        condition: service_completed_successfully
       partner:
         condition: service_healthy
+    volumes:
+      - keys:/keys:ro
     ports:
-      - "127.0.0.1:${OTTERPOST_PORT:-8000}:8000"
+      - "127.0.0.1:${OTTERPOST_PORT:-8000}:8080"
     environment:
-      - DATABASE_URL=postgresql://otterpost_app:local-demo@db/otterpost
-      - PARTNER_URL=http://partner:8001
-      - OPENROUTER_API_KEY
-      - COURIER_WEBHOOK_SECRET
+      - OPERATIONS_DSN=Host=db;Database=otterpost;Username=otterpost_app;Password=local-demo
+      - OTTO_ENABLED=${OTTO_ENABLED:-false}
       - APP_ENV=local
+      - LIVE_SMS_ENABLED=false
+      - MODEL_PROVIDER=${MODEL_PROVIDER:-scripted}
+      - COURIER_WEBHOOK_SECRET
+      - AllowedHosts=localhost;127.0.0.1;backend
+    healthcheck:
+      test: ["CMD", "dotnet", "OtterPost.dll", "probe", "ready"]
+      interval: 4s
+      timeout: 4s
+      retries: 20
+  checkpoints:
+    profiles: [otto]
+    image: ${COMPOSE_PROJECT_NAME}-otto
+    pull_policy: never
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      - OTTO_DSN=postgresql://otto_setup:local-checkpoints@db/otterpost
+    command: ["python", "-m", "otterpost.agent.langchain.checkpoints"]
+  otto:
+    profiles: [otto]
+    image: ${COMPOSE_PROJECT_NAME}-otto
+    build:
+      context: .
+      target: runtime
+    depends_on:
+      backend:
+        condition: service_healthy
+      checkpoints:
+        condition: service_completed_successfully
+    volumes:
+      - keys:/keys:ro
+      - peer:/peer:ro
+    environment:
+      - OTTO_DSN=postgresql://otto_app:local-otto@db/otterpost
+      - OPENROUTER_API_KEY
       - MODEL_PROVIDER=${MODEL_PROVIDER:-scripted}
       - MODEL_ID=${MODEL_ID:-deepseek/deepseek-v4.1-flash-1214}
       - MODEL_REASONING=disabled
@@ -72,14 +104,20 @@ services:
       - LANGSMITH_PROJECT=${LANGSMITH_PROJECT:-otterpost-dev}
       - LANGSMITH_ENDPOINT=${LANGSMITH_ENDPOINT:-https://eu.api.smith.langchain.com}
       - LANGSMITH_API_KEY
-      - SMS_PROVIDER=simulated
-      - LIVE_SMS_ENABLED=false
-      - CLOCK_MODE=simulated
-      - DEMO_CONTROLS=true
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=2)"]
+      interval: 4s
+      timeout: 4s
+      retries: 25
+  refund:
+    profiles: [peer]
+    image: ${COMPOSE_PROJECT_NAME}-otto
+    pull_policy: never
+    volumes:
+      - peer:/peer:ro
+      - ./evals/refund_desk.py:/refund_desk.py:ro
+    entrypoint: ["python", "/refund_desk.py"]
 volumes:
   pgdata:
+  keys:
+  peer:

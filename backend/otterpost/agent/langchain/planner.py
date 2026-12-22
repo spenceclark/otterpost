@@ -1,5 +1,6 @@
 """Translate OtterPost batches to LangGraph threads and return validated proposals."""
 
+import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -11,7 +12,7 @@ from uuid import UUID
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
-from langgraph.types import StateSnapshot
+from langgraph.types import Command, StateSnapshot
 from langsmith import tracing_context
 from psycopg_pool import AsyncConnectionPool
 
@@ -143,6 +144,66 @@ class OttoPlanner:
         return plan.model_copy(
             update={"execution": execution.model_copy(update={"trace_id": trace_id})}
         )
+
+    async def premium(
+        self, context: RunContext, decision: bool | None = None, interrupt_id: str | None = None
+    ) -> str:
+        """Keep the approval on a proposal-specific checkpoint of this same graph.
+
+        The batch UUID names the proposal thread so recovery finds the same
+        interrupt. Ordinary messages continue on the case conversation thread.
+        Never resume from user text or from a different approval's response.
+        """
+        cfg = config(context.thread_id)
+        try:
+            return await self._approval(context, decision, interrupt_id, cfg)
+        except Exception as exc:  # noqa: BLE001 - strip provider details at the SDK boundary
+            logger.warning("Approval turn failed (%s)", type(exc).__name__)
+            raise RunFailure("Approval could not be verified") from None
+
+    async def _approval(
+        self,
+        context: RunContext,
+        decision: bool | None,
+        interrupt_id: str | None,
+        cfg: RunnableConfig,
+    ) -> str:
+        with tracing_context(enabled=False):
+            state = await self.graph.aget_state(cfg)
+            if decision is None:
+                if not state.interrupts:
+                    turn = HumanMessage(
+                        content="Dispatch verified access and requested a premium review.",
+                        id=str(context.batch_id),
+                    )
+                    await self.graph.ainvoke(
+                        {"messages": [turn]}, cfg, context=context, durability="sync"
+                    )
+                    state = await self.graph.aget_state(cfg)
+                if len(state.interrupts) != 1:
+                    raise RunFailure("Premium tool did not pause")
+                return str(state.interrupts[0].id)
+            if state.interrupts:
+                if len(state.interrupts) != 1 or state.interrupts[0].id != interrupt_id:
+                    raise RunFailure("Mismatched interrupt")
+                await self.graph.ainvoke(
+                    Command(resume={interrupt_id: decision}),
+                    cfg,
+                    context=context,
+                    durability="sync",
+                )
+                state = await self.graph.aget_state(cfg)
+            last = state.values["messages"][-1]
+            if (
+                state.next
+                or not isinstance(last, ToolMessage)
+                or last.name != "request_premium"
+                or last.status != "success"
+            ):
+                raise RunFailure("Missing premium decision receipt")
+            if json.loads(last.text)["approved"] is not decision:
+                raise RunFailure("Conflicting approval")
+            return "approved" if decision else "rejected"
 
     async def _run(self, context: RunContext, previous: UUID | None) -> tuple[RunPlan, Execution]:
         current = config(context.thread_id)

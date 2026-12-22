@@ -1,5 +1,5 @@
 export type Action = "subscribe" | "cancel" | "before_restart" | "advance" | "deliver"
-  | "depot_failed" | "depot_delivered" | "partner_delivered" | "next_poll" | "morning_review";
+  | "depot_failed" | "depot_delivered" | "partner_delivered" | "next_poll" | "morning_review" | "past_check";
 export type QueueItem = {
   reference: string;
   customer_name: string;
@@ -8,7 +8,21 @@ export type QueueItem = {
   next_action: string;
   deadline: string | null;
 };
+export type BusinessAction = "cancel" | "schedule" | "reply" | "takeover" | "handback" | "send" | "pause" | "resume"
+  | "claim" | "complete" | "assist" | "book" | "premium" | "approve" | "reject" | "sms_reply" | "replay";
 export type Parcel = {
+  automation_enabled: boolean;
+  paused: boolean;
+  stalled: boolean;
+  fired_at: string | null;
+  generation: number;
+  task_id: string | null;
+  task_kind: string | null;
+  task_status: string | null;
+  task_expiry: string | null;
+  evidence_id: string | null;
+  booking_status: string | null;
+  confirmation: string | null;
   reference: string;
   control_version: number;
   owner: "otto" | "operator";
@@ -79,6 +93,7 @@ export type CaseView = {
   parcel: Parcel;
   busy: boolean;
   act: (action: Action) => void;
+  business: (action: BusinessAction, args?: object) => Promise<boolean>;
   submit: (input: Submission) => Promise<boolean>;
 };
 
@@ -102,4 +117,12 @@ export function send(session: Session, parcel: Parcel, action: Action, requestId
   return request<Receipt>(path + "/commands", {
     action, request_id: requestId, expected_version: parcel.control_version,
   }, session);
+}
+
+export function operate(session: Session, parcel: Parcel, action: BusinessAction, args: object, request_id: string) {
+  const ref = encodeURIComponent(parcel.reference);
+  const path = action === "sms_reply" ? parcelPath(parcel.reference) + "/commands"
+    : action === "replay" ? "/api/demo/parcels/" + ref + "/commands"
+    : "/api/v1/cases/" + ref + "/actions";
+  return request<Receipt>(path, { request_id, action, expected_version: parcel.control_version, ...args }, session);
 }

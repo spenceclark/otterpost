@@ -7,7 +7,7 @@ and simulated SMS adapter work independently of the model libraries.
 
 ## Follow a delay request
 
-1. A customer selects **Text me if it’s late**. [Intake](../../adapters/intake.py)
+1. A customer selects **Text me if it’s late**. [Platform intake](../../../../platform/Actions.cs)
    records consent and a distinct `customer.followup_requested` event. Writing
    the same words in chat produces an ordinary message. The event type determines
    which tool can finish the run.
@@ -20,16 +20,22 @@ and simulated SMS adapter work independently of the model libraries.
    access. Middleware narrows the tools on every model call, checks the returned
    name and arguments, and checks the name again before execution. Only the four
    most recent turns are sent to the model. Automatic summarisation is disabled.
-4. [tools.py](tools.py) defines the three tools. LangChain injects `ToolRuntime`
+4. [tools.py](tools.py) defines the allowlisted tools. LangChain injects `ToolRuntime`
    into `get_case` on the server. Its public schema takes no arguments. The model
    receives projected facts and permitted intervals. After a successful read,
    it may call `schedule_follow_up` for an opt-in or `stage_reply` for chat.
    Both return data and stop the graph via `return_direct=True`.
 5. [planner.py](planner.py) validates the final tool receipt and constructs the
    proposal. For example, 45 minutes after an 18:00 ETA yields 18:45. The
-   [commit transaction](../../runtime/commit.py) checks the lease, case version,
-   consent, event IDs and current deadline policy again. Only then does it store
-   the commitment and publish a promise using the saved time.
+   [command journal](../../runtime/commit.py) checks the lease and persists
+   a stable key and proposal. The [HTTP client](../../adapters/platform.py)
+   submits it to .NET for consent, ownership, version and deadline checks.
+   The platform transaction publishes the promise using the saved time.
+6. For a premium finding the same graph calls `request_premium` on a proposal
+   thread named by the batch UUID. The tool interrupts before returning. The
+   staff task stores the checkpoint handle. Only a matching platform decision
+   resumes the tool. .NET checks the reviewer, expiry, version and slot again
+   before accepting a booking.
 
 ## Model and recovery
 
@@ -54,7 +60,7 @@ The previous thread's full conversation is not copied across a lease rollover.
 Automatic graph tracing is disabled. Export uses a fixed set of opaque IDs,
 versions, model settings and counters. Trace delivery is best effort. A trace ID
 identifies an export attempt, while the application database records the outcome.
-The outbox records the original decision batch when a timer fires. Once the
+The commitment retains the original decision trace when a timer fires. Once the
 simulated receipt commits, the worker attaches `simulated_sms_sent` feedback to
 that decision using the receipt UUID as its feedback ID. Dispatch checks the
 operator and case before resolving the private link. Customer responses omit the ID value.
@@ -81,7 +87,7 @@ SELECT count(*) AS calls,
        coalesce(sum(cost_usd), 0) AS reported_usd,
        coalesce(sum(reserved_usd) FILTER (WHERE cost_usd IS NULL), 0) AS held_usd,
        coalesce(sum(coalesce(cost_usd, reserved_usd)), 0) AS counted_usd
-FROM otterpost.inference_calls
+FROM otto.inference_calls
 WHERE billing_day = (clock_timestamp() AT TIME ZONE 'UTC')::date;
 ```
 
