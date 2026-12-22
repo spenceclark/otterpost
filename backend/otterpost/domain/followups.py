@@ -9,6 +9,7 @@ def allowed_minutes(case: Investigation) -> tuple[int, ...]:
     """Prefer 30 minutes in the demo. A late opt-in still needs five minutes' notice."""
     if (
         case.tracking_uncertain
+        or case.dispute_open
         or case.delivered_at
         or case.scan_status == "attempt_failed"
         or case.status not in (None, Status.CANCELLED)

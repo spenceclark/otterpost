@@ -46,7 +46,7 @@ class RunContext:
     options: Options | None = None
 
     def __post_init__(self) -> None:
-        if self.case.owner != "otto":
+        if not self.case.otto_assigned:
             raise RunFailure("Case belongs to an operator")
         if not self.messages:
             raise RunFailure("Empty message batch")

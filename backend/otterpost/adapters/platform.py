@@ -7,7 +7,7 @@ from uuid import UUID
 import httpx
 from pydantic import AwareDatetime, Field
 
-from otterpost.domain.contracts import CaseKey, Contract
+from otterpost.domain.contracts import CaseKey, Contract, OperatorFeedback
 from otterpost.domain.promise import Investigation
 
 
@@ -26,6 +26,23 @@ class Event(CaseKey):
     causation_id: UUID
     correlation_id: UUID
     payload: dict[str, Any]
+
+    def operator_feedback(self) -> OperatorFeedback | None:
+        if self.event_type != "operator.feedback":
+            return None
+        if (
+            self.actor_kind != "operator"
+            or self.actor_id is None
+            or not self.actor_id.int
+            or self.correlation_id != self.case_id
+            or not self.event_id.int
+            or not self.causation_id.int
+        ):
+            raise ValueError("Invalid feedback provenance")
+        feedback = OperatorFeedback.model_validate(self.payload)
+        if not feedback.trace_id.int:
+            raise ValueError("Missing decision trace")
+        return feedback
 
 
 class Eligible(CaseKey):

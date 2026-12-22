@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from otterpost.domain.followups import allowed_minutes
 from otterpost.domain.promise import Investigation, Status
 
 ETA = datetime(2026, 12, 21, 18, tzinfo=UTC)
@@ -36,3 +37,6 @@ def test_recheck_before_send(
         status=status,
     )
     assert case.may_send() is allowed
+    disputed = case.model_copy(update={"dispute_open": True})
+    assert not disputed.may_send()
+    assert not allowed_minutes(disputed.model_copy(update={"status": None, "clock_at": ETA}))

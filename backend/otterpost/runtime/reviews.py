@@ -11,6 +11,9 @@ from otterpost.simulation.fixture import LONDON
 
 
 async def accept(db: Connection, event: Event) -> bool:
+    # Feedback is a processed marker, never model work. Its stable receipt key
+    # lives in a separate source namespace so it cannot shadow a platform event.
+    feedback = event.event_type == "operator.feedback"
     await db.execute(
         """INSERT INTO otto.lanes(workspace_id,id,reference) VALUES(%s,%s,%s)
         ON CONFLICT DO NOTHING""",
@@ -34,13 +37,13 @@ async def accept(db: Connection, event: Event) -> bool:
             event.workspace_id,
             event.event_id,
             event.case_id,
-            event.source,
-            event.event_id,
-            event.actor_id,
+            "platform.feedback" if feedback else event.source,
+            event.causation_id if feedback else event.event_id,
+            None if feedback else event.actor_id,
             event.event_type,
             event.sequence,
             event.occurred_at,
-            Jsonb(event.payload),
+            Jsonb({} if feedback else event.payload),
             event.assignment,
             event.case_version,
             "pending" if pending else "processed",
