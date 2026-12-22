@@ -15,6 +15,15 @@ from otterpost.domain.contracts import Execution
 logger = logging.getLogger(__name__)
 
 
+async def resolve_project_id(client: Client, name: str) -> UUID:
+    """Use the exact-name v2 lookup. The SDK's older project helper calls v1."""
+    page = await client.sessions.list_v2(name=name, include_stats=False, page_size=1)
+    # Never attach feedback to a different project or pick among ambiguous matches.
+    if len(page.items) != 1 or page.next_cursor or page.items[0].name != name:
+        raise LookupError("Expected one matching LangSmith project")
+    return UUID(page.items[0].id)
+
+
 def metadata(context: RunContext, result: Execution) -> dict[str, object]:
     """Build an allowlist from opaque IDs, counters and locally configured values."""
     return {
@@ -106,14 +115,13 @@ class Traces:
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
 
-    async def _resolve_project_id(self) -> UUID:
+    async def _cached_project_id(self) -> UUID:
         """Share one successful lookup across receipts and private Dispatch links."""
         assert self.client is not None
         async with self._project_lock:
             if self._project_id is None:
                 # A failed lookup leaves the cache empty for the next request.
-                project = await self.client.aread_project(project_name=self.project)
-                self._project_id = project.id
+                self._project_id = await resolve_project_id(self.client, self.project)
             return self._project_id
 
     async def _feedback(self, trace_id: UUID, receipt_id: UUID) -> None:
@@ -121,7 +129,7 @@ class Traces:
             return
         try:
             # LangSmith calls the owning project "session_id" for run feedback.
-            project_id = await self._resolve_project_id()
+            project_id = await self._cached_project_id()
             # The opaque receipt is also the feedback's idempotency key.
             await asyncio.to_thread(
                 self.client.create_feedback,
@@ -141,7 +149,7 @@ class Traces:
         if self.client is None:
             return None
         try:
-            project_id = await self._resolve_project_id()
+            project_id = await self._cached_project_id()
             # Query only the private URL, scoped to the configured project.
             link = await self.client.runs.get_url(
                 str(trace_id), project_id=str(project_id), trace_id=str(trace_id), timeout=4

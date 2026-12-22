@@ -10,6 +10,7 @@ from typing import Any
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
+import httpx2
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -273,14 +274,19 @@ def test_receipt_feedback_serializes_project_and_stable_receipt_id(monkeypatch):
         # Exercise the installed SDK serializer without contacting LangSmith.
         requests.append((method, url, json.loads(kwargs["request_kwargs"]["data"])))
 
-    async def lookup_project(*, project_name):
+    lookups = []
+
+    async def lookup_project(self, request, **kwargs):
+        # Check the actual route chosen by the SDK, including its API version.
+        lookups.append((request.method, request.url.path, dict(request.url.params)))
         # Let the second receipt arrive while the first lookup is in flight.
         await asyncio.sleep(0)
-        return SimpleNamespace(id=project_id)
+        return httpx2.Response(
+            200, request=request, json={"items": [{"id": str(project_id), "name": "desk"}]}
+        )
 
-    lookup = AsyncMock(side_effect=lookup_project)
-    monkeypatch.setattr(traces.Client, "info", LangSmithInfo())
-    monkeypatch.setattr(traces.Client, "aread_project", lookup)
+    monkeypatch.setattr(traces.Client, "info", LangSmithInfo(version="0.18.2"))
+    monkeypatch.setattr(httpx2.AsyncClient, "send", lookup_project)
     monkeypatch.setattr(traces.Client, "request_with_retries", capture)
     settings = AgentSettings(
         langsmith_tracing=True, langsmith_api_key=SecretStr("fixture-key"), langsmith_project="desk"
@@ -293,7 +299,9 @@ def test_receipt_feedback_serializes_project_and_stable_receipt_id(monkeypatch):
         await exporter.close()
 
     asyncio.run(check())
-    lookup.assert_awaited_once_with(project_name="desk")
+    assert lookups == [
+        ("GET", "/api/v2/sessions", {"name": "desk", "include_stats": "false", "page_size": "1"})
+    ]
     assert len(requests) == 2
     for method, url, body in requests:
         assert method == "POST" and url.endswith("/feedback")
@@ -304,12 +312,27 @@ def test_receipt_feedback_serializes_project_and_stable_receipt_id(monkeypatch):
         assert "fixture-key" not in str(body)
 
 
+@pytest.mark.parametrize("names, cursor", [([], None), (["other"], None), (["desk"], "more")])
+def test_project_lookup_requires_one_exact_match(names, cursor):
+    client = Mock()
+    items = [SimpleNamespace(name=name, id=str(uuid4())) for name in names]
+    client.sessions.list_v2 = AsyncMock(
+        return_value=SimpleNamespace(items=items, next_cursor=cursor)
+    )
+    with pytest.raises(LookupError):
+        asyncio.run(traces.resolve_project_id(client, "desk"))
+
+
 def test_project_lookup_recovers_and_is_shared_by_receipts_and_links(monkeypatch, caplog):
     project_id, trace_id, receipt_id = uuid4(), uuid4(), uuid4()
     url = f"https://eu.smith.langchain.com/trace/{trace_id}"
     client = Mock()
-    client.aread_project = AsyncMock(
-        side_effect=[TimeoutError("private sentinel"), SimpleNamespace(id=project_id)]
+    project = SimpleNamespace(id=str(project_id), name="desk")
+    client.sessions.list_v2 = AsyncMock(
+        side_effect=[
+            TimeoutError("private sentinel"),
+            SimpleNamespace(items=[project], next_cursor=None),
+        ]
     )
     client.runs.get_url = AsyncMock(return_value=SimpleNamespace(url=url))
     monkeypatch.setattr(traces, "Client", Mock(return_value=client))
@@ -317,6 +340,7 @@ def test_project_lookup_recovers_and_is_shared_by_receipts_and_links(monkeypatch
         langsmith_tracing=True,
         langsmith_api_key=SecretStr("fixture-key"),
         langsmith_endpoint="https://eu.api.smith.langchain.com",
+        langsmith_project="desk",
     )
 
     async def check():
@@ -330,7 +354,7 @@ def test_project_lookup_recovers_and_is_shared_by_receipts_and_links(monkeypatch
 
     asyncio.run(check())
     assert "private sentinel" not in caplog.text
-    assert client.aread_project.await_count == 2
+    assert client.sessions.list_v2.await_count == 2
     client.runs.get_url.assert_awaited_once_with(
         str(trace_id), project_id=str(project_id), trace_id=str(trace_id), timeout=4
     )

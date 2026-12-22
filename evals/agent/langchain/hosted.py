@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from langsmith import Client
 from otterpost.agent.langchain.models import AgentSettings
+from otterpost.agent.langchain.traces import resolve_project_id
 
 
 async def verify_hosted(trace_ids: list[str], receipt: str, cost: Decimal) -> None:
@@ -26,7 +27,7 @@ async def verify_hosted(trace_ids: list[str], receipt: str, cost: Decimal) -> No
         )
 
     try:
-        project = await client.aread_project(project_name=settings.langsmith_project)
+        project_id = await resolve_project_id(client, settings.langsmith_project)
         runs = []
         for _ in range(20):
             # Only this recording's newly created traces are relevant. Keep the
@@ -35,7 +36,7 @@ async def verify_hosted(trace_ids: list[str], receipt: str, cost: Decimal) -> No
                 run
                 for trace_id in trace_ids
                 async for run in client.runs.query(
-                    project_ids=[str(project.id)],
+                    project_ids=[str(project_id)],
                     trace_id=trace_id,
                     selects=["INPUTS", "OUTPUTS", "ID", "METADATA", "IS_ROOT", "EXTRA"],
                 )
