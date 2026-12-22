@@ -3,40 +3,21 @@ import { createRoot } from "react-dom/client";
 import { Clock3 } from "lucide-react";
 import logo from "../../artwork/OtterPost horizontal logo lockup-4.png";
 
-import { type Action, type CaseView, type Parcel, type Session, ApiError, current, logout, save, dispatch, read, send, time } from "./demo";
+import { type Action, type CaseView, type Session, ApiError, current, logout, save, dispatch, send, time } from "./demo";
 import { SignIn } from "./SignIn";
 import { Customer } from "./Customer";
 import { Dispatch } from "./Dispatch";
+import { useParcel } from "./useParcel";
 import "./style.css";
 
-type Props = { session: Session; reference: string; select: (reference: string) => void };
+type Props = { session: Session; reference: string; select: (reference: string) => void;
+  filter: string; setFilter: (value: string) => void };
 
-function Workspace({ session, reference, select }: Props) {
-  const [parcel, setParcel] = useState<Parcel>();
-  const [offline, setOffline] = useState(false);
+function Workspace({ session, reference, select, filter, setFilter }: Props) {
+  const { parcel, queue, offline, refresh } = useParcel(reference);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const retry = useRef<{ action: Action; version: number; id: string } | null>(null);
-  useEffect(() => {
-    if (busy) return;
-    let stopped = false;
-    let timer: number;
-    async function refresh() {
-      try {
-        const next = await read(reference);
-        if (!stopped) { setParcel(next); setOffline(false); }
-      } catch (err) {
-        if (!stopped && err instanceof ApiError && [401, 403, 404].includes(err.status)) {
-          location.reload();
-          return;
-        }
-        if (!stopped) setOffline(true);
-      }
-      if (!stopped) timer = window.setTimeout(refresh, 2000);
-    }
-    void refresh();
-    return () => { stopped = true; clearTimeout(timer); };
-  }, [busy, reference]);
 
   async function submit(write: () => Promise<unknown>) {
     setBusy(true);
@@ -48,7 +29,7 @@ function Workspace({ session, reference, select }: Props) {
       if (err instanceof ApiError && [401, 403].includes(err.status)) location.reload();
       setError(err instanceof ApiError ? err.message : "Couldn’t confirm that change. Check for updates before retrying.");
       return false;
-    } finally { setBusy(false); }
+    } finally { setBusy(false); refresh(); }
   }
 
   const props: CaseView | undefined = parcel && {
@@ -78,7 +59,7 @@ function Workspace({ session, reference, select }: Props) {
           </select>}
         <span><Clock3 size={15} />Demo time · {time(props.parcel.clock_at)} London</span>
       </div>
-      {dispatch ? <Dispatch {...props} references={session.references} select={select} /> :
+      {dispatch ? <Dispatch {...props} queue={queue} select={select} filter={filter} setFilter={setFilter} /> :
         <Customer {...props} />}
     </>}
   </>;
@@ -86,6 +67,7 @@ function Workspace({ session, reference, select }: Props) {
 
 function App() {
   const [session, setSession] = useState<Session | null>();
+  const [filter, setFilter] = useState("all");
   const [reference, setReference] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
@@ -120,7 +102,8 @@ function App() {
       {session === null && <SignIn />}
       {session && !rightRole && <p>Signed in as {session.display_name}. Sign out to switch accounts.</p>}
       {session && rightRole && <>
-        {reference ? <Workspace select={setReference} session={session} reference={reference} key={reference} /> :
+        {reference ? <Workspace select={setReference} session={session} reference={reference} key={reference}
+          filter={filter} setFilter={setFilter} /> :
           <p>No parcels to show.</p>}
       </>}
     </main>

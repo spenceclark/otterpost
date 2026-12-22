@@ -1,6 +1,9 @@
 """Black-box recording checks for a disposable, already running Compose project."""
 
 import asyncio
+import hashlib
+import hmac
+import json
 import os
 import subprocess
 import time
@@ -110,6 +113,7 @@ def receipts() -> int:
 
 def test_replace_before_due(client: Actors) -> None:
     live = os.getenv("MODEL_PROVIDER") == "openrouter"
+    cursor = int(read_event(client.alex)["id"])
     assert client.alex.get("/api/session").json()["model_provider"] == (
         "openrouter" if live else "scripted"
     )
@@ -131,6 +135,8 @@ def test_replace_before_due(client: Actors) -> None:
     compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "backend")
     assert compose("ps", "-q", "backend") != original
     assert state(client) == before
+    first = read_event(client.alex, cursor)
+    assert first["event"] == "timeline" and json.loads(first["data"])["reference"] == "OP-1047"
     # Trigger a second graph turn after replacing the application. Verify the
     # same Postgres thread produced two different final checkpoints.
     client.dispatch.post(
@@ -230,7 +236,7 @@ def test_authority_and_intake(client: Actors) -> None:
     )
     assert bad.status_code == 401
     login(client.sam, "sam", "river-bank")
-    assert client.sam.get("/api/session").json()["references"] == ["OP-1052"]
+    assert client.sam.get("/api/session").json()["references"] == ["OP-1052", "OP-1061"]
     assert client.sam.get(PARCEL).status_code == 404
     assert client.sam.get("/api/me/parcels/OP-1052").json()["customer_name"] == "Sam Patel"
     assert client.alex.get(DESK).status_code == 403
@@ -302,3 +308,127 @@ def test_competing_workers_and_crash_recovery(client: Actors) -> None:
         compose("up", "-d", "--no-deps", "--wait", "backend")
     assert state(client)["pending_messages"] == 0
     assert receipts() == 0
+
+
+def read_event(client: httpx.Client, cursor: int | None = None) -> dict[str, str]:
+    headers = {} if cursor is None else {"Last-Event-ID": str(cursor)}
+    with client.stream("GET", "/api/events", headers=headers) as response:
+        response.raise_for_status()
+        assert response.headers["content-type"].startswith("text/event-stream")
+        fields: dict[str, str] = {}
+        for line in response.iter_lines():
+            if not line and fields:
+                return fields
+            if line and not line.startswith(":"):
+                key, value = line.split(": ", 1)
+                fields[key] = value
+    raise AssertionError("Expected an SSE frame")
+
+
+def test_scoped_queue_and_stream_replay(client: Actors) -> None:
+    assert client.sam.get("/api/events").status_code == 401
+    assert client.alex.get("/api/dispatch/queue").status_code == 403
+    login(client.sam, "sam", "river-bank")
+    queue = client.dispatch.get("/api/dispatch/queue").raise_for_status().json()
+    assert [item["reference"] for item in queue] == ["OP-1061", "OP-1047", "OP-1052"]
+    alex = read_event(client.alex)
+    desk = read_event(client.dispatch)
+    sam = read_event(client.sam)
+    assert alex["event"] == "snapshot" and read_event(client.alex, 1000000) == alex
+    note = {"request_id": str(uuid4()), "body": "Only for Dispatch"}
+    client.dispatch.post(DESK + "/notes", json=note).raise_for_status()
+    private = read_event(client.dispatch, int(desk["id"]))
+    assert json.loads(private["data"])["body"] == note["body"]
+    assert read_event(client.alex) == alex and read_event(client.sam) == sam
+    command(client, "depot_failed").raise_for_status()
+    replay = read_event(client.alex, int(alex["id"]))
+    assert replay["event"] == "timeline" and int(replay["id"]) == int(alex["id"]) + 1
+    assert json.loads(replay["data"])["reference"] == "OP-1047"
+    assert "Only for Dispatch" not in replay["data"]
+    assert read_event(client.sam) == sam
+    item = client.dispatch.get("/api/dispatch/queue").raise_for_status().json()[0]
+    assert item["reference"] == "OP-1047" and item["state"] == "review"
+    assert state(client)["scan_status"] == "attempt_failed"
+    assert command(client, "subscribe").status_code == 409
+    assert (
+        compose(
+            "exec",
+            "-T",
+            "db",
+            "psql",
+            "-U",
+            "otterpost",
+            "-Atc",
+            "SELECT count(*) FROM otterpost.runs",
+        )
+        == "0"
+    )
+    with client.alex.stream("GET", "/api/events") as response:
+        lines = response.iter_lines()
+        assert next(lines).startswith("id: ")
+        client.alex.post("/api/session/logout").raise_for_status()
+        assert "event: expired" in lines
+
+
+@pytest.mark.skipif(not os.getenv("COURIER_WEBHOOK_SECRET"), reason="Use a disposable webhook key")
+def test_signed_courier_delivery_and_stale_replay(client: Actors) -> None:
+    def post(event: dict[str, str], *, age: int = 0, tamper: bool = False) -> httpx.Response:
+        body = json.dumps(event).encode()
+        stamp = str(int(time.time()) - age)
+        signature = hmac.new(
+            os.environ["COURIER_WEBHOOK_SECRET"].encode(),
+            stamp.encode() + b"." + body,
+            hashlib.sha256,
+        ).hexdigest()
+        return client.sam.post(
+            "/hooks/courier",
+            content=body + (b" " if tamper else b""),
+            headers={"X-OtterPost-Timestamp": stamp, "X-OtterPost-Signature": signature},
+        )
+
+    command(client, "subscribe").raise_for_status()
+    command(client, "before_restart").raise_for_status()
+    parcel = state(client)
+    event = {
+        "reference": "OP-1047",
+        "event_id": str(uuid4()),
+        "occurred_at": parcel["clock_at"],
+        "status": "delivered",
+    }
+    assert post(event, tamper=True).status_code == post(event, age=601).status_code == 401
+    assert post({**event, "reference": "OP-9999"}).status_code == 404
+    assert state(client) == parcel
+    assert post(event).json() == {"outcome": "applied"}
+    assert post(event).json() == {"outcome": "duplicate"}
+    assert post({**event, "status": "attempt_failed"}).status_code == 409
+    older = {
+        **event,
+        "event_id": str(uuid4()),
+        "status": "attempt_failed",
+        "occurred_at": "2026-12-21T14:01:00Z",
+    }
+    assert post(older).json() == {"outcome": "stale"}
+    assert post(older).json() == post(older).json() == {"outcome": "duplicate"}
+    assert post(
+        {**older, "event_id": str(uuid4()), "occurred_at": event["occurred_at"]}
+    ).json() == {"outcome": "conflict"}
+    command(client, "advance").raise_for_status()
+    after = state(client)
+    assert after["delivered_at"] == event["occurred_at"] and after["status"] == "cancelled"
+    assert sum("cancelled" in row["body"] for row in after["timeline"]) == 1
+    assert "Conflicting delivery evidence" in client.dispatch.get(DESK).text
+    assert "Conflicting delivery evidence" not in str(after)
+    assert receipts() == 0
+    assert (
+        compose(
+            "exec",
+            "-T",
+            "db",
+            "psql",
+            "-U",
+            "otterpost",
+            "-Atc",
+            "SELECT count(*),sum(duplicates) FROM otterpost.courier_scans",
+        )
+        == "3|3"
+    )

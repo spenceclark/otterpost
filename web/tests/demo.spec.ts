@@ -82,3 +82,28 @@ test("Sam receives a worker reply and the conversation closes on delivery", asyn
   await expect(page.getByText("The gate is blue.")).toHaveCount(0);
   await desk.close();
 });
+
+test("Dispatch flags one of Sam’s parcels and the open customer page follows the scan", async ({ page, browser }) => {
+  const stream = page.waitForResponse(response => response.url().endsWith("/api/events"));
+  await page.goto("/");
+  await signIn(page, "sam", "river-bank");
+  await expect(page.getByLabel("Parcel", { exact: true })).toBeVisible();
+  await page.getByLabel("Parcel", { exact: true }).selectOption("OP-1061");
+  await expect(page.getByText("The driver has collected your second parcel.")).toBeVisible();
+  expect((await stream).headers()["content-type"]).toContain("text/event-stream");
+  const desk = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+  await desk.goto("/dispatch");
+  await signIn(desk, "dispatch", "mill-lane");
+  await desk.getByRole("button", { name: /OP-1061/ }).click();
+  await desk.getByRole("button", { name: "Report failed attempt" }).click();
+  await expect(page.getByRole("heading", { name: "Delivery attempted" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Text me if it’s late" })).toHaveCount(0);
+  await desk.getByLabel("Filter cases").selectOption("review");
+  await expect(desk.getByRole("button", { name: /OP-1061/ })).toBeVisible();
+  await expect(desk.getByRole("button", { name: /OP-1047/ })).toHaveCount(0);
+  await expect(desk.getByText("Check entrance with depot").first()).toBeVisible();
+  await page.getByLabel("Parcel", { exact: true }).selectOption("OP-1052");
+  await expect(page.getByText("Your parcel has left the depot.")).toBeVisible();
+  await expect(page.getByText("The driver has collected your second parcel.")).toHaveCount(0);
+  await desk.close();
+});

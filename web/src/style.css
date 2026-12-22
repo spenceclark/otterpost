@@ -92,12 +92,26 @@ li p { white-space: pre-wrap; overflow-wrap: anywhere }
 .composer button { font-size: .93rem }
 
 /* Dispatch */
-.dispatch { display: grid; grid-template-columns: 195px 1.22fr 1fr; gap: 20px; align-items: start }
+.dispatch { display: grid; grid-template-columns: minmax(248px, .77fr) 1.22fr 1fr; gap: 20px; align-items: start }
 .dispatch > * { min-width: 0 }
 .queue { padding: 18px 12px }
 .queue h2 { margin: 0 8px 16px }
-.queue button { width: 100%; background: transparent; justify-content: start; padding: 13px; margin-top: 4px }
-.queue button svg:last-child { margin-left: auto }
+.queue h2 span { margin-left: auto; font-size: .9rem; color: var(--muted) }
+.queue select { width: 100%; padding: 8px; margin-bottom: 10px; background: white; font-size: .9rem }
+.queue p { font-size: .9rem; padding: 14px 8px }
+.queue button {
+  width: 100%; background: transparent; padding: 14px 12px; margin-top: 4px;
+  flex-direction: column; align-items: stretch; text-align: left; gap: 3px;
+  font-weight: 500; font-size: .9rem;
+}
+.queue button span:first-child { display: flex; justify-content: space-between; align-items: center; gap: 5px }
+.queue button strong { font-size: 1rem }
+.queue button small { font-size: .8rem; line-height: 1.4 }
+.queue button[aria-pressed="true"] > small { color: #e3f5ee }
+.queue button span small { border-radius: 5px; padding: 2px 6px; font-weight: 650; background: #e1f2ea; color: #155049 }
+.queue button span :is(.due_soon,.review) { background: #ffebcf; color: #884009 }
+.queue button span :is(.failed,.overdue) { background: #ffe1dc; color: #932b10 }
+.queue button span :is(.paused,.resolved) { background: #edf0ef; color: #425356 }
 .queue button:hover:enabled { background: #e9f3ef }
 .queue button[aria-pressed="true"], .queue button[aria-pressed="true"]:hover { background: var(--teal); color: white }
 .case, .notes, .activity, .controls { padding: 22px }
@@ -120,6 +134,7 @@ summary::after { content: "+"; margin-left: auto }
 details[open] summary::after { content: "−" }
 .controls p { margin: 3px 0 14px; font-size: .9rem }
 .controls div { display: flex; flex-wrap: wrap; gap: 8px }
+.controls div + div { margin-top: 8px }
 .controls button { padding: 10px; flex: 1 0 auto; font-size: .875rem }
 .controls button:not(:last-child):enabled { background: white }
 .controls button:not(:last-child):enabled:hover { background: #ffcb90 }
@@ -143,7 +158,8 @@ details[open] summary::after { content: "−" }
   .queue h2 { display: none }
   .queue div { display: flex; gap: 8px; overflow-x: auto }
   .queue button { width: auto; margin: 0; background: white; white-space: nowrap }
-  .queue button svg:last-child { display: none }
+  .queue select { width: auto }
+  .queue button { min-width: 210px; white-space: normal; flex-shrink: 0 }
 }
 @media (max-width: 770px) {
   nav { height: 60px; font-size: .875rem; gap: 12px }

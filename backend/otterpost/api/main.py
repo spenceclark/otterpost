@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -18,11 +19,13 @@ from otterpost.adapters.intake import Conflict
 from otterpost.adapters.postgres import Connection, MissingCase
 from otterpost.agent.langchain.models import AgentSettings
 from otterpost.agent.langchain.planner import OttoPlanner, open_planner
-from otterpost.api import auth, cases
+from otterpost.api import auth, cases, events, hooks
 from otterpost.runtime.worker import Pool, Workers
 
 
 class Settings(AgentSettings):
+    courier_webhook_secret: SecretStr | None = Field(default=None, min_length=32)
+    courier_workspace_id: UUID = UUID("10000000-0000-4000-8000-000000000001")
     database_url: SecretStr = Field(default_factory=lambda: SecretStr(""), min_length=1)
     app_env: Literal["local"] = "local"
     app_role: Literal["all"] = "all"
@@ -37,6 +40,8 @@ class Runtime:
         if settings.live_sms_enabled or not settings.demo_controls:
             raise ValueError("This build requires local demo controls and simulated SMS.")
         self.pool = pool
+        self.courier_webhook_secret = settings.courier_webhook_secret
+        self.courier_workspace_id = settings.courier_workspace_id
         self.trace_url = planner.traces.url
         self.workers = Workers(pool, planner, planner.traces.receipt)
         self.model_provider = settings.model_provider
@@ -86,13 +91,15 @@ async def ready() -> dict[str, bool]:
             ).fetchone()
     except Error, PoolTimeout:
         row = None
-    if not row or row["version"] != 5 or not service.workers.ready():
+    if not row or row["version"] != 6 or not service.workers.ready():
         raise HTTPException(503, "Simulator is not ready")
     return {"ready": True}
 
 
 app.include_router(auth.router)
 app.include_router(cases.router)
+app.include_router(events.router)
+app.include_router(hooks.router)
 
 
 @app.exception_handler(MissingCase)
@@ -114,7 +121,7 @@ async def invalid_input(request: Request, exc: RequestValidationError) -> JSONRe
 async def protect_api(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    if not request.url.path.startswith("/api/"):
+    if not request.url.path.startswith(("/api/", "/hooks/")):
         return await call_next(request)
     login = request.url.path == "/api/session/login"
     bucket = "login" if login else request.method

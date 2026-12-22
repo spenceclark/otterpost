@@ -31,7 +31,7 @@ async def resolve(db: Connection, actor: Principal, reference: str) -> CaseKey:
            JOIN otterpost.shipments s ON (s.workspace_id, s.id) = (c.workspace_id, c.shipment_id)
            WHERE c.workspace_id = %s AND s.reference = %s AND (%s OR s.customer_id = %s)
              AND c.issue = 'missed_delivery'
-           ORDER BY c.resolved_at DESC NULLS FIRST LIMIT 1""",
+           ORDER BY c.resolved_at DESC NULLS FIRST, c.id DESC LIMIT 1""",
         (actor.workspace_id, reference, actor.role == "operator", actor.account_id),
     )
     row = await cursor.fetchone()
@@ -51,7 +51,8 @@ async def load(db: Connection, key: CaseKey, *, lock: bool = False) -> Investiga
         await db.execute(
             """
         SELECT s.reference, a.display_name AS customer_name, c.control_version, c.owner,
-               w.clock_at, s.eta, s.delivered_at, c.sms_consent, f.due_at, f.status
+               w.clock_at, s.eta, s.delivered_at, s.scan_status, s.scan_at, c.sms_consent, f.due_at, f.status,
+               coalesce(c.review_reason='conflict' AND s.delivered_at IS NULL,false) AS tracking_uncertain
         FROM otterpost.cases c
         JOIN otterpost.workspaces w ON w.id = c.workspace_id
         JOIN otterpost.shipments s ON (s.workspace_id, s.id) = (c.workspace_id, c.shipment_id)

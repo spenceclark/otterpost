@@ -35,6 +35,7 @@ def get_case(runtime: ToolRuntime[RunContext]) -> dict[str, object]:
         "now": facts.clock_at.isoformat(),
         "late": facts.clock_at >= facts.eta,
         "delivered": facts.delivered_at is not None,
+        "scan_status": context.case.scan_status,
         "request": "delay_text" if context.scheduling else "message",
         "allowed_minutes": allowed_minutes(context.case) if context.scheduling else (),
     }

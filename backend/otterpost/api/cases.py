@@ -6,6 +6,7 @@ from fastapi.responses import RedirectResponse
 
 from otterpost.adapters.intake import add_text, register, request_delay
 from otterpost.adapters.postgres import load, resolve, snapshot
+from otterpost.adapters.queue import QueueItem, queue
 from otterpost.api.auth import identify, pool
 from otterpost.domain.contracts import Accepted, Principal, TextInput
 from otterpost.domain.promise import DemoCommand, Snapshot
@@ -36,6 +37,12 @@ Operator = Annotated[Principal, Depends(operator)]
 async def parcel(request: Request, reference: str, actor: Customer) -> Snapshot:
     async with pool(request).connection() as db:
         return await snapshot(db, actor, reference)
+
+
+@router.get("/dispatch/queue")
+async def desk_queue(request: Request, actor: Operator) -> list[QueueItem]:
+    async with pool(request).connection() as db:
+        return await queue(db, actor.workspace_id)
 
 
 @router.get("/dispatch/parcels/{reference}")
@@ -110,6 +117,12 @@ async def preference(
 async def simulate(
     request: Request, reference: str, actor: Operator, payload: DemoCommand
 ) -> Accepted:
-    if payload.action not in ("before_restart", "deliver", "advance"):
+    if payload.action not in (
+        "before_restart",
+        "deliver",
+        "advance",
+        "depot_failed",
+        "depot_delivered",
+    ):
         raise HTTPException(403, "Only simulator actions are allowed.")
     return await write(request, reference, actor, payload)

@@ -8,6 +8,7 @@ jobs:
     timeout-minutes: 15
     env:
       COMPOSE_PROJECT_NAME: otterpost_ci_check
+      COURIER_WEBHOOK_SECRET: otterpost-disposable-integration-only-key
       MODEL_PROVIDER: scripted
       LANGSMITH_TRACING: "false"
       LANGSMITH_API_KEY: ""

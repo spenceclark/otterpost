@@ -1,4 +1,12 @@
-export type Action = "subscribe" | "cancel" | "before_restart" | "advance" | "deliver";
+export type Action = "subscribe" | "cancel" | "before_restart" | "advance" | "deliver" | "depot_failed" | "depot_delivered";
+export type QueueItem = {
+  reference: string;
+  customer_name: string;
+  owner: "otto" | "operator";
+  state: "open" | "due_soon" | "overdue" | "review" | "paused" | "failed" | "resolved";
+  next_action: string;
+  deadline: string | null;
+};
 export type Parcel = {
   reference: string;
   control_version: number;
@@ -8,6 +16,9 @@ export type Parcel = {
   clock_at: string;
   eta: string;
   delivered_at: string | null;
+  scan_status: "delivered" | "attempt_failed" | "out_for_delivery";
+  scan_at: string | null;
+  tracking_uncertain: boolean;
   due_at: string | null;
   sms_consent: boolean;
   status: "scheduled" | "queued" | "cancelled" | "sent" | null;
@@ -55,6 +66,7 @@ export const logout = (session: Session) => request<void>("/api/session/logout",
 
 const parcelPath = (reference: string) =>
   `/api/${dispatch ? "dispatch" : "me"}/parcels/${encodeURIComponent(reference)}`;
+export const readQueue = () => request<QueueItem[]>("/api/dispatch/queue");
 export const read = (reference: string) => request<Parcel>(parcelPath(reference));
 export type Submission = { request_id: string; body: string };
 export type CaseView = {
@@ -66,6 +78,8 @@ export type CaseView = {
 
 export function delivery(parcel: Parcel) {
   if (parcel.delivered_at) return "Delivered at " + time(parcel.delivered_at);
+  if (parcel.tracking_uncertain) return "Dispatch needs to confirm the delivery status.";
+  if (parcel.scan_status === "attempt_failed") return "The driver couldn’t get in. Dispatch needs to check access.";
   if (Date.parse(parcel.clock_at) > Date.parse(parcel.eta)) return "The estimated delivery time has passed.";
   return "Expected today by " + time(parcel.eta);
 }

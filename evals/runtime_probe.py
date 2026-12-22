@@ -7,6 +7,7 @@ from dataclasses import replace
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+from otterpost.adapters.courier import Scan, ingest
 from otterpost.adapters.intake import add_text, register, request_delay
 from otterpost.adapters.postgres import Connection, load, resolve
 from otterpost.adapters.spend import SpendLedger
@@ -180,6 +181,20 @@ async def check_timers(pool: Pool) -> None:
     async with pool.connection() as db:
         assert await commit(db, current, None)
         assert not await commit(db, current, None)
+    # Exercise delivery between queue and send, then rewind only this transaction
+    # so the same queued occurrence can also exercise explicit opt-out below.
+    async with pool.connection() as db, db.transaction(force_rollback=True):
+        scan = Scan(
+            event_id=uuid4(),
+            reference=current.case.reference,
+            occurred_at=current.case.clock_at,
+            status="delivered",
+        )
+        assert await ingest(db, current.key.workspace_id, scan) == "applied"
+        assert not await dispatch(db)
+        assert await (
+            await db.execute("SELECT status, simulated_receipt FROM otterpost.sms_outbox")
+        ).fetchall() == [{"status": "suppressed", "simulated_receipt": None}]
     async with pool.connection() as db:
         case = await load(db, current.key, lock=True)
         await apply(

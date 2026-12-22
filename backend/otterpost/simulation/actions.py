@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from otterpost.adapters.courier import Scan, ingest
 from otterpost.adapters.intake import Conflict
 from otterpost.adapters.postgres import Connection, cancel, record
 from otterpost.domain.contracts import CaseKey
@@ -12,6 +13,29 @@ async def apply(db: Connection, key: CaseKey, case: Investigation, command: Demo
     action = command.action
     if command.expected_version != case.control_version:
         raise Conflict("This case has changed. Refresh and try again.")
+    if action in ("depot_failed", "depot_delivered"):
+        if case.delivered_at:
+            raise Conflict("This parcel is already delivered.")
+        # Two consecutive demo clicks represent successive observations.
+        # Keep genuine equal-time disagreements on the webhook review path.
+        observed = case.clock_at
+        if case.scan_at == observed:
+            observed += timedelta(seconds=1)
+            await db.execute(
+                "UPDATE otterpost.workspaces SET clock_at=%s WHERE id=%s",
+                (observed, key.workspace_id),
+            )
+        await ingest(
+            db,
+            key.workspace_id,
+            Scan(
+                event_id=command.request_id,
+                reference=case.reference,
+                occurred_at=observed,
+                status="attempt_failed" if action == "depot_failed" else "delivered",
+            ),
+        )
+        return
     await db.execute(
         """UPDATE otterpost.cases SET control_version = control_version + 1
            WHERE workspace_id = %s AND id = %s""",
@@ -43,19 +67,13 @@ async def apply(db: Connection, key: CaseKey, case: Investigation, command: Demo
     )
     await record(db, key, "Simulator", f"Clock advanced to {local_time(target)}.", "dispatch")
     if action == "deliver":
-        await db.execute(
-            """
-            UPDATE otterpost.shipments SET delivered_at = %s
-            WHERE workspace_id = %s AND reference = %s
-            """,
-            (target, key.workspace_id, case.reference),
+        await ingest(
+            db,
+            key.workspace_id,
+            Scan(
+                event_id=command.request_id,
+                reference=case.reference,
+                occurred_at=target,
+                status="delivered",
+            ),
         )
-        await db.execute(
-            """
-            UPDATE otterpost.cases SET resolved_at = %s WHERE workspace_id = %s AND id = %s
-            """,
-            (target, key.workspace_id, key.case_id),
-        )
-        await record(db, key, "Courier", "Delivery confirmed by the driver.")
-        await cancel(db, key, "Your parcel arrived. I’ve cancelled the delay text.")
-        await retire(db, key)

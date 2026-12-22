@@ -36,6 +36,11 @@ SELECT NOT EXISTS (SELECT FROM otterpost.migrations WHERE version = 5) AS apply_
     \ir migrations/005_inference.sql
     INSERT INTO otterpost.migrations(version) VALUES (5);
 \endif
+SELECT NOT EXISTS (SELECT FROM otterpost.migrations WHERE version = 6) AS apply_desk \gset
+\if :apply_desk
+    \ir migrations/006_desk.sql
+    INSERT INTO otterpost.migrations(version) VALUES (6);
+\endif
 GRANT USAGE ON SCHEMA otterpost TO otterpost_app;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA otterpost TO otterpost_app;
 REVOKE INSERT, UPDATE ON otterpost.migrations, otterpost.accounts FROM otterpost_app;

@@ -177,6 +177,16 @@ async def commit(
                     "I couldn’t schedule your check. No text is planned.",
                     batch_id=batch.batch_id,
                 )
+            elif batch.messages:
+                # The private failure details stay in Dispatch. A shared entry
+                # lets an open customer page retire its pending message indicator.
+                await record(
+                    db,
+                    batch.key,
+                    "Otto",
+                    "I couldn’t process your message. Dispatch needs to review it.",
+                    batch_id=batch.batch_id,
+                )
             await record(
                 db,
                 batch.key,

@@ -1,16 +1,16 @@
-import { ChevronRight, Clock3, History, Inbox, LockKeyhole, Package, Truck } from "lucide-react";
+import { Clock3, History, Inbox, LockKeyhole, Truck } from "lucide-react";
 import { Composer } from "./Composer";
-import { type CaseView, type Parcel, delivery, time } from "./demo";
+import { type CaseView, type Parcel, type QueueItem, delivery, time } from "./demo";
 
 function Controls({ parcel, act, busy }: CaseView) {
-  if (!parcel.due_at) return null;
-  const due = Date.parse(parcel.due_at);
+  if (parcel.delivered_at) return null;
+  const due = parcel.due_at ? Date.parse(parcel.due_at) : 0;
   const now = Date.parse(parcel.clock_at);
   const before = (minutes: number) => time(new Date(due - minutes * 60000).toISOString());
   return <details className="controls" open>
-    <summary><Clock3 size={18} />Demo clock</summary>
+    <summary><Clock3 size={18} />Demo controls</summary>
     <p>Time changes apply to all parcels.</p>
-    <div>
+    {!!due && <div>
       <button disabled={busy || now >= due - 600000} onClick={() => act("before_restart")}>
         Advance to {before(10)}
       </button>
@@ -19,6 +19,14 @@ function Controls({ parcel, act, busy }: CaseView) {
       </button>
       <button disabled={busy || now >= due} onClick={() => act("advance")}>
         Advance to check
+      </button>
+    </div>}
+    <div>
+      <button disabled={busy || parcel.scan_status === "attempt_failed"} onClick={() => act("depot_failed")}>
+        Report failed attempt
+      </button>
+      <button disabled={busy} onClick={() => act("depot_delivered")}>
+        Confirm delivery
       </button>
     </div>
   </details>;
@@ -45,18 +53,40 @@ function Activity({ parcel }: { parcel: Parcel }) {
   </section>;
 }
 
-type Props = CaseView & { references: string[]; select: (reference: string) => void };
+const labels = {
+  review: "Needs review", failed: "Failed", overdue: "Overdue", due_soon: "Due soon",
+  open: "Open", paused: "Paused", resolved: "Resolved",
+};
 
-export function Dispatch({ references, select, ...props }: Props) {
+type Props = CaseView & {
+  queue: QueueItem[];
+  select: (reference: string) => void;
+  filter: string;
+  setFilter: (filter: string) => void;
+};
+
+export function Dispatch({ queue, select, filter, setFilter, ...props }: Props) {
   const { parcel, submit, busy } = props;
+  const selected = queue.find(item => item.reference === parcel.reference);
+  const visible = queue.filter(item => filter === "all" || item.state === filter);
   return <div className="dispatch">
     <aside className="queue">
-      <h2><Inbox size={20} />Cases</h2>
+      <h2><Inbox size={20} />Cases <span>{visible.length}</span></h2>
+      <select aria-label="Filter cases" value={filter} onChange={event => setFilter(event.target.value)}>
+        <option value="all">All cases</option>
+        {Object.entries(labels).map(([state, label]) =>
+          <option key={state} value={state}>{label} ({queue.filter(q => q.state === state).length})</option>)}
+      </select>
       <div>
-        {references.map(ref => <button key={ref} aria-pressed={ref === parcel.reference}
-          onClick={() => select(ref)}>
-          <Package size={17} />{ref}<ChevronRight size={16} />
+        {visible.map(item => <button key={item.reference} aria-pressed={item.reference === parcel.reference}
+          onClick={() => select(item.reference)}>
+          <span><strong>{item.reference}</strong>
+            <small className={item.state}>{labels[item.state]}</small>
+          </span>
+          <span>{item.customer_name}</span>
+          <small>{item.next_action}{item.deadline && " · " + time(item.deadline)}</small>
         </button>)}
+        {!visible.length && <p>No cases match this filter.</p>}
       </div>
     </aside>
     <div className="investigation">
@@ -64,7 +94,10 @@ export function Dispatch({ references, select, ...props }: Props) {
         <h1>{parcel.reference} · {parcel.customer_name}</h1>
         <p><Truck size={18} />{delivery(parcel)}</p>
         <dl>
+          {selected && <><dt>Next action</dt><dd>{selected.next_action}
+            {selected.deadline && " · " + time(selected.deadline)}</dd></>}
           <dt>Owner</dt><dd>{parcel.owner === "operator" ? "Dispatch" : "Otto"}</dd>
+          {parcel.scan_at && <><dt>Last scan</dt><dd>{time(parcel.scan_at)} London</dd></>}
           <dt>Follow-up</dt>
           <dd>{parcel.due_at ? "Delay text at " + time(parcel.due_at) + " · " + parcel.status :
             "No delay text requested"}</dd>

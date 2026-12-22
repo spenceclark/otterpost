@@ -26,3 +26,17 @@ INSERT INTO timeline (workspace_id, case_id, sequence, occurred_at, source, audi
 VALUES ('10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000002',
         1, '2026-12-21 14:00+00', 'Depot', 'shared', 'Your parcel has left the depot.')
 ON CONFLICT DO NOTHING;
+
+-- A second investigation for Sam exercises case selection and stream scoping.
+INSERT INTO shipments (workspace_id, customer_id, reference, eta)
+VALUES ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000002',
+        'OP-1061', '2026-12-21 16:00+00')
+ON CONFLICT DO NOTHING;
+INSERT INTO cases (workspace_id, id, shipment_id, issue, last_sequence)
+SELECT workspace_id, '30000000-0000-4000-8000-000000000003', id, 'missed_delivery', 1
+FROM shipments WHERE workspace_id = '10000000-0000-4000-8000-000000000001' AND reference = 'OP-1061'
+ON CONFLICT DO NOTHING;
+INSERT INTO timeline (workspace_id, case_id, sequence, occurred_at, source, audience, body)
+VALUES ('10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000003',
+        1, '2026-12-21 14:00+00', 'Depot', 'shared', 'The driver has collected your second parcel.')
+ON CONFLICT DO NOTHING;

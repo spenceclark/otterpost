@@ -60,15 +60,48 @@ what is stored locally, sent to the model and eligible for tracing.
 | Account | Username | Demo password | Access |
 | --- | --- | --- | --- |
 | Alex Morgan | `alex` | `blue-gate` | OP-1047 |
-| Sam Patel | `sam` | `river-bank` | OP-1052 |
-| Robin Lee | `dispatch` | `mill-lane` | Both parcels, private notes and simulator controls |
+| Sam Patel | `sam` | `river-bank` | OP-1052 and OP-1061 |
+| Robin Lee | `dispatch` | `mill-lane` | All three parcels, private notes and simulator controls |
 
 Use a separate private browser window for Dispatch to stay signed in as Alex in the
-regular window. Each browser profile has one account at a time. Both parcels share
+regular window. Each browser profile has one account at a time. All parcels share
 the demo clock. The credentials are public fixtures and must stay local.
 Sessions use an HTTP-only, SameSite Strict cookie and expire after eight real hours.
 The local HTTP build sets the Secure flag only over HTTPS. API limits are per process
 and client address, with 20 logins, 60 other writes and 300 reads per minute.
+
+### Try the live Dispatch queue
+
+1. Open My parcel as Sam and select OP-1061. Keep this tab open.
+2. In a separate browser profile, sign in to Dispatch. Select OP-1061 and choose
+   **Report failed attempt**. The customer sees the failed delivery. In Dispatch,
+   filter by **Needs review** to see the entrance check. A private note stays in Dispatch.
+3. Choose **Confirm delivery** to resolve the investigation. The customer page
+   updates automatically. Sam can switch back to OP-1052 without losing its history.
+
+The queue prioritises review and failed work, overdue deadlines and checks due
+within 30 simulated minutes. It uses the shipment estimate until a check is scheduled.
+The demo controls exercise the same evidence handler as depot pushes. To test the
+signed HTTP boundary, use the disposable suite below.
+
+### Signed depot scans
+
+`POST /hooks/courier` is disabled until the server has a `COURIER_WEBHOOK_SECRET`
+of at least 32 characters. Configure a random secret and recreate the backend.
+The server binds this credential to the local workspace. Send a JSON body like
+the following, with the occurrence time at or before the current simulation time.
+
+```json
+{"event_id":"8cee938f-bd60-475e-b3a5-c02c0da60992","reference":"OP-1061","status":"attempt_failed","occurred_at":"2026-12-21T14:00:00Z"}
+```
+
+Set `X-OtterPost-Timestamp` to the current Unix time in seconds. Set
+`X-OtterPost-Signature` to the lowercase hexadecimal HMAC-SHA256 of the timestamp,
+a single ASCII dot and the exact request bytes using the shared secret. The real
+transport clock allows five minutes of skew. Retry with the same event ID and a
+fresh signature. Supported statuses are `out_for_delivery`, `attempt_failed`
+and `delivered`. Changed input under the same ID returns HTTP 409. Old scans
+cannot reverse delivery. Conflicting evidence goes to Dispatch.
 
 ### Record both outcomes
 
@@ -94,7 +127,9 @@ the corresponding Dispatch buttons, ten minutes and one minute before the check.
    Expect one cancellation and no SMS. A third run can use **Cancel delay text** on My parcel instead.
 
 The demo clock advances only through Dispatch. Leases, retries and message batching use
-real time. The workers check for work every half second and pages refresh every two seconds. Check [readiness](http://localhost:8000/health/ready)
+real time. Workers check for work every half second. Pages follow `/api/events`
+and refresh authorised snapshots on changes. If the stream disconnects, pages
+retry snapshots while reconnecting. Check [readiness](http://localhost:8000/health/ready)
 or [local API docs](http://localhost:8000/docs). Stop with `docker compose down` to keep data.
 
 ## Develop and test
@@ -117,12 +152,13 @@ Include those files in the shared baseline before branching.
 
 ### Disposable integration checks
 
-Default pytest skips the five Compose scenarios. These tests reset a fixture and replace a
+Default pytest skips the seven Compose scenarios. These tests reset a fixture and replace a
 container. Use a separate PowerShell session and a unique project named `otterpost_*_check`.
 The example leaves the development volume alone.
 
 ```powershell
 $env:COMPOSE_PROJECT_NAME = "otterpost_local_check"
+$env:COURIER_WEBHOOK_SECRET = [guid]::NewGuid().ToString("N")
 $env:OTTERPOST_PORT = "18471"
 $env:OTTERPOST_URL = "http://127.0.0.1:18471"
 $env:MODEL_PROVIDER = "scripted"
@@ -143,8 +179,10 @@ The recovery test runs two short-lived backend containers against the same datab
 The first exits with a completed graph and an uncommitted batch. The second
 forces lease expiry and recovers the proposal without another model call. It also
 checks rollback, cancellation in flight, opt-in after cancellation and retry exhaustion.
-Playwright expects a fresh seed. It sends customer messages, checks real worker replies,
-switches cases in Dispatch and simulates an early delivery.
+The SSE checks exercise authenticated replay across container replacement, private
+notes, logout and snapshot recovery. The signed scan test also rejects altered or
+expired requests and replays late events. Playwright expects a fresh seed. It sends
+customer messages, checks worker replies, switches cases and follows delivery scans.
 With Chrome already installed, set `$env:PLAYWRIGHT_CHANNEL = "chrome"` and skip the browser download.
 The [CI workflow](.github/workflows/ci.yml) runs both suites against a fresh Compose stack.
 

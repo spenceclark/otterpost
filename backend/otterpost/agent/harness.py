@@ -82,6 +82,10 @@ def render_reply(context: RunContext, *, include_status: bool) -> str:
     facts = context.get_case()
     if facts.delivered_at is not None:
         return f"{received} The courier recorded delivery at {_when(facts.delivered_at)}."
+    if context.case.tracking_uncertain:
+        return f"{received} Dispatch needs to confirm the delivery status."
+    if context.case.scan_status == "attempt_failed":
+        return f"{received} The driver couldn’t complete delivery. Dispatch needs to check access."
     if facts.clock_at >= facts.eta:
         return f"{received} The estimated time has passed and I can’t see a delivery scan yet."
     return f"{received} The latest delivery estimate is {_when(facts.eta)}."

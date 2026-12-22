@@ -4,16 +4,23 @@ Start with the observable outcomes in [the recording story](../otterpost-spec.md
 
 ## Starting point
 
-The local build seeds an open case each for Alex and Sam. The customer's opt-in authorises one check. The scripted model prefers ETA + 30 minutes. OpenRouter can choose from the intervals allowed by the current clock. One Postgres transaction queues a due text, another rechecks eligibility and records a simulated receipt. The customer and Dispatch pages poll distinct views. Replacing the API preserves the sessions, clock and timeline.
+The local build seeds one case for Alex and two for Sam. The customer's opt-in authorises one check. The scripted model prefers ETA + 30 minutes. OpenRouter can choose from the intervals allowed by the current clock. One Postgres transaction queues a due text, another rechecks eligibility and records a simulated receipt. The customer and Dispatch pages subscribe to separate, authorised event streams. Replacing the API preserves the sessions, clock and timeline.
 
-**Phase 1C is complete.** [Otto's graph](../backend/otterpost/agent/langchain/README.md) runs with a scripted model by default or DeepSeek through OpenRouter. The [typed contracts](../backend/otterpost/domain/contracts.py) define principal, case, event, plan and receipt fields. The [snapshot](../backend/otterpost/domain/promise.py) includes a control version. The local accounts and deadline policy are synthetic. Keep the demo on loopback.
+**Phase 2A is implemented.** [Otto's graph](../backend/otterpost/agent/langchain/README.md) runs with a scripted model by default or DeepSeek through OpenRouter. The [typed contracts](../backend/otterpost/domain/contracts.py) define principal, case, event, plan and receipt fields. The [snapshot](../backend/otterpost/domain/promise.py) includes a control version. The local accounts and deadline policy are synthetic. Keep the demo on loopback.
 
 ### Current interfaces
 
 - `GET /api/session` returns the signed-in role, visible references and CSRF token. Resolve customer requests through `/api/me/parcels/{reference}` and operator requests through `/api/dispatch/parcels/{reference}`. Mutations require the session token in `X-CSRF-Token`. Consent and demo commands require the last observed `expected_version`.
 - `POST /api/me/parcels/{reference}/messages` accepts `request_id` and `body`. One transaction stores the request receipt, shared timeline entry and pending inbox event. The server-generated receipt ID doubles as the event ID. Retry identical content under the same request ID to recover that receipt. A conflicting reuse returns HTTP 409.
 - Dispatch notes are stored only in the restricted timeline and have no inbox event. Build agent context from shared entries and authorised facts. Keep the full operator snapshot out of prompts.
-- The customer and Dispatch views poll distinct snapshots. The `pending_messages` count includes queued and claimed web messages. Both pages show committed updates. Delivered cases accept private notes and close the customer composer.
+- The customer and Dispatch views refresh their snapshots when the stream changes. The `pending_messages` count includes queued and claimed web messages. Both pages show committed updates. Delivered cases accept private notes and close the customer composer.
+
+### Phase 2A · Live queue and depot push
+
+- [Dispatch queue](../backend/otterpost/adapters/queue.py) ranks cases using current delivery evidence, commitments, ownership and queued or failed work. A failed attempt asks Dispatch to check access. Claiming or returning a human task belongs to Phase 3.
+- [Event stream](../backend/otterpost/api/events.py) serves `GET /api/events`. Transactional triggers assign a cursor per account. Reconnecting with `Last-Event-ID` replays up to 128 entries. Initial connections, missing history and invalid or distant cursors get a `snapshot` signal. The browser reads fresh state without repeating any writes. The server rechecks the session on each read and releases the database connection before waiting.
+- [Depot intake](../backend/otterpost/adapters/courier.py) records the occurrence and arrival times, decisions and duplicate counts. A verified scan takes the same case lock as the outbox. Delivery cancels pending commitments, suppresses queued texts and retires obsolete work. A late event cannot reopen the case.
+- [Disposable checks](../README.md#disposable-integration-checks) cover signed requests, replay after replacement, customer isolation, logout, cancellation after queueing and browser updates.
 
 ### Durable processing in 1C
 
@@ -38,15 +45,15 @@ The [recovery probe](../evals/runtime_probe.py) runs with the test API stopped. 
 
 ## Parallel work for the next iteration
 
-**Next up is Phase 2.** The [live and scripted checks](../README.md#disposable-integration-checks) use separate Compose projects. The live test verifies the model's deadline, thread continuity across replacement, private LangSmith records, the receipt and inference charges. The offline probe tests competing reservations, UTC rollover and the zero-dollar limit.
+**Next up is Phase 2B.** Build the last-mile HTTP tracking fixture and five-minute poller. Add the 08:00 Europe/London review, collapse missed ticks to the latest eligible date and verify both daylight-saving transitions. Reuse the evidence rules for material changes. Do not wake the model on unchanged polls.
 
 | Stream | Can start independently | Integration dependency | Suggested ownership |
 | --- | --- | --- | --- |
-| Runtime | Correlate run IDs with outbox receipts and suppression outcomes | 1B run markers and thread generations | `db/`, `runtime/`, Postgres adapter, migration test data |
+| Runtime | Five-minute polling and one daily review per case and local date | 1B run markers and thread generations | `db/`, `runtime/`, Postgres adapter, migration test data |
 | Agent | Courier evidence projection and no-action decisions | 1C harness, commit checks and recovery | `agent/`, `skills/`, model adapter, agent tests |
-| API and web | Expose run outcomes and support changing check times | Committed timeline and snapshot | `api/`, `web/`, browser tests |
-| Courier and SMS | Build deterministic HTTP doubles and inject duplicate scans and uncertain sends now | Event and receipt shapes, then 1B intake and outbox | New adapter modules and `simulation/` subpackages |
-| Evaluation | Add ordered stories and graders for crashes, silence and customer isolation now | Real runner and channel receipts for full replay | `evals/`, scenario-specific tests, CI |
+| API and web | Silent partner updates, poll controls and morning review history | Committed timeline and snapshot | `api/`, `web/`, browser tests |
+| Courier and SMS | Implement the tracking HTTP fixture and cursor changes | Event and receipt shapes, then 1B intake and outbox | New adapter modules and `simulation/` subpackages |
+| Evaluation | Test both UK clock changes, scheduler contention and unchanged polls | Real runner and channel receipts for full replay | `evals/`, scenario-specific tests, CI |
 
 Paths in the table for Python packages are relative to `backend/otterpost/`. One integrator should own shared domain types, migration numbers, Compose and dependency updates. Merge interface changes first, then producers and consumers. Regenerate lockfiles after combining dependency edits.
 

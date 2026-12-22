@@ -43,6 +43,7 @@ services:
     environment:
       - DATABASE_URL=postgresql://otterpost_app:local-demo@db/otterpost
       - OPENROUTER_API_KEY
+      - COURIER_WEBHOOK_SECRET
       - APP_ENV=local
       - MODEL_PROVIDER=${MODEL_PROVIDER:-scripted}
       - MODEL_ID=${MODEL_ID:-deepseek/deepseek-v4.1-flash-1214}

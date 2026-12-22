@@ -85,12 +85,21 @@ export function Customer(props: CaseView) {
       <section className="hero">
         <div>
           <strong>{parcel.delivered_at ? <PackageCheck /> : <Truck />} {parcel.reference}</strong>
-          <h1>{parcel.delivered_at ? "Delivered" : "Out for delivery"}</h1>
+          <h1>{parcel.delivered_at ? "Delivered" : parcel.tracking_uncertain ? "Checking delivery" :
+            parcel.scan_status === "attempt_failed" ? "Delivery attempted" : "Out for delivery"}</h1>
           <p>{delivery(parcel)}</p>
+          {parcel.scan_at && <small>Last scan · {time(parcel.scan_at)} London</small>}
         </div>
         <img src={otto} alt="" />
       </section>
-      {(!parcel.delivered_at || parcel.status) && <PromisePanel {...props} />}
+      {parcel.tracking_uncertain && !parcel.delivered_at ?
+        <section className="promise"><h2><Clock3 size={20} />Checking the latest scans</h2>
+          <p>No delay text is planned while Dispatch checks the delivery status.</p>
+        </section> : parcel.scan_status === "attempt_failed" ?
+        <section className="promise"><h2><Clock3 size={20} />Access check needed</h2>
+          <p>No delay text is planned. You can leave Otto a message about the entrance.</p>
+        </section> :
+        (!parcel.delivered_at || parcel.status) && <PromisePanel {...props} />}
     </div>
     <Conversation {...props} />
   </div>;

@@ -22,6 +22,9 @@ class Investigation(BaseModel):
     clock_at: AwareDatetime
     eta: AwareDatetime
     delivered_at: AwareDatetime | None
+    scan_at: AwareDatetime | None = None
+    tracking_uncertain: bool = False
+    scan_status: Literal["out_for_delivery", "attempt_failed", "delivered"] = "out_for_delivery"
     sms_consent: bool
     due_at: AwareDatetime | None
     status: Status | None
@@ -32,6 +35,7 @@ class Investigation(BaseModel):
             and self.owner == "otto"
             and self.sms_consent
             and self.delivered_at is None
+            and not self.tracking_uncertain
             and self.due_at is not None
             and self.clock_at >= self.due_at
         )
@@ -54,4 +58,12 @@ class DemoCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
     expected_version: int = Field(ge=1)
-    action: Literal["subscribe", "cancel", "before_restart", "deliver", "advance"]
+    action: Literal[
+        "subscribe",
+        "cancel",
+        "before_restart",
+        "deliver",
+        "advance",
+        "depot_failed",
+        "depot_delivered",
+    ]
