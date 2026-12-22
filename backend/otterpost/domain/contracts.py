@@ -58,6 +58,7 @@ class RunPlan(Contract):
     event_ids: tuple[UUID, ...] = Field(min_length=1)
     control_version: int = Field(ge=1)
     follow_ups: tuple[FollowUp, ...] = Field(max_length=2)
+    reply: str | None = Field(default=None, min_length=1, max_length=1200)
 
 
 class NotificationKey(Contract):
