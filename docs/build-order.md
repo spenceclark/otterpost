@@ -1,6 +1,6 @@
 # OtterPost build order
 
-Start with the observable outcomes in [the recording story](../otterpost-spec.md#2-the-story-to-record). Each milestone keeps earlier scenarios green. Section 10 of the spec defines completion.
+Start with the observable outcomes in [the recording story](otterpost-spec.md#2-the-story-to-record). Each milestone keeps earlier scenarios green. Section 10 of the spec defines completion.
 
 ## Starting point
 
