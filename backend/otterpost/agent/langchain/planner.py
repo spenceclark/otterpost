@@ -22,13 +22,31 @@ from otterpost.agent.harness import BudgetExhausted, RunContext, RunFailure, ren
 from otterpost.agent.langchain.checkpoints import open_saver
 from otterpost.agent.langchain.graph import build_graph
 from otterpost.agent.langchain.models import AgentSettings, build_model
-from otterpost.agent.langchain.tools import Reply, Schedule
+from otterpost.agent.langchain.skills import select
+from otterpost.agent.langchain.tools import Reply, Schedule, terminals
 from otterpost.agent.langchain.traces import Traces
-from otterpost.domain.contracts import Execution, FollowUp, RunPlan
+from otterpost.domain.contracts import (
+    Assistance,
+    CustomerMessage,
+    Decision,
+    Execution,
+    FollowUp,
+    NoAction,
+    Notification,
+    Redelivery,
+    RunPlan,
+)
 from otterpost.domain.followups import allowed_minutes
 from otterpost.runtime.batches import Batch
 
 logger = logging.getLogger(__name__)
+
+RECEIPTS: dict[str, type[Decision]] = {
+    "request_assistance": Assistance,
+    "arrange_redelivery": Redelivery,
+    "notify_customer": Notification,
+    "record_no_action": NoAction,
+}
 
 
 def config(thread: UUID) -> RunnableConfig:
@@ -51,7 +69,7 @@ def completed(state: StateSnapshot, context: RunContext) -> bool:
         and last_input.id == marker(context)
         and isinstance(messages[-1], ToolMessage)
         and messages[-1].status == "success"
-        and messages[-1].name in ("stage_reply", "schedule_follow_up")
+        and messages[-1].name in terminals(context)
     )
 
 
@@ -60,7 +78,16 @@ def proposal(context: RunContext, result: ToolMessage) -> RunPlan:
     messages = context.messages
     follow_ups: tuple[FollowUp, ...] = ()
     reply = None
-    if context.scheduling and result.name == "schedule_follow_up":
+    decision: Decision | None = None
+    if result.name is None or result.name not in terminals(context):
+        raise RunFailure("No matching authorised tool")
+    if context.options:
+        # A recovered checkpoint is still only a proposal. Check both its
+        # shape and the exact slot or reason allowed by today's projection.
+        decision = RECEIPTS[result.name].model_validate_json(result.text, strict=True)
+        if not context.options.permits(decision):
+            raise RunFailure("Proposal conflicts with current evidence")
+    elif context.scheduling and result.name == "schedule_follow_up":
         minutes = Schedule.model_validate_json(result.text).minutes
         if not context.case.sms_consent or minutes not in allowed_minutes(context.case):
             raise RunFailure("Invalid delay proposal")
@@ -85,6 +112,7 @@ def proposal(context: RunContext, result: ToolMessage) -> RunPlan:
         control_version=context.case.control_version,
         follow_ups=follow_ups,
         reply=reply,
+        decision=decision,
     )
 
 
@@ -124,7 +152,9 @@ class OttoPlanner:
         self.traces = Traces(settings)
 
     async def __call__(self, batch: Batch) -> RunPlan:
-        context = RunContext(batch.batch_id, batch.thread_id, batch.case, batch.messages)
+        context = RunContext(
+            batch.batch_id, batch.thread_id, batch.case, batch.messages, batch.options
+        )
         if batch.key != context.messages[0].scope:
             raise RunFailure("Wrong case for batch")
         started = datetime.now(UTC)
@@ -216,11 +246,19 @@ class OttoPlanner:
             thread = context.thread_id
             # Stable message IDs prevent duplicate customer turns on replay.
             # No identity, ownership or private notes come from customer text.
-            text = "\n".join(m.body for m in context.messages)
+            if context.options:
+                text = f"Platform investigation event: {context.messages[0].event_type}"
+            else:
+                bodies = (m.body for m in context.messages if isinstance(m, CustomerMessage))
+                text = "Customer via web:\n" + "\n".join(bodies)
             user = HumanMessage(
-                content=f"Customer via web:\n{text}",
+                content=text,
                 id=marker(context),
-                response_metadata=self.run_metadata,
+                response_metadata={
+                    **self.run_metadata,
+                    "operational": bool(context.options),
+                    "skill": select(context).name,
+                },
             )
             # Synchronous durability waits for each step's checkpoint before
             # the next node runs. The SQL commit still belongs to the worker.
@@ -242,7 +280,11 @@ class OttoPlanner:
             thread_id=thread,
             checkpoint_id=state.config.get("configurable", {})["checkpoint_id"],
             requested_model=run["requested_model"],
-            model_settings=run["model_settings"],
+            model_settings={
+                **run["model_settings"],
+                "skill": run.get("skill", "legacy"),
+                "decision": history[-1].name,
+            },
             versions=run["versions"],
             returned_model=latest.get("model_name"),
             provider=latest.get("provider"),

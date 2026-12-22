@@ -53,6 +53,7 @@ class Assigned(CaseKey):
     request_event: UUID | None
     finding: str | None
     actions: list[str]
+    delivery_options: list[str] = Field(default_factory=list)
 
 
 class Command(Contract):

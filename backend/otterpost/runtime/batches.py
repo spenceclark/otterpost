@@ -6,7 +6,8 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from otterpost.adapters.postgres import Connection
-from otterpost.domain.contracts import CaseKey, CustomerMessage
+from otterpost.domain.contracts import CaseKey, CustomerMessage, OperationalEvent
+from otterpost.domain.operations import Options
 from otterpost.domain.promise import Investigation
 
 LEASE = timedelta(seconds=15)
@@ -28,10 +29,11 @@ class Batch:
     thread_id: UUID
     fence: int
     case: Investigation
-    messages: tuple[CustomerMessage, ...]
+    messages: tuple[CustomerMessage | OperationalEvent, ...]
     timer: Timer | None
     previous_thread: UUID | None = None
     review_date: date | None = None
+    options: Options | None = None
 
     @property
     def ids(self) -> tuple[UUID, UUID, UUID]:
@@ -81,28 +83,32 @@ class Work:
     def ids(self) -> tuple[UUID, UUID, UUID]:
         return self.key.workspace_id, self.key.case_id, self.batch_id
 
-    def batch(self, case: Investigation) -> Batch:
-        messages = tuple(
-            CustomerMessage(
-                scope=self.key,
-                event_id=e["id"],
-                external_id=e["external_id"],
-                actor_id=e["actor_id"],
-                event_type=e["event_type"],
-                occurred_at=e["occurred_at"],
-                body=e["payload"]["body"],
+    def batch(self, case: Investigation, options: Options | None = None) -> Batch:
+        messages: list[CustomerMessage | OperationalEvent] = []
+        for e in self.events:
+            identity = {
+                "scope": self.key,
+                "event_id": e["id"],
+                "external_id": e["external_id"],
+                "actor_id": e["actor_id"],
+                "event_type": e["event_type"],
+                "occurred_at": e["occurred_at"],
+            }
+            messages.append(
+                OperationalEvent.model_validate(identity)
+                if options
+                else CustomerMessage.model_validate({**identity, "body": e["payload"]["body"]})
             )
-            for e in self.events
-        )
         return Batch(
             self.key,
             self.batch_id,
             self.thread_id,
             self.fence,
             case,
-            messages,
+            tuple(messages),
             None,
             self.previous_thread,
+            options=options,
         )
 
 
