@@ -9,23 +9,48 @@ Start with the [three recording scenes](otterpost-spec.md#2-the-story-to-record)
 3. **Working queue.** Signed depot events and five-minute tracking polls share the same locked evidence handler. New proof can cancel queued texts. Otto owns the 08:00 London review. Staff can claim assistance, return a finding, approve a specific proposal, take ownership and explicitly return it.
 4. **Failure drills.** Exercise expired claims, lost responses, interrupted premium review, missed schedules, changing authority, customer isolation, replay and no direct operational SQL. Run the upgrade test before moving populated databases.
 
-## Next parallel work
+## Phase 3A · Otto and Dispatch · in progress
+
+The baseline at `9fb41b9` covers the first two milestones and the core manual and approval paths in [milestone 3](otterpost-spec.md#10-build-plan-and-handover). Both live LangSmith project lookups use v2. The last audit found no deprecated calls across three synthetic scenarios. The next increment makes Otto's decisions inspectable and closes the gaps in the human handover.
+
+**Exit scenario.** A failed delivery needs verified access. Otto inspects the current evidence and requests help. Dispatch claims the call. Replace Python while the task is open and serve another customer. Return a finding and show Otto selecting an eligible slot. Require a courier receipt before communicating success. Repeat with an intervening delivery, a rejected approval, takeover and a lost response. Late work must leave a history without sending anything twice.
+
+| Owner and branch | Work in parallel | Evidence before integration |
+| --- | --- | --- |
+| Platform · `codex/platform` | Authoritative options, evidence and task deadlines, approval and assignment checks, history for superseded calls, operator reconciliation by booking ID | .NET policy tests, idempotent actions and scoped projections |
+| Agent · `codex/agent` | Typed tools and read-only guidance for missed delivery, depot help and disputed proof. Let the planner choose assistance, standard redelivery, a due notification or reasoned silence from eligible actions. Preserve the premium interrupt | Scripted and adversarial tests, bounded calls, journal and checkpoint recovery |
+| Web · `codex/web` | Dispatch evidence, urgency, decision history, explicit handback context, late findings and uncertain booking checks | TypeScript build and a new Dispatch browser journey |
+| Integration · `codex/runtime` | Maintain the contract, exercise the real service boundary, package guidance, run failure drills, browser checks and a bounded live check | Both images, disposable Postgres, replay and audience assertions, updated runbook and results |
+
+### Phase 3A shared contract
+
+- Keep the existing versioned actions and snake case wire format. The assigned-case response adds top-level `delivery_options` as an array of eligible standard slot IDs (initially `standard-am`). Keep `finding`, `parcel.evidence_id` and `actions`. Restrict options by evidence and current booking state. Premium decisions stay bound to a separate approval. Never expose staff notes to the planner.
+- Use `assist`, `book`, `send` and `review` with existing fields. A private review records a bounded reason in `body`. Preserve the existing no-inference filters for unchanged tracking, ordinary receipts and routine daily checks. Carry `trace_id` on decisions when available. Derive actor, generation, evidence and destination from trusted state. Always recheck permissions in .NET.
+- Dispatch-only parcel fields are nullable `task_detail` (object with `question`, `evidence`, `checks`, `next_action` strings), `booking_id` and `superseded_task_id` (UUIDs). Keep existing `task_expiry`, `task_status`, `booking_status`, `clock_at` and timeline. Use the simulated clock for urgency. Keep findings and decisions private.
+- Staff use `handback` with a required nonblank `body` sent as `ownership.returned` payload `note`. Replan against fresh evidence. `late_finding` takes the superseded claim ID as `evidence_id` and a nonblank `body` for history only. `reconcile` takes the uncertain booking ID as `evidence_id` and checks the existing courier operation without resubmitting. All three use a request ID and expected version. Reject stale or unauthorised actions.
+
+### Following increments
+
+3B completes operator feedback, dispute reopening, escalation and recording polish. 4A adds controlled two-way Twilio delivery. 4B covers A2A interoperability and hosted deployment. 5 covers context compaction, governed memory, held-out evaluation and article evidence. The [revised specification](otterpost-spec.md) remains the source of acceptance criteria.
+
+## Further parallel work
 
 | Stream | Can start independently | Depends on |
 | --- | --- | --- |
-| Platform | Reconciliation console for uncertain courier results, operator feedback and overdue escalation | Stable receipt IDs and assigned case API |
+| Platform | Operator feedback, dispute reopening and overdue escalation | Stable receipt IDs and assigned case API |
 | Channels | Twilio signature verification, STOP, ambiguity, segment budget and a single armed destination | Dedicated staging account and explicit live-send gate before delivery |
 | Otto | Versioned guidance, context rollover and reviewed memory | Held-out evaluation fixtures before promoting any change |
 | Peer | Extend the scoped refund fixture with Agent Card discovery and SDK interoperability | Pin the A2A binding and test a second peer identity |
 | Hosting | Harden both images and migrations for private networking, TLS and rotation | Disable simulator controls, remove fixed fixture credentials and verify backup restore |
 | Evaluation | Add long transcripts, referral quality, live comparisons and repeated recovery campaigns | Publish measured results only after collecting denominators |
 
-Keep one owner for each migration number, API schema and external effect. Separate worktrees are useful for the .NET platform, Python harness and web changes. Use a distinct Compose project, host port and test URL for each. Existing 1B worktrees predate the split. Update from the integrated branch before relying on them.
+Keep one owner for each migration number, API schema and external effect. Start each worktree from the integrated baseline. Use a distinct Compose project, host port and test URL for each.
 
 For a fresh clone with no existing feature branches, equivalent sibling worktrees can be created as follows.
 
 ```powershell
 git worktree add -b codex/runtime ../otterpost-runtime HEAD
+git worktree add -b codex/platform ../otterpost-platform HEAD
 git worktree add -b codex/agent ../otterpost-agent HEAD
 git worktree add -b codex/web ../otterpost-web HEAD
 ```
@@ -39,4 +64,4 @@ $env:OTTERPOST_URL = "http://127.0.0.1:8011"
 docker compose up --build --wait
 ```
 
-Use `otterpost_agent` on 8012 and `otterpost_web` on 8013. Set the matching `OTTERPOST_URL` for Vite and Playwright. Run destructive recording checks only on the separate disposable projects described in the [README](../README.md). Worktrees isolate files. They share the Docker daemon and any external accounts.
+Use `otterpost_agent` on 8012, `otterpost_web` on 8013 and `otterpost_platform` on 8014. Set the matching `OTTERPOST_URL` for Vite and Playwright. Run destructive recording checks only on the separate disposable projects described in the [README](../README.md). Worktrees isolate files. They share the Docker daemon and any external accounts.
