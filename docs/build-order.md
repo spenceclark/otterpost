@@ -36,9 +36,25 @@ The baseline at `9fb41b9` covered the first two milestones and the core manual a
 - All five Chrome tests passed across manual and integrated stacks. The [Dispatch journey](../web/tests/phase3a.spec.ts) checks private handback decisions, redelivery confirmation and a delivery that supersedes a call while the operator is typing.
 - Two [live synthetic scenarios](contract.md#phase-3a-live-checks) passed with OpenRouter and LangSmith. SMS and courier delivery remained simulated. The route audit found no deprecated requests.
 
-### Phase 3B · next
+## Phase 3B · Dispatch follow-through · in progress
 
-Start with operator feedback linked to a decision and explicit reopening of disputed delivery. Retain the earlier proof and require an operator action before reactivating a resolved case. Add overdue escalation and rehearse all three recording scenes.
+Start from `65a8030`. Rehearse a disputed delivery with an earlier Otto decision. Dispatch flags the decision, reopens the investigation, sees the original proof, exchanges messages and records a resolution. Separately, leave a depot call unanswered past its deadline while Otto is down. Dispatch must see one escalation and retain the same authority when Otto returns.
+
+| Worktree | Owner and scope | Acceptance |
+| --- | --- | --- |
+| `codex/platform` | .NET, platform tests and migration 009 | Versioned, idempotent staff commands, separate proof and resolution, private ratings, once-only overdue escalation across the workspace |
+| `codex/agent` | Python worker, adapters and tests | Accept redacted operator feedback without inference, link ratings to existing traces, keep disputed cases out of automatic action |
+| `codex/web` | Both portals and browser coverage | Rate an Otto decision, review disputed proof, resolve it and prioritise overdue tasks on desktop and mobile |
+| `codex/runtime` | Integration, recording checks and docs | Rehearse upgrades and failure cases, verify audience boundaries, hosted feedback and all three recording scenes |
+
+### Shared contract
+
+- Use the existing staff actions endpoint with request ID and expected version. `feedback` targets an Otto timeline `decision_sequence` with `rating` of `helpful` or `needs_review` and optional private `body`. Offer it once per decision, including offline decisions and closed cases. Staff timeline entries include `can_rate` and nullable `rating`. Never let feedback change operational authority.
+- Only the platform resolves the original trace. For traced decisions publish `operator.feedback` with `trace_id` and `rating` only, using the feedback receipt as `causation_id`. Keep the local record authoritative. Otto may attach numeric LangSmith feedback under `operator_helpful` with the same UUID. No comment, customer data or raw replay exports. Dataset comparison remains in phase 5.
+- `reopen_dispute` and `resolve_dispute` each require a nonblank private `body`. Expose boolean `dispute_open` to both portals. Keep `delivered_at` and original proof intact. An open dispute belongs to Dispatch and allows customer chat and staff replies. Only Dispatch can close it. Keep automation, new bookings and delay texts disabled. Use neutral shared notices. Late scans cannot reopen or settle the dispute.
+- On the simulated clock, escalate an open or claimed overdue access task once, privately. Keep its ID, assignee and permissions. Dispatch sees `task_escalated_at` and the existing `overdue` filter. Use the existing `expire` simulator action to demonstrate this. Premium approval expiry stays strict.
+
+### Following increments
 
 4A adds controlled two-way Twilio delivery. 4B covers A2A interoperability and hosted deployment. 5 covers context compaction, governed memory, held-out evaluation and article evidence. The [revised specification](otterpost-spec.md) remains the source of acceptance criteria.
 
