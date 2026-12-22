@@ -55,8 +55,14 @@ def config(thread: UUID) -> RunnableConfig:
 
 
 def marker(context: RunContext) -> str:
-    # An otherwise identical batch must replan when consent or ownership changes.
-    return f"{context.batch_id}:{context.case.control_version}"
+    # A projection may lose a slot or refresh tracking without a control
+    # version bump. Give that read a new message ID, otherwise LangGraph
+    # replaces the old question in place ahead of its obsolete tool result.
+    base = f"{context.batch_id}:{context.case.control_version}"
+    if options := context.options:
+        choices = sorted(terminals(context)) + list(options.slots) + list(options.reasons)
+        return f"{base}:{options.fresh}:{','.join(choices)}"
+    return base
 
 
 def completed(state: StateSnapshot, context: RunContext) -> bool:
