@@ -96,6 +96,7 @@ async def probe(which: str, pool: Pool, client: Platform) -> None:
     assert "Private sentinel" not in (await client.http.get("/api/v1/cases/" + ref)).text
     if which == "booking":
         assert current.finding and p.evidence_id and "book" in current.actions
+        assert "standard-am" in current.delivery_options
         cmd = Command(
             action="book",
             request_id=uuid4(),
@@ -149,15 +150,16 @@ async def probe(which: str, pool: Pool, client: Platform) -> None:
         assert conflict.status_code == 409
         return
 
-    denied = await client.http.post(
-        "/api/v1/cases/" + ref + "/actions",
-        json={
-            "action": "approve",
-            "request_id": str(uuid4()),
-            "expected_version": p.control_version,
-        },
-    )
-    assert denied.status_code == 403
+    for action in ("approve", "late_finding", "reconcile", "handback"):
+        denied = await client.http.post(
+            "/api/v1/cases/" + ref + "/actions",
+            json={
+                "action": action,
+                "request_id": str(uuid4()),
+                "expected_version": p.control_version,
+            },
+        )
+        assert denied.status_code == 403
 
     async with open_planner(
         os.environ["OTTO_DSN"], AgentSettings(model_provider="scripted"), pool

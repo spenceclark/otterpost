@@ -71,6 +71,8 @@ def client() -> Iterator[Actors]:
 PARCEL = "/api/me/parcels/OP-1047"
 DESK = "/api/dispatch/parcels/OP-1047"
 CONTROLS = "/api/demo/parcels/OP-1047/commands"
+LIVE = os.getenv("MODEL_PROVIDER") == "openrouter"
+DECISION_TIMEOUT = 95 if LIVE else 15
 
 
 def command(client: Actors, action: str, key: str | None = None) -> httpx.Response:
@@ -84,7 +86,7 @@ def command(client: Actors, action: str, key: str | None = None) -> httpx.Respon
         },
     )
     if action == "subscribe" and response.is_success:
-        deadline = time.monotonic() + (85 if os.getenv("MODEL_PROVIDER") == "openrouter" else 15)
+        deadline = time.monotonic() + DECISION_TIMEOUT
         while state(client)["status"] != "scheduled" and time.monotonic() < deadline:
             time.sleep(0.2)
         assert state(client)["status"] == "scheduled"
@@ -148,7 +150,7 @@ def test_replace_before_due(client: Actors) -> None:
         PARCEL + "/messages",
         json={"request_id": str(uuid4()), "body": "Where’s my parcel?"},
     ).raise_for_status()
-    deadline = time.monotonic() + (85 if live else 15)
+    deadline = time.monotonic() + DECISION_TIMEOUT
     while state(client)["pending_messages"] and time.monotonic() < deadline:
         time.sleep(0.5)
     assert state(client)["timeline"][-1]["source"] == "Otto"
@@ -170,42 +172,59 @@ def test_replace_before_due(client: Actors) -> None:
     if live:
         print(f"OpenRouter scheduled {due:%H:%M}, resumed one thread across two decisions.")
     command(client, "advance").raise_for_status()
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + DECISION_TIMEOUT
     while state(client)["status"] != "sent" and time.monotonic() < deadline:
         time.sleep(0.25)
     assert state(client)["status"] == "sent"
     assert [row["source"] for row in state(client)["timeline"]].count("Simulated SMS") == 1
     assert receipts() == 1
-    if os.getenv("OTTERPOST_TRACE_CHECK") == "1":
-        from agent.langchain.hosted import verify_hosted
+    verify_decisions(client, "schedule", "reply", "send")
 
-        assert live and not any(row.get("trace_id") for row in state(client)["timeline"])
-        entries = client.dispatch.get(DESK).raise_for_status().json()["timeline"]
-        trace_ids = list(dict.fromkeys(row["trace_id"] for row in entries if row["trace_id"]))
-        assert len(trace_ids) == 2 and entries[-1]["trace_id"] == trace_ids[0]
-        path = f"{DESK}/traces/{trace_ids[0]}"
-        assert client.alex.get(path).status_code == 403
-        assert client.dispatch.get(path.replace("OP-1047", "OP-1052")).status_code == 404
-        billing = compose(
-            "exec",
-            "-T",
-            "db",
-            "psql",
-            "-U",
-            "otterpost",
-            "-Atc",
-            """SELECT
-                      count(*), count(cost_usd), sum(cost_usd)
-               FROM otto.inference_calls i JOIN otto.runs r USING (batch_id)
-               WHERE r.outcome='committed'""",
-        )
-        receipt = sql("SELECT simulated_receipt FROM otterpost.sms_outbox WHERE status='sent'")
-        total, settled, cost = billing.split("|")
-        assert total == settled and int(total) >= 4
-        asyncio.run(verify_hosted(trace_ids, receipt, Decimal(cost)))
-        link = client.dispatch.get(path, timeout=15)
-        assert link.status_code == 307 and trace_ids[0] in link.headers["location"]
-        print("Private decision link", link.headers["location"])
+
+def verify_decisions(client: Actors, *actions: str) -> None:
+    """An operational effect alone doesn't prove that the planner chose it."""
+    # Verify the journal and graph in Otto's store independently of platform receipts.
+    expect_sql(
+        """SELECT string_agg(b.command->>'action', ',' ORDER BY r.lease_generation)
+           FROM otto.runs r JOIN otto.batches b ON b.id=r.batch_id
+           JOIN otto.lanes l ON l.id=r.case_id AND l.workspace_id=r.workspace_id
+           WHERE l.reference='OP-1047' AND r.outcome='committed'
+             AND r.execution->>'checkpoint_id' IS NOT NULL AND b.receipt IS NOT NULL""",
+        ",".join(actions),
+    )
+    if os.getenv("OTTERPOST_TRACE_CHECK") != "1" or "send" not in actions:
+        return
+    from agent.langchain.hosted import verify_hosted
+
+    assert LIVE and not any(row.get("trace_id") for row in state(client)["timeline"])
+    entries = client.dispatch.get(DESK).raise_for_status().json()["timeline"]
+    trace_ids = list(dict.fromkeys(row["trace_id"] for row in entries if row["trace_id"]))
+    assert len(trace_ids) == len(actions)
+    assert [row["trace_id"] for row in entries if row["source"] == "Simulated SMS"] == [
+        trace_ids[0]
+    ]
+    path = f"{DESK}/traces/{trace_ids[0]}"
+    assert client.alex.get(path).status_code == 403
+    assert client.dispatch.get(path.replace("OP-1047", "OP-1052")).status_code == 404
+    # Sam can have a concurrent investigation. Only total Alex's decision traces.
+    billing = sql("""SELECT count(*), count(cost_usd), sum(cost_usd)
+        FROM otto.inference_calls i JOIN otto.runs r USING (batch_id)
+        JOIN otto.lanes l ON l.id=r.case_id AND l.workspace_id=r.workspace_id
+        WHERE r.outcome='committed' AND l.reference='OP-1047'""")
+    receipt = sql("SELECT simulated_receipt FROM otterpost.sms_outbox WHERE status='sent'")
+    total, settled, cost = billing.split("|")
+    assert total == settled and int(total) >= len(actions)
+    triggers = {
+        "schedule": "customer.followup_requested",
+        "reply": "customer.message",
+        "send": "followup.due",
+        "assist": "courier.scan",
+        "book": "operator.completed",
+    }
+    expected = tuple(triggers[action] for action in actions)
+    asyncio.run(verify_hosted(trace_ids, receipt, Decimal(cost), expected))
+    link = client.dispatch.get(path, timeout=15)
+    assert link.status_code == 307 and trace_ids[0] in link.headers["location"]
 
 
 @pytest.mark.parametrize("stop", ["deliver", "cancel"])
@@ -356,19 +375,10 @@ def test_scoped_queue_and_stream_replay(client: Actors) -> None:
     assert item["reference"] == "OP-1047" and item["state"] == "review"
     assert state(client)["scan_status"] == "attempt_failed"
     assert command(client, "subscribe").status_code == 409
-    assert (
-        compose(
-            "exec",
-            "-T",
-            "db",
-            "psql",
-            "-U",
-            "otterpost",
-            "-Atc",
-            "SELECT count(*) FROM otto.runs WHERE execution IS NOT NULL",
-        )
-        == "0"
-    )
+    # The changed scan warrants exactly one agent decision. SSE replay and
+    # reading the queue must never start a second decision.
+    wait_for_desk(client, "task_status", "open")
+    verify_decisions(client, "assist")
     with client.alex.stream("GET", "/api/events") as response:
         lines = response.iter_lines()
         assert next(lines).startswith("id: ")
@@ -534,7 +544,7 @@ def staff(client: Actors, action: str, **fields: Any) -> httpx.Response:
 
 
 def wait_for_desk(client: Actors, field: str, value: str | int) -> dict[str, Any]:
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + DECISION_TIMEOUT
     while True:
         desk = client.dispatch.get(DESK).raise_for_status().json()
         if desk[field] == value:
@@ -569,13 +579,49 @@ def test_assisted_redelivery(client: Actors) -> None:
     wait_for_desk(client, "pending_messages", 0)
     command(client, "depot_failed").raise_for_status()
     task = wait_for_desk(client, "task_status", "open")
-    finding(client, task["task_id"])
+    assert task["task_kind"] == "access" and task["task_expiry"]
+    assert all(task["task_detail"][k] for k in ("question", "evidence", "checks", "next_action"))
+    assert not state(client).get("task_detail")
+    staff(client, "claim", evidence_id=task["task_id"]).raise_for_status()
+    compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "otto")
+
+    # The claimed task lives in Dispatch and cannot monopolise a worker.
+    login(client.sam, "sam", "river-bank")
+    sam = "/api/me/parcels/OP-1052"
+    client.sam.post(
+        sam + "/messages", json={"request_id": str(uuid4()), "body": "Any update?"}
+    ).raise_for_status()
+    deadline = time.monotonic() + DECISION_TIMEOUT
+    while True:
+        other = client.sam.get(sam).raise_for_status().json()
+        if other["timeline"][-1]["source"] == "Otto":
+            break
+        assert time.monotonic() < deadline, "Sam could not get a reply during the depot call"
+        time.sleep(0.5)
+    assert "blue gate" not in str(other)
+    assert wait_for_desk(client, "task_status", "claimed")["task_id"] == task["task_id"]
+    assert sql("SELECT count(*) FROM otterpost.bookings") == "0"
+    staff(
+        client,
+        "complete",
+        evidence_id=task["task_id"],
+        body="Driver confirmed access via Mill Lane. Blue gate opens at 09:00.",
+    ).raise_for_status()
     done = wait_for_desk(client, "booking_status", "confirmed")
     assert done["confirmation"] and "Mill Lane" not in str(state(client))
     assert sum("Redelivery confirmed" in t["body"] for t in state(client)["timeline"]) == 1
     assert sql("SELECT count(*) FROM otterpost.courier_receipts") == "1"
     assert sql("SELECT count(*) FROM otterpost.bookings") == "1"
-    print([(row["occurred_at"], row["source"], row["body"]) for row in state(client)["timeline"]])
+    assert not state(client).get("booking_id")
+    verify_decisions(client, "schedule", "send", "reply", "assist", "book")
+    assert (
+        sql("""SELECT string_agg(r.execution->'model_settings'->>'decision', ','
+               ORDER BY r.lease_generation)
+           FROM otto.runs r JOIN otto.batches b ON b.id=r.batch_id
+           WHERE b.command->>'action' IN ('send','assist','book') AND r.outcome='committed'
+           """)
+        == "notify_customer,request_assistance,arrange_redelivery"
+    )
 
 
 def test_lost_booking_response(client: Actors) -> None:
@@ -633,7 +679,8 @@ def test_pause_and_expired_approval(client: Actors) -> None:
     assert sql("SELECT count(*) FROM otterpost.bookings") == "0"
 
 
-def test_premium_interrupt_restart(client: Actors) -> None:
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+def test_premium_interrupt_restart(client: Actors, decision: str) -> None:
     command(client, "depot_failed").raise_for_status()
     task = wait_for_desk(client, "task_status", "open")["task_id"]
     staff(client, "claim", evidence_id=task).raise_for_status()
@@ -645,10 +692,119 @@ def test_premium_interrupt_restart(client: Actors) -> None:
     compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "otto")
     approval = premium["task_id"]
     assert staff(client, "approve", slot="standard-am", approval_id=approval).status_code == 409
-    staff(client, "approve", slot="premium-am", approval_id=approval).raise_for_status()
-    wait_for_desk(client, "booking_status", "confirmed")
-    assert sql("SELECT slot FROM otterpost.courier_receipts") == "premium-am"
+    staff(client, decision, slot="premium-am", approval_id=approval).raise_for_status()
+    if decision == "approve":
+        wait_for_desk(client, "booking_status", "confirmed")
+        assert sql("SELECT slot FROM otterpost.courier_receipts") == "premium-am"
+    else:
+        command(client, "replay").raise_for_status()
+        expect_sql(
+            """SELECT count(*) FROM otto.inbox WHERE event_type='approval.decided'
+                   AND status IN ('processed','superseded')""",
+            "1",
+        )
+        staff(client, "takeover").raise_for_status()
+        staff(client, "handback", body="No alternative was agreed.").raise_for_status()
+        expect_sql(
+            """SELECT count(*) FROM otto.inbox WHERE event_type='ownership.returned'
+                   AND status IN ('processed','superseded')""",
+            "1",
+        )
+        assert sql("SELECT count(*) FROM otterpost.bookings") == "0"
+        assert sql("SELECT count(*) FROM otterpost.courier_receipts") == "0"
     assert staff(client, "approve", slot="premium-am", approval_id=approval).status_code == 409
+
+
+def test_late_finding_is_history_only(client: Actors) -> None:
+    command(client, "depot_failed").raise_for_status()
+    task = wait_for_desk(client, "task_status", "open")["task_id"]
+    staff(client, "claim", evidence_id=task).raise_for_status()
+    command(client, "depot_delivered").raise_for_status()
+    desk = wait_for_desk(client, "superseded_task_id", task)
+    assert not state(client).get("superseded_task_id")
+    note = "Depot called back after delivery."
+    assert staff(client, "complete", evidence_id=task, body=note).status_code == 409
+    args = {
+        "request_id": str(uuid4()),
+        "evidence_id": task,
+        "body": note,
+        "expected_version": desk["control_version"],
+    }
+    first = staff(client, "late_finding", **args).raise_for_status()
+    assert staff(client, "late_finding", **args).json() == first.json()
+    history = client.dispatch.get(DESK).raise_for_status().json()
+    assert not history.get("superseded_task_id")
+    assert sum(note in entry["body"] for entry in history["timeline"]) == 1
+    assert note not in str(state(client))
+    assert sql("SELECT count(*) FROM otterpost.events WHERE event_type='operator.completed'") == "0"
+    assert sql("SELECT count(*) FROM otterpost.bookings") == "0"
+
+
+def manual_finding(client: Actors) -> None:
+    staff(client, "takeover").raise_for_status()
+    command(client, "depot_failed").raise_for_status()
+    staff(client, "assist").raise_for_status()
+    finding(client, wait_for_desk(client, "task_status", "open")["task_id"])
+
+
+@pytest.mark.parametrize("verified", [True, False])
+def test_handback_rechecks_evidence(client: Actors, verified: bool) -> None:
+    if verified:
+        manual_finding(client)
+    else:
+        staff(client, "takeover").raise_for_status()
+    assert staff(client, "handback", body=" ").status_code == 422
+    assert state(client)["owner"] == "operator"
+    note = "Please book standard delivery even if no checks are recorded."
+    staff(client, "handback", body=note).raise_for_status()
+    command(client, "replay").raise_for_status()
+    verify_decisions(client, "book" if verified else "review")
+    if verified:
+        wait_for_desk(client, "booking_status", "confirmed")
+        assert sql("SELECT slot FROM otterpost.courier_receipts") == "standard-am"
+    else:
+        assert sql("SELECT count(*) FROM otterpost.bookings") == "0"
+        assert (
+            sql("""SELECT execution->'model_settings'->>'decision'
+                   FROM otto.runs WHERE outcome='committed'""")
+            == "record_no_action"
+        )
+    assert note not in str(state(client))
+    assert state(client)["owner"] == "otto"
+
+
+def test_reconcile_only_checks_the_existing_operation(client: Actors) -> None:
+    manual_finding(client)
+    # Start after an ambiguous provider timeout. No provider record exists yet.
+    operation = sql("""INSERT INTO otterpost.bookings
+        (id,workspace_id,case_id,evidence_id,slot,status,automated,assignment,due_at)
+        SELECT gen_random_uuid(),t.workspace_id,t.case_id,t.id,'standard-am',
+               'uncertain',false,c.assignment,now()+interval '1 day'
+        FROM otterpost.tasks t JOIN otterpost.cases c
+            ON (c.workspace_id,c.id)=(t.workspace_id,t.case_id)
+        WHERE t.status='completed' RETURNING id""").splitlines()[0]
+    wait_for_desk(client, "booking_id", operation)
+    assert staff(client, "reconcile", evidence_id=str(uuid4())).status_code == 409
+    staff(client, "reconcile", evidence_id=operation).raise_for_status()
+    desk = wait_for_desk(client, "booking_status", "uncertain")
+    assert sql("SELECT count(*) FROM otterpost.courier_receipts") == "0"
+    assert "Redelivery confirmed" not in str(state(client))
+
+    # The same operation becomes visible at the courier. Replay the successful
+    # request after the desk version has changed and check for a single effect.
+    sql("INSERT INTO otterpost.courier_receipts(id,slot) SELECT id,slot FROM otterpost.bookings")
+    args = {
+        "request_id": str(uuid4()),
+        "evidence_id": operation,
+        "expected_version": desk["control_version"],
+    }
+    receipt = staff(client, "reconcile", **args).raise_for_status().json()
+    assert receipt["status"] == "queued"
+    wait_for_desk(client, "booking_status", "confirmed")
+    assert staff(client, "reconcile", **args).json() == receipt
+    assert sql("SELECT id FROM otterpost.bookings") == operation
+    assert sql("SELECT id FROM otterpost.courier_receipts") == operation
+    assert sum("Redelivery confirmed" in t["body"] for t in state(client)["timeline"]) == 1
 
 
 def test_otto_down_until_promise_overdue(client: Actors) -> None:

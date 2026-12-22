@@ -8,7 +8,9 @@ from otterpost.agent.langchain.models import AgentSettings
 from otterpost.agent.langchain.traces import resolve_project_id
 
 
-async def verify_hosted(trace_ids: list[str], receipt: str, cost: Decimal) -> None:
+async def verify_hosted(
+    trace_ids: list[str], receipt: str, cost: Decimal, expected_triggers: tuple[str, ...]
+) -> None:
     """Wait for ingestion, then compare hosted metadata and feedback with Postgres."""
     settings = AgentSettings()
     assert settings.langsmith_tracing and settings.langsmith_api_key
@@ -55,26 +57,27 @@ async def verify_hosted(trace_ids: list[str], receipt: str, cost: Decimal) -> No
             assert run.inputs == {} and run.outputs == {"result": "staged"}
             assert run.is_root
             assert all(
-                s not in str(run)
+                s.casefold() not in str(run).casefold()
                 for s in (
                     "Private sentinel",
                     "Where’s my parcel",
                     "Text me only",
                     "OP-1047",
                     "Alex Morgan",
+                    "blue gate",
+                    "Mill Lane",
                     "sk-or-",
                     "lsv2_",
                 )
             )
             assert run.metadata
             metadata.append(run.metadata)
-        assert [m["trigger"] for m in metadata] == [
-            "customer.followup_requested",
-            "customer.message",
-        ]
-        assert metadata[0]["thread_id"] == metadata[1]["thread_id"]
+        assert tuple(m["trigger"] for m in metadata) == expected_triggers
+        assert len({m["thread_id"] for m in metadata}) == 1
         assert sum(Decimal(m["cost_usd"]) for m in metadata) == cost
         assert all(m["input_tokens"] > 0 and m["output_tokens"] > 0 for m in metadata)
-        print(f"Verified two metadata-only traces, receipt feedback and USD {cost} of inference.")
+        print(
+            f"Verified {len(runs)} metadata-only traces, receipt feedback and USD {cost} of inference."
+        )
     finally:
         await asyncio.to_thread(client.close)

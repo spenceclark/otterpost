@@ -5,7 +5,7 @@ permissions:
 jobs:
   local-demo:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       COMPOSE_PROJECT_NAME: otterpost_ci_check
       COURIER_WEBHOOK_SECRET: otterpost-disposable-integration-only-key
@@ -59,9 +59,12 @@ jobs:
           COMPOSE_PROFILES: otto
           OTTO_ENABLED: "true"
           OTTERPOST_E2E: "1"
+          OTTERPOST_PHASE3A: "1"
         run: |
           docker compose up --build --wait --wait-timeout 120
           uv run pytest evals
+          npm --prefix web test -- phase3a.spec.ts
+          docker compose run --rm --no-deps migrate /db/reset-demo.sql
           npm --prefix web test -- demo.spec.ts
       - if: always()
         run: |
