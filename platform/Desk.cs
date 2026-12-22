@@ -25,6 +25,10 @@ public class Parcel
     [JsonIgnore] public Guid Workspace { get; set; }
     [JsonIgnore] public Guid Id { get; set; }
     [JsonIgnore] public Guid Shipment { get; set; }
+    [JsonIgnore] public Guid CustomerId { get; set; }
+    [JsonIgnore] public string SmsEnrollment { get; set; } = "";
+    [JsonIgnore] public string? SmsChannel { get; set; }
+    [JsonIgnore] public bool SmsEnrolled { get; set; }
     [JsonIgnore] public Guid? RequestEvent { get; set; }
     [JsonIgnore] public Guid? PromiseTrace { get; set; }
     [JsonIgnore] public long Assignment { get; set; }
@@ -42,12 +46,19 @@ public class Parcel
     public DateTime? ScanAt { get; set; }
     public bool TrackingUncertain { get; set; }
     public bool SmsConsent { get; set; }
+    public string SmsMode { get; set; } = "simulated";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? SmsContact { get; set; }
+    public string? SmsStatus { get; set; }
+    public bool SmsOptedOut { get; set; }
+    public bool SmsClarification { get; set; }
+    public bool CanReleaseSms { get; set; }
     public DateTime? DueAt { get; set; }
     public string? Status { get; set; }
     public DateTime? FiredAt { get; set; }
     public long Generation { get; set; }
     public bool CanRequestDelay => !SmsConsent && CanPlan && Minutes.Any(Eligible);
-    public bool CanPlan => DeliveredAt == null && ScanStatus == "out_for_delivery" && !TrackingUncertain && Status is null or "cancelled";
+    public bool CanPlan => SmsEnrolled && !SmsOptedOut && SmsMode != "disabled" && DeliveredAt == null
+        && ScanStatus == "out_for_delivery" && !TrackingUncertain && Status is null or "cancelled";
     public static readonly int[] Minutes = [15, 30, 45, 60];
     public bool Eligible(int m) => Eta.AddMinutes(m) >= ClockAt.AddMinutes(5) && Eta.AddMinutes(m) <= ClockAt.AddDays(7);
     public long PendingMessages { get; set; }
@@ -82,6 +93,8 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
         SELECT c.workspace_id AS workspace,c.id,c.shipment_id AS shipment,c.control_version,c.owner,c.assignment,
           c.request_event,c.sms_consent,c.review_reason,c.dispute_open,c.dispute_resolved_at,c.resolved_at,
           w.clock_at,w.paused,s.reference,s.eta,s.scan_at,
+          s.customer_id,c.sms_enrollment,o.status AS sms_status,o.channel AS sms_channel,
+          EXISTS(SELECT FROM sms_optouts so WHERE so.workspace_id=c.workspace_id AND so.customer_id=s.customer_id) AS sms_opted_out,
           s.scan_status,s.delivered_at,a.display_name AS customer_name,f.status,f.due_at,f.fired_at,
           coalesce(f.generation,0) AS generation,f.trace_id AS promise_trace,
           coalesce(c.review_reason='conflict' AND s.delivered_at IS NULL,false) AS tracking_uncertain,
@@ -105,6 +118,7 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
         JOIN tracking t ON (t.workspace_id,t.shipment_id)=(s.workspace_id,s.id)
         JOIN accounts a ON (a.workspace_id,a.id)=(s.workspace_id,s.customer_id)
         LEFT JOIN commitments f ON (f.workspace_id,f.case_id)=(c.workspace_id,c.id)
+        LEFT JOIN sms_outbox o ON (o.workspace_id,o.commitment_id,o.generation)=(f.workspace_id,f.id,f.generation)
         LEFT JOIN tasks h ON h.workspace_id=c.workspace_id AND h.case_id=c.id AND h.status IN ('open','claimed','approved')
         LEFT JOIN LATERAL (SELECT id,finding,version FROM tasks WHERE workspace_id=c.workspace_id AND case_id=c.id
           AND status='completed' AND kind='access'
@@ -118,6 +132,8 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
     {
         var p = await db.QueryFirstOrDefaultAsync<Parcel>(Query + " AND s.reference=@reference ORDER BY c.resolved_at DESC NULLS FIRST,c.id DESC LIMIT 1" + (write ? " FOR UPDATE OF c" : ""), new { actor.Workspace, actor.Role, actor.Id, reference }) ?? throw new Problem(404, "Parcel not found.");
         p.AutomationEnabled = Enabled && !p.Paused;
+        p.SmsMode = Sms.Mode;
+        p.SmsEnrolled = Sms.Mode == "simulated" || p.CustomerId == Sms.CustomerId;
         return p;
     }
     async Task<Parcel> Snapshot(Actor actor, string reference)
@@ -126,6 +142,19 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
         await using var tx = await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
         var p = await Get(actor, reference);
         var staff = actor.Role == "operator";
+        if (p.SmsEnrolled)
+        {
+            // Sam's two fixtures share the same simulated phone.
+            p.SmsContact = Sms.Mode == "simulated" && p.CustomerId == Guid.Parse("20000000-0000-4000-8000-000000000002")
+                ? "•••• 1052" : Sms.MaskedContact;
+            if (!staff && p.DeliveredAt == null && p.ResolvedAt == null)
+                p.SmsClarification = await db.ExecuteScalarAsync<bool>("""
+                    SELECT EXISTS(SELECT FROM sms_inbound WHERE workspace_id=@Workspace AND customer_id=@CustomerId
+                      AND enrollment_id=@EnrollmentId AND status='pending')
+                    """, new { p.Workspace, p.CustomerId, Sms.EnrollmentId });
+            if (staff && p.SmsStatus == "pending" && Sms.Mode == "live")
+                p.CanReleaseSms = await Releasable(p) != null;
+        }
         p.Timeline = (await db.QueryAsync<Entry>(ActivityQuery + " ORDER BY t.sequence", new { p.Workspace, p.Id, staff })).ToList();
         if (staff) p.TaskDetail = Policy.DescribeTask(p);
         else
@@ -141,6 +170,9 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
         var due = p.Status is "scheduled" or "queued" ? p.DueAt : p.Eta;
         QueueItem Result(string state, string action, DateTime? deadline = null) => new(p.Reference, p.CustomerName, p.Owner, state, action, deadline);
         if (p.BookingStatus == "uncertain") return Result("failed", "Check the existing courier booking");
+        if (p.SmsStatus == "uncertain") return Result("failed", "Check SMS status before contacting the customer");
+        if (p.SmsStatus == "failed" && p.DeliveredAt == null) return Result("failed", "Review failed SMS");
+        if (p.SmsStatus == "pending" && p.SmsChannel == "twilio") return Result("review", "Review queued SMS", due);
         if (p.DisputeOpen) return Result("review", "Review disputed delivery");
         if (p.ReviewReason == "conflict") return Result("review", "Check conflicting scans");
         if (p.DeliveredAt != null) return Result("resolved", p.DisputeResolvedAt != null ? "Delivery review closed" : "Delivered");
@@ -177,7 +209,7 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
         app.MapPost("/api/me/parcels/{reference}/messages", async (Desk d, HttpContext ctx, string reference, TextInput x) =>
             Results.Json(await d.Web(ctx, reference, "customer", new(x.RequestId, "customer.message", Body: x.Body)), statusCode: 202)).Produces<Receipt>(202);
         app.MapPost("/api/me/parcels/{reference}/commands", async (Desk d, HttpContext ctx, string reference, Input x) =>
-            await d.Web(ctx, reference, "customer", x, "subscribe", "cancel", "sms_reply"));
+            await d.Web(ctx, reference, "customer", x, "subscribe", "cancel", "sms_reply", "sms_stop", "sms_select"));
         app.MapPost("/api/demo/parcels/{reference}/commands", async (Desk d, HttpContext ctx, string reference, Input x) =>
             await d.Web(ctx, reference, "operator", x, "depot_failed", "depot_delivered", "partner_delivered", "advance", "deliver", "before_restart", "next_poll", "morning_review", "replay", "expire", "past_check"));
         app.MapPost("/api/dispatch/parcels/{reference}/notes", async (Desk d, HttpContext ctx, string reference, TextInput x) =>
@@ -202,6 +234,6 @@ public sealed partial class Desk(NpgsqlConnection db, IConfiguration config, IHt
             Require(x.Action is "reply" or "schedule" or "send" or "review" or "assist" or "book" or "premium" or "failure", "Service action denied.", 403);
             return await Execute(Otto, reference, x);
         }
-        return await Web(ctx, reference, "operator", x, "reply", "schedule", "cancel", "send", "takeover", "handback", "pause", "resume", "claim", "complete", "book", "premium", "approve", "reject", "assist", "late_finding", "reconcile", "feedback", "reopen_dispute", "resolve_dispute");
+        return await Web(ctx, reference, "operator", x, "reply", "schedule", "cancel", "send", "release_sms", "takeover", "handback", "pause", "resume", "claim", "complete", "book", "premium", "approve", "reject", "assist", "late_finding", "reconcile", "feedback", "reopen_dispute", "resolve_dispute");
     }
 }

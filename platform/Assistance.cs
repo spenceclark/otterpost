@@ -32,7 +32,7 @@ public static class Policy
     public static bool ApprovalValid(long version, long proposal, DateTime clock, DateTime expiry, string? slot, string? approvedSlot, Guid? reviewer) =>
         version == proposal && clock < expiry && slot == approvedSlot && reviewer != null;
     public static bool Sendable(Parcel p, bool automated, long assignment) =>
-        p.SmsConsent && p.Fresh && !p.TrackingUncertain && p.DeliveredAt == null && p.Status == "queued" && p.DueAt <= p.ClockAt
+        p.SmsConsent && !p.SmsOptedOut && p.Fresh && !p.TrackingUncertain && p.DeliveredAt == null && p.Status == "queued" && p.DueAt <= p.ClockAt
         && (!automated || p.AutomationEnabled && p.Owner == "otto" && p.Assignment == assignment);
 }
 public sealed partial class Desk

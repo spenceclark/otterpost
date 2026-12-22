@@ -86,7 +86,8 @@ public sealed partial class Desk
         var name = actor.Name;
         string Text() => !string.IsNullOrWhiteSpace(x.Body) ? x.Body : throw new Problem(422, "Enter a message.");
         var result = "accepted";
-        if (action is "customer.message" or "sms_reply" or "subscribe" or "reply" or "assist" or "takeover" or "handback" or "premium" or "book")
+        Guid? submission = null;
+        if (action is "customer.message" or "subscribe" or "reply" or "assist" or "takeover" or "handback" or "premium" or "book")
             Require(p.DeliveredAt == null || DispatchPolicy.AllowsAfterDelivery(p, action), "Investigation closed.");
         switch (action)
         {
@@ -95,17 +96,19 @@ public sealed partial class Desk
             case "resolve_dispute":
                 await Dispute(p, action == "reopen_dispute", actor, r, Text()); break;
             case "operator.note": await Record(p, "Private note · " + name, Text(), true, r); break;
-            case "customer.message":
             case "sms_reply":
-                bool sms = action == "sms_reply";
-                if (sms) Require(p.Status == "sent", "No simulated SMS conversation.");
-                await Record(p, sms ? name + " · SMS" : name, Text(), false, r);
-                await Event(p, "customer.message", actor, x.RequestId, new { body = Text(), channel = sms ? "sms" : "web" }, r);
+            case "sms_select":
+            case "sms_stop":
+                result = await SmsCommand(p, x, actor, r);
+                break;
+            case "customer.message":
+                await Record(p, name, Text(), false, r);
+                await Event(p, "customer.message", actor, x.RequestId, new { body = Text(), channel = "web" }, r);
                 break;
             case "subscribe":
                 Require(p.CanRequestDelay, "No eligible check.");
                 await Bump(p);
-                await db.ExecuteAsync("UPDATE cases SET sms_consent=true,request_event=@r WHERE workspace_id=@Workspace AND id=@Id", new { p.Id, p.Workspace, r });
+                await db.ExecuteAsync("UPDATE cases SET sms_consent=true,request_event=@r,sms_enrollment=@EnrollmentId WHERE id=@Id AND workspace_id=@Workspace", new { p.Id, p.Workspace, r, Sms.EnrollmentId });
                 const string body = "Text me only if my parcel is still late.";
                 await Record(p, name, body, false, r);
                 await Event(p, "customer.followup_requested", actor, x.RequestId, new { body }, r);
@@ -116,7 +119,7 @@ public sealed partial class Desk
                 await Cancel(p, "You cancelled the check. The delay text has been cancelled.");
                 break;
             case "schedule":
-                Require(p.SmsConsent && p.CanPlan && Parcel.Minutes.Any(m => p.Eligible(m) && p.Eta.AddMinutes(m) == x.DueAt)
+                Require(p.SmsConsent && p.SmsEnrollment == Sms.EnrollmentId && p.CanPlan && Parcel.Minutes.Any(m => p.Eligible(m) && p.Eta.AddMinutes(m) == x.DueAt)
                     && (!service || x.EvidenceId == p.RequestEvent), "Consent or deadline changed.");
                 await Bump(p);
                 var time = await db.ExecuteScalarAsync<DateTime>("""
@@ -129,14 +132,16 @@ public sealed partial class Desk
                 await Record(p, name, $"I’ll check again at {Wire.Time(time)} and text you if it still hasn’t arrived. You can close this window.", false, r, service ? x.TraceId : null);
                 break;
             case "send":
-                Require(p.Status == "scheduled" && p.FiredAt != null && p.SmsConsent && p.Generation == x.Generation && p.DeliveredAt == null && !p.TrackingUncertain);
+                Require(p.SmsEnrolled && !p.SmsOptedOut && p.SmsMode != "disabled" && p.SmsEnrollment == Sms.EnrollmentId &&
+                    p.Status == "scheduled" && p.FiredAt != null && p.SmsConsent && p.Generation == x.Generation && p.DeliveredAt == null && !p.TrackingUncertain);
                 await Bump(p);
-                await db.ExecuteAsync("""
-                    WITH f AS (UPDATE commitments SET status='queued' WHERE workspace_id=@Workspace AND case_id=@Id RETURNING *)
-                    INSERT INTO sms_outbox(workspace_id,commitment_id,generation,body,status,automated,assignment)
-                    SELECT workspace_id,id,generation,@message,'pending',@service,@Assignment FROM f
-                    """, new { p.Workspace, p.Id, p.Assignment, service, message = $"OtterPost: {p.Reference} is still on its way. Is there anything the driver should know?" });
+                await QueueSms(p, service);
                 await Record(p, name, "Delay text queued.", true, r, service ? x.TraceId : null); result = "queued"; break;
+            case "release_sms":
+                Require(actor.Role == "operator" && x.Generation == p.Generation && x.Body == null);
+                submission = await ReserveSms(p, actor, r);
+                result = "queued";
+                break;
             case "reply": await Record(p, name, Text(), false, r, service ? x.TraceId : null); break;
             case "takeover":
             case "handback":
@@ -181,6 +186,9 @@ public sealed partial class Desk
         await db.ExecuteAsync("UPDATE web_requests SET result=@json::jsonb WHERE receipt_id=@r AND workspace_id=@Workspace",
             new { r, p.Workspace, json = JsonSerializer.Serialize(response, Wire.Json) });
         await tx.CommitAsync();
+        // The receipt, arm and uncertain state are durable before any I/O. A
+        // replay returns above without submitting the original message again.
+        if (submission.HasValue) await SubmitReservedSms(submission.Value);
         return response;
     }
 
@@ -193,7 +201,7 @@ public sealed partial class Desk
           UPDATE bookings SET status='suppressed' WHERE workspace_id=@Workspace AND case_id=@Id AND automated AND status='pending';
           WITH stale AS (UPDATE sms_outbox o SET status='suppressed' FROM commitments f
             WHERE f.workspace_id=@Workspace AND f.case_id=@Id AND f.workspace_id=o.workspace_id AND f.id=o.commitment_id
-             AND o.status='pending' AND o.automated RETURNING o.commitment_id)
+             AND o.status='pending' AND (o.automated OR o.channel='twilio') RETURNING o.commitment_id)
           UPDATE commitments SET status='scheduled' WHERE workspace_id=@Workspace AND id IN (SELECT commitment_id FROM stale)
           """, new { p.Workspace, p.Id, owner });
         await Record(p, actor.Name, (owner == "operator" ? "Dispatch took ownership. Pending automation superseded." : "Returned to Otto.") + " " + note, true, r);

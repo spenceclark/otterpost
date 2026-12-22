@@ -4,6 +4,7 @@ public interface ISmsGateway
 {
     string Mode { get; } // simulated, disabled (inbound only), live
     Guid CustomerId { get; }
+    string EnrollmentId { get; }
     string MaskedContact { get; }
     int DailySegments { get; }
     Guid? ArmId { get; }
@@ -21,6 +22,7 @@ public sealed class SimulatedMailbox : ISmsGateway
 {
     public string Mode => "simulated";
     public Guid CustomerId => Guid.Empty;
+    public string EnrollmentId => "simulated";
     public string MaskedContact => "•••• 1047";
     public int DailySegments => 0;
     public Guid? ArmId => null;
