@@ -113,14 +113,18 @@ class Work:
 
 
 async def claim(db: Connection) -> Work | None:
-    # Only the head may wake a case. Never overtake a retry or extend a recovered batch.
+    # Recover a started batch first. Otherwise an approval resume or assignment
+    # change must not wait behind a burst of chat on the ordinary thread.
     ready = await db.execute(
         """SELECT c.workspace_id, c.id AS case_id, c.lease_generation,c.reference,i.case_version,b.command,b.failures,i.batch_id, i.id AS head
            FROM otto.lanes c
            CROSS JOIN LATERAL (
                SELECT id,batch_id,received_at,event_type,case_version FROM otto.inbox
                WHERE workspace_id=c.workspace_id AND case_id=c.id
-                 AND status IN ('pending','claimed') ORDER BY arrival LIMIT 1
+                 AND status IN ('pending','claimed')
+               ORDER BY (batch_id IS NOT NULL) DESC,
+                        (event_type IN ('approval.decided','ownership.returned')) DESC,
+                        arrival LIMIT 1
            ) i
            LEFT JOIN otto.batches b
              ON (b.workspace_id,b.case_id,b.id)=(c.workspace_id,c.id,i.batch_id)
@@ -169,11 +173,13 @@ async def claim(db: Connection) -> Work | None:
             "INSERT INTO otto.batches (workspace_id,case_id,id,status) VALUES (%s,%s,%s,'running')",
             (*ids, batch_id),
         )
+        # Keep the selected head even when a control event jumped the queue.
+        # Only consecutive chat messages after that head may join this batch.
         cursor = await db.execute(
             """SELECT id,actor_id,event_type,received_at,assignment FROM otto.inbox
                WHERE workspace_id=%s AND case_id=%s AND status='pending'
-               ORDER BY arrival LIMIT %s""",
-            (*ids, MAX_MESSAGES),
+               ORDER BY (id=%s) DESC,arrival LIMIT %s""",
+            (*ids, row["head"], MAX_MESSAGES),
         )
         candidates = await cursor.fetchall()
         head = candidates[0]

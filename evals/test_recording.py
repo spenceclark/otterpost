@@ -692,7 +692,27 @@ def test_premium_interrupt_restart(client: Actors, decision: str) -> None:
     compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "otto")
     approval = premium["task_id"]
     assert staff(client, "approve", slot="standard-am", approval_id=approval).status_code == 409
+    # Hold this fixture's case lease so both events reach the real subscriber
+    # before either can run. The reply must stay on the ordinary chat thread.
+    sql("UPDATE otto.lanes SET lease_until=now()+interval '1 minute' WHERE reference='OP-1047'")
+    client.alex.post(
+        PARCEL + "/messages", json={"request_id": str(uuid4()), "body": "Any news?"}
+    ).raise_for_status()
     staff(client, decision, slot="premium-am", approval_id=approval).raise_for_status()
+    expect_sql(
+        """SELECT string_agg(event_type, ',' ORDER BY arrival) FROM otto.inbox
+               WHERE status='pending'""",
+        "customer.message,approval.decided",
+    )
+    sql("UPDATE otto.lanes SET lease_until=NULL WHERE reference='OP-1047'")
+    expect_sql(
+        """SELECT string_agg(i.event_type, ',' ORDER BY r.lease_generation)
+               FROM otto.inbox i JOIN otto.runs r USING(workspace_id,case_id,batch_id)
+               WHERE i.event_type IN ('customer.message','approval.decided')
+                 AND r.outcome IN ('committed','superseded')""",
+        "approval.decided,customer.message",
+    )
+    assert state(client)["pending_messages"] == 0
     if decision == "approve":
         wait_for_desk(client, "booking_status", "confirmed")
         assert sql("SELECT slot FROM otterpost.courier_receipts") == "premium-am"

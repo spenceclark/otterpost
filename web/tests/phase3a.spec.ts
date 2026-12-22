@@ -29,6 +29,9 @@ test("Dispatch returns one verified finding and keeps a superseded call private"
   await button("Return to Otto").click();
   await button("Private only").click();
   await expect(activity.getByText(reason)).toBeVisible();
+  const review = /No action due\.|Tracking needs refreshing\./;
+  await expect(activity.getByText(review)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText(review)).toHaveCount(0);
   await expect(activity.getByText("Your parcel has left the depot.")).toHaveCount(0);
   await button("Private only").click();
   await expect(activity.getByText("Your parcel has left the depot.")).toBeVisible();
@@ -40,6 +43,7 @@ test("Dispatch returns one verified finding and keeps a superseded call private"
   for (const item of await call.getByRole("definition").all()) await expect(item).not.toBeEmpty();
   await button("Claim depot call").click();
   await expect(button("Return finding")).toBeDisabled();
+  await desk.evaluate(() => window.scrollTo(0, 0));
   await desk.screenshot({ path: "test-results/phase3a-dispatch.png", fullPage: true });
   await desk.setViewportSize({ width: 390, height: 844 });
   expect(await desk.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
