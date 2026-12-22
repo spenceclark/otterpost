@@ -21,6 +21,7 @@ test("Alex requests a text, closes the tab and sees the saved promise", async ({
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByText("The gate is blue.")).toBeVisible();
   await expect(page.getByLabel("Message for Otto")).toHaveValue("");
+  await expect(page.getByRole("status")).toHaveText("Message queued for Otto");
   await page.screenshot({ path: "test-results/chat.png", fullPage: true });
   await page.close();
 
@@ -46,48 +47,38 @@ test("Alex requests a text, closes the tab and sees the saved promise", async ({
   const reopened = await context.newPage();
   await reopened.goto("/");
   await expect(reopened.getByText("The gate is blue.")).toHaveCount(1);
+  await expect(reopened.getByText(/Thanks, I’ve received your message/)).toHaveCount(1, { timeout: 10000 });
   await expect(reopened.getByText("Internal reference 82")).toHaveCount(0);
   await expect(reopened.getByRole("heading", { name: "Otto will check at 18:30" })).toBeVisible();
   await expect(reopened.getByText("Clock advanced to 18:20.")).toHaveCount(0);
   await reopened.getByRole("button", { name: "Cancel delay text" }).click();
   await expect(reopened.getByRole("heading", { name: "Delay text cancelled" })).toBeVisible();
-  await expect(reopened.getByRole("button", { name: "Turn delay text back on" })).toBeVisible();
+  await reopened.getByRole("button", { name: "Turn delay text back on" }).click();
+  await expect(reopened.getByRole("heading", { name: "Otto will check at 18:30" })).toBeVisible();
 });
 
-test("polling moves from a queued message to Otto’s reply and closes on delivery", async ({ page }) => {
-  // Keep transition timing independent of the worker's lease and batch intervals.
-  let step = 0;
-  const now = "2026-12-21T14:00:00Z";
-  const timeline = [
-    { sequence: 1, occurred_at: now, source: "Sam Patel", body: "Any update?" },
-    { sequence: 2, occurred_at: now, source: "Otto", body: "Your parcel is on its way." },
-    { sequence: 3, occurred_at: now, source: "Courier", body: "Delivery confirmed by the driver." },
-  ];
-  let writes = 0;
-  await page.route("**/api/me/parcels/**", route => {
-    if (route.request().method() !== "GET") {
-      writes++;
-      return route.abort();
-    }
-    return route.fulfill({ json: {
-      reference: "OP-1052", customer_name: "Sam Patel", control_version: 1, owner: "otto",
-      eta: "2026-12-21T19:00:00Z", clock_at: now, delivered_at: step === 2 ? now : null,
-      due_at: null, status: null, sms_consent: false, pending_messages: step === 0 ? 1 : 0,
-      timeline: timeline.slice(0, step + 1),
-    } });
-  });
+test("Sam receives a worker reply and the conversation closes on delivery", async ({ page, browser }) => {
   await page.setViewportSize({ width: 1220, height: 840 });
   await page.goto("/");
   await signIn(page, "sam", "river-bank");
-  await expect(page.getByRole("status")).toHaveText("Message queued for Otto");
-  step = 1;
-  await expect(page.getByText("Your parcel is on its way.")).toBeVisible();
+  await page.getByLabel("Message for Otto").fill("Any update?");
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByText(/The latest delivery estimate is 19:00/)).toBeVisible({ timeout: 10000 });
   await expect(page.getByText("Message queued for Otto")).toHaveCount(0);
+  await page.getByRole("button", { name: "Text me if it’s late" }).click();
+  await expect(page.getByRole("heading", { name: "Otto will check at 19:30" })).toBeVisible();
   await page.screenshot({ path: "test-results/desktop.png", fullPage: true });
-  step = 2;
+
+  const desk = await browser.newPage();
+  await desk.goto("/dispatch");
+  await signIn(desk, "dispatch", "mill-lane");
+  await desk.getByRole("button", { name: "OP-1052" }).click();
+  await desk.getByRole("button", { name: "Deliver at 19:29" }).click();
+  await expect(desk.getByText("Delivery confirmed by the driver.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Delivered" })).toBeVisible();
   await expect(page.getByLabel("Message for Otto")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Text me if it’s late" })).toHaveCount(0);
   await expect(page.getByText("Any update?")).toHaveCount(1);
-  expect(writes).toBe(0);
+  await expect(page.getByText("The gate is blue.")).toHaveCount(0);
+  await desk.close();
 });

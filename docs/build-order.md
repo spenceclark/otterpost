@@ -6,14 +6,23 @@ Start with the observable outcomes in [the recording story](../otterpost-spec.md
 
 The local build seeds an open case each for Alex and Sam. A scripted opt-in stores one check at ETA + 30 minutes. One Postgres transaction queues a due text, another rechecks eligibility and records a simulated receipt. The customer and Dispatch pages poll distinct views. Replacing the API preserves the sessions, clock and timeline.
 
-**Phase 1A is in place for the local demo.** The [typed contracts](../backend/otterpost/domain/contracts.py) define principal, case, event, plan and receipt fields. The [snapshot](../backend/otterpost/domain/promise.py) includes a control version. The local accounts and deadline policy are synthetic. Keep the demo on loopback.
+**Phase 1B runs locally with the offline harness.** The [typed contracts](../backend/otterpost/domain/contracts.py) define principal, case, event, plan and receipt fields. The [snapshot](../backend/otterpost/domain/promise.py) includes a control version. The local accounts and deadline policy are synthetic. Keep the demo on loopback.
 
-### Handoff to 1B
+### Current interfaces
 
 - `GET /api/session` returns the signed-in role, visible references and CSRF token. Resolve customer requests through `/api/me/parcels/{reference}` and operator requests through `/api/dispatch/parcels/{reference}`. Mutations require the session token in `X-CSRF-Token`. Consent and demo commands require the last observed `expected_version`.
 - `POST /api/me/parcels/{reference}/messages` accepts `request_id` and `body`. One transaction stores the request receipt, shared timeline entry and pending inbox event. The server-generated receipt ID doubles as the event ID. Retry identical content under the same request ID to recover that receipt. A conflicting reuse returns HTTP 409.
 - Dispatch notes are stored only in the restricted timeline and have no inbox event. Build agent context from shared entries and authorised facts. Keep the full operator snapshot out of prompts.
-- Start the next worker with pending events ordered by case sequence. Persist a stable batch ID before inference and validate the control version and lease generation on commit. The existing simulator processes only due texts. The plan and receipt types are contracts for the next worker, with no model invocation or checkpoint storage yet.
+- The customer and Dispatch views poll distinct snapshots. The `pending_messages` count includes queued and claimed web messages. Both pages show committed updates. Delivered cases accept private notes and close the customer composer.
+
+### Durable processing in 1B
+
+1. [Claim](../backend/otterpost/runtime/batches.py) selects one unlocked case with eligible work. The first web message opens a two-second window. Group at most 16 contiguous messages from that actor, stopping before a timer. Persist membership, a thread ID and a run marker before releasing the transaction.
+2. [Two workers](../backend/otterpost/runtime/worker.py) run the [scripted harness](../backend/otterpost/agent/harness.py) without a database connection. Each worker renews a 15-second lease every five seconds during a long call. The harness projects tracking facts and stages an acknowledgement, with limits of eight model turns, twelve tool calls and 90 seconds.
+3. [Commit](../backend/otterpost/runtime/commit.py) rechecks authority, expiry, lease generation, batch, control version and ordered event IDs. A reply or outbox intent and its completion markers commit together. Retries preserve the batch and start a fresh thread generation. Three failed planner attempts leave a Dispatch-only review entry.
+4. [Timer and outbox](../backend/otterpost/runtime/timers.py) work is separate from chat. A single occurrence per commitment generation enters the inbox. Cancelling and opting back in increments the generation. Dispatch checks consent, ownership, delivery and deadline again before writing a simulated receipt.
+
+The [recovery probe](../evals/runtime_probe.py) runs with the test API stopped. One container exits after claiming Alex’s work and committing Sam’s. Another forces lease expiry in Postgres and tests recovery. The normal stack stays running. The probe also checks failed plans, interrupted commits, stale occurrences and withdrawal after queueing.
 
 ## Recommended sequence
 
@@ -29,13 +38,13 @@ The local build seeds an open case each for Alex and Sam. A scripted opt-in stor
 
 ## Parallel work for the next iteration
 
-**Start 1B next.** Runtime owns the critical path. The agent and UI can develop against the 1A contracts and tests while the worker is being built. Wire up 1C only after the fenced commit exists.
+**Next up is 1C.** Keep the deterministic harness for CI. Add the live provider and checkpoint reconciliation behind the same worker contract. The current thread IDs identify sessions, but there are no LangGraph checkpoints yet. Only customer consent commands can create a follow-up today. Extend the commit policy before enabling model-proposed deadlines.
 
 | Stream | Can start independently | Integration dependency | Suggested ownership |
 | --- | --- | --- | --- |
-| Runtime | Design the crash tests and batch state transitions now | 1A identifiers and control version | `db/`, `runtime/`, Postgres adapter, migration test data |
-| Agent | Scripted tool contract, provider capability test, guidance, trace redaction now | 1A snapshot and proposed changes, then 1B commit and recovery | `agent/`, `skills/`, model adapter, agent tests |
-| API and web | Separate the two page components now. Build login, chat and queue against fixture responses | 1A actor and read contracts, then inbox and timeline | `api/`, `web/`, browser tests |
+| Runtime | Reconcile checkpoint state and business commits | 1B run markers and thread generations | `db/`, `runtime/`, Postgres adapter, migration test data |
+| Agent | Deep Agents, provider capability tests, guidance, trace redaction | 1B harness, commit checks and recovery | `agent/`, `skills/`, model adapter, agent tests |
+| API and web | Expose run outcomes and support changing check times | Committed timeline and snapshot | `api/`, `web/`, browser tests |
 | Courier and SMS | Build deterministic HTTP doubles and inject duplicate scans and uncertain sends now | Event and receipt shapes, then 1B intake and outbox | New adapter modules and `simulation/` subpackages |
 | Evaluation | Add ordered stories and graders for crashes, silence and customer isolation now | Real runner and channel receipts for full replay | `evals/`, scenario-specific tests, CI |
 
@@ -43,9 +52,11 @@ Paths in the table for Python packages are relative to `backend/otterpost/`. One
 
 ## One checkout or multiple worktrees
 
-**One checkout** works for disjoint edits such as guidance, a new courier stub, a browser component and a scenario fixture. Share one running stack for read-only checks. Run state-changing scenarios serially. Split `web/src/main.tsx` into customer and Dispatch files before two people edit the views.
+**One checkout** works for disjoint edits such as guidance, a new courier stub, a browser component and a scenario fixture. Share one running stack for read-only checks. Run state-changing scenarios serially. The views live in `web/src/Customer.tsx` and `web/src/Dispatch.tsx`.
 
-**Separate worktrees** help when developing the runtime and the agent with different Python dependencies or running competing replacement tests. A worktree starts at a commit. Include the scaffold, spec revisions and referenced artwork in the shared baseline before branching. From the root of that baseline, for example:
+**Separate worktrees** help when developing the runtime and the agent with different Python dependencies or running competing replacement tests. The current workspace uses the root checkout for `codex/runtime` and isolated `.worktrees/agent` and `.worktrees/web` checkouts for the two feature branches. They were created from the 1A baseline and integrated into `codex/runtime`. Both feature checkouts can continue from the integrated baseline.
+
+For a fresh clone with no existing feature branches, equivalent sibling worktrees can be created as follows.
 
 ```powershell
 git worktree add -b codex/runtime ../otterpost-runtime HEAD

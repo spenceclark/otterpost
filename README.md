@@ -3,12 +3,13 @@
 [Specification](otterpost-spec.md) · [Build order and parallel workstreams](docs/build-order.md)
 
 This local scaffold exercises the first promise for Alex Morgan’s parcel **OP-1047**.
-Python 3.14 and FastAPI serve a React app and run a Postgres-backed worker.
+Python 3.14 and FastAPI serve a React app and run two Postgres-backed case workers.
 The fixture starts with an open investigation on Monday 21 December 2026 at 14:00 London time.
 
-**Local simulation only.** The check time is scripted. Customer messages are saved to
-Postgres for the next worker phase. Otto does not generate replies yet. No paid sends,
-model calls or external integrations run in this build. Keep it bound to loopback.
+**Local simulation only.** Ask Otto “Where’s my parcel?” to see the queued message
+and a scripted reply using the case’s delivery estimate. The offline harness has one
+read-only tool. The customer chooses whether to receive a text. No paid sends,
+live model calls or external integrations run in this build. Keep it bound to loopback.
 
 ## Run with Docker Compose
 
@@ -58,8 +59,8 @@ and client address, with 20 logins, 60 other writes and 300 reads per minute.
 5. Sign back in after resetting. Subscribe again. In Dispatch choose **Deliver at 18:29**, then **Advance to check**.
    Expect one cancellation and no SMS. A third run can use **Cancel delay text** on My parcel instead.
 
-The clock advances only through Dispatch. The worker checks for due work once a second
-and the pages refresh every two seconds. Check [readiness](http://localhost:8000/health/ready)
+The demo clock advances only through Dispatch. Leases, retries and message batching use
+real time. The workers check for work every half second and pages refresh every two seconds. Check [readiness](http://localhost:8000/health/ready)
 or [local API docs](http://localhost:8000/docs). Stop with `docker compose down` to keep data.
 
 ## Develop and test
@@ -82,7 +83,7 @@ Include those files in the shared baseline before branching.
 
 ### Disposable integration checks
 
-Default pytest skips the four Compose scenarios. These tests reset a fixture and replace a
+Default pytest skips the five Compose scenarios. These tests reset a fixture and replace a
 container. Use a separate PowerShell session and a unique project named `otterpost_*_check`.
 The example leaves the development volume alone.
 
@@ -101,7 +102,11 @@ Pop-Location
 docker compose down --volumes
 ```
 
-Playwright expects a fresh seed. It requests and cancels a text in the selected fixture.
+The recovery test runs two short-lived backend containers against the same database.
+The first exits with a claimed batch. The second forces lease expiry, verifies a stale
+commit is rejected, then checks replay, rollback, opt-out and retry exhaustion.
+Playwright expects a fresh seed. It sends customer messages, checks real worker replies,
+switches cases in Dispatch and simulates an early delivery.
 With Chrome already installed, set `$env:PLAYWRIGHT_CHANNEL = "chrome"` and skip the browser download.
 The [CI workflow](.github/workflows/ci.yml) runs both suites against a fresh Compose stack.
 
@@ -110,8 +115,8 @@ The [CI workflow](.github/workflows/ci.yml) runs both suites against a fresh Com
 | Location | Current responsibility |
 | --- | --- |
 | `db/` | Local bootstrap, SQL migration, seed and scoped fixture reset |
-| `backend/otterpost/domain/`, `agent/` | Typed promise state, pre-send decision and scripted choices |
+| `backend/otterpost/domain/`, `agent/` | Typed promise state, pre-send decision and bounded offline tool calls |
 | `backend/otterpost/api/`, `simulation/` | Session and role checks, customer and operator routes, demo commands and persisted clock |
-| `backend/otterpost/runtime/`, `adapters/` | Due work, transaction boundaries, Postgres queries and timeline |
+| `backend/otterpost/runtime/`, `adapters/` | Leases, ordered batches, commit checks, due events, simulated outbox and timeline |
 | `web/` | Customer and Dispatch routes, API client and browser test |
 | `evals/`, `skills/` | Recording checks and the location for future reviewed guidance |
