@@ -3,6 +3,7 @@ import { Clock3, History, Inbox, LockKeyhole, Truck } from "lucide-react";
 import { Composer } from "./Composer";
 import { Booking, DispatchTask } from "./DispatchTask";
 import { CustomerReply, DecisionFeedback, Dispute } from "./DispatchReview";
+import { SmsRelease, smsOutcome } from "./Sms";
 import { type CaseView, type QueueItem, delivery, stamp, time } from "./demo";
 
 function Controls({ parcel, act, busy }: CaseView) {
@@ -81,8 +82,10 @@ function Work({ parcel: p, business, busy }: CaseView) {
           {p.paused ? "Enable Otto" : "Pause Otto for all"}</button>}
       </div>
       {p.stalled && <p>Otto is unreachable. Events are waiting for delivery.</p>}
-      {p.fired_at && p.status === "scheduled" &&
-        <button onClick={() => business("send", { generation: p.generation })}>Send due delay text</button>}
+      {p.fired_at && p.status === "scheduled" && p.sms_consent && !p.sms_opted_out &&
+        <button onClick={() => business("send", { generation: p.generation })}>
+          {p.sms_mode === "simulated" ? "Send due delay text" : "Queue due delay text"}
+        </button>}
       {p.sms_consent && (!p.status || p.status === "cancelled") && due && <div>
         <select aria-label="Check at" value={due.toISOString()} onChange={event =>
           setGrace(choices.find(option => option.due.toISOString() === event.target.value)!.minutes)}>
@@ -177,14 +180,20 @@ export function Dispatch({ queue, select, filter, setFilter, ...props }: Props) 
           <dt>Owner</dt><dd>{parcel.owner === "operator" ? "Dispatch" : "Otto"}</dd>
           {parcel.scan_at && <><dt>Last scan</dt><dd>{time(parcel.scan_at)} London</dd></>}
           <dt>Follow-up</dt>
-          <dd>{parcel.due_at ? "Delay text at " + time(parcel.due_at) + " · " + parcel.status :
-            "No delay text requested"}</dd>
+          <dd>{smsOutcome(parcel) ?? (parcel.due_at ? "Delay text at " + time(parcel.due_at) + " · " + parcel.status :
+            "No delay text requested")}</dd>
+          <dt>SMS</dt><dd>{parcel.sms_opted_out ? "Opted out" : parcel.sms_contact ?? "No enrolled phone"}</dd>
           {parcel.pending_messages !== undefined && <>
             <dt>Inbox</dt><dd aria-live="polite">{parcel.pending_messages} queued</dd>
           </>}
         </dl>
         <a className="activity-link" href="#activity"><History size={16} />View case activity</a>
       </section>
+      {parcel.can_release_sms &&
+        <SmsRelease key={JSON.stringify([parcel.control_version, parcel.generation, parcel.sms_contact])} {...props} />}
+      {parcel.sms_status === "uncertain" && <p role="alert">
+        Check the carrier record before taking action. Do not send another text.
+      </p>}
       {parcel.delivered_at && <Dispute key={parcel.dispute_open ? "open" : "closed"} {...props} />}
       {!parcel.dispute_open && <Booking {...props} />}
       {[parcel.task_id, parcel.superseded_task_id].map(id =>

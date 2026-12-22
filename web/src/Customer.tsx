@@ -1,39 +1,50 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { ArrowRight, BellRing, Clock3, PackageCheck, PackageSearch, Truck } from "lucide-react";
 import head from "../../artwork/Otter head with tangerine cap-3.png";
 import otto from "../../artwork/Otter courier waving with a parcel-2.png";
 import { Composer } from "./Composer";
+import { PhoneInbox, smsOutcome } from "./Sms";
 import { delivery, stamp, time, type CaseView } from "./demo";
 
 function PromisePanel({ parcel, act, busy }: CaseView) {
   const { due_at, status, delivered_at } = parcel;
   const owner = parcel.owner === "operator" ? "Dispatch" : "Otto";
   const active = status === "scheduled" || status === "queued";
-  if (parcel.sms_consent && !active && status !== "sent" && !delivered_at) {
+  const contact = parcel.sms_contact;
+  const canText = !!contact && !parcel.sms_opted_out && (parcel.sms_mode === "live" || parcel.sms_mode === "simulated");
+  if (parcel.sms_consent && !active && status !== "sent" && !delivered_at && canText) {
     return <section className="promise" aria-live="polite">
       <h2><Clock3 size={20} />{owner === "Otto" ? "Otto is choosing a check time" : "Check requested from Dispatch"}</h2>
-      <p>We’ll show the time here once it’s confirmed.</p>
+      <p>We’ll show the time here once it’s confirmed. Your text will go to {contact}.</p>
       <button className="secondary" disabled={busy} onClick={() => act("cancel")}>
         Cancel delay text
       </button>
     </section>;
   }
-  if (!status && !parcel.can_request_delay) return null;
-  const title = {
+  if (!status && !(canText && parcel.can_request_delay)) return null;
+  const title = smsOutcome(parcel) ?? {
     scheduled: owner + " will check at " + (due_at && time(due_at)),
     queued: "Delay text queued",
     sent: "Delay text sent",
     cancelled: "Delay text cancelled",
     available: `Want ${owner} to check?`,
   }[status ?? "available"];
+  const outcome = parcel.sms_status;
+  const message = outcome === "uncertain" ? "We’re checking with the carrier. No second text will be sent." :
+    outcome === "failed" ? "The text couldn’t reach your phone. Check this page for parcel updates." :
+    outcome === "delivered" ? "Your phone received the text. Check the latest scan for the parcel’s location." :
+    outcome === "suppressed" ? "This text was stopped before it could be sent." :
+    outcome === "queued" ? "The carrier is processing your text." :
+    status === "sent" ? "You can read the text in your conversation." :
+    status === "queued" ? "Your text is waiting to be sent." :
+    status === "cancelled" ? "You won’t receive a text about this delay." :
+    "We’ll text you only if your parcel still hasn’t arrived. You can close this page.";
   return <section className="promise" aria-live="polite">
     <h2><BellRing size={20} />{title}</h2>
-    <p>{active || !status
-      ? "We’ll text you only if your parcel still hasn’t arrived. You can close this page."
-      : status === "sent" ? "You can read the simulated text in your conversation."
-      : delivered_at ? "Your parcel arrived before the check."
-      : "You won’t receive a text about this delay."}</p>
-    {parcel.can_request_delay && <button disabled={busy} onClick={() => act("subscribe")}>
+    <p>{message}</p>
+    {canText && (active || parcel.can_request_delay) &&
+      <p className="sms-destination">{parcel.sms_mode === "live" ? "Real phone" : "Simulated phone"} · {contact}</p>}
+    {canText && parcel.can_request_delay && <button disabled={busy} onClick={() => act("subscribe")}>
       {status === "cancelled" ? "Turn delay text back on" : "Text me if it’s late"} <ArrowRight size={19} />
     </button>}
     {active && <button className="secondary" disabled={busy} onClick={() => act("cancel")}>
@@ -42,8 +53,7 @@ function PromisePanel({ parcel, act, busy }: CaseView) {
   </section>;
 }
 
-function Conversation({ parcel, busy, submit, business }: CaseView) {
-  const [sms, setSms] = useState("");
+function Conversation({ parcel, busy, submit }: CaseView) {
   const manual = parcel.owner === "operator";
   const list = useRef<HTMLOListElement>(null);
   const followLatest = useRef(true);
@@ -59,9 +69,10 @@ function Conversation({ parcel, busy, submit, business }: CaseView) {
       followLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     }}>
       {parcel.timeline.map(entry => {
-        const mine = entry.source === parcel.customer_name;
-        const sms = entry.source === "Simulated SMS";
-        const author = mine ? "You · Web" : sms ? "Otto · Simulated SMS" :
+        const inbound = entry.source === parcel.customer_name + " · SMS";
+        const mine = inbound || entry.source === parcel.customer_name;
+        const sms = entry.source === "Simulated SMS" || entry.source === "Twilio SMS";
+        const author = inbound ? "You · SMS" : mine ? "You · Web" : sms ? "OtterPost · " + entry.source :
           entry.source === "Otto" ? "Otto · Web" : entry.source;
         return <li key={entry.sequence} className={mine ? "mine" : sms ? "sms" : ""}>
           <div className="byline"><strong>{author}</strong>
@@ -79,12 +90,6 @@ function Conversation({ parcel, busy, submit, business }: CaseView) {
       {parcel.dispute_resolved_at ? "Dispatch has closed this review." : "Delivery confirmed."} This conversation is closed.
     </p> :
       <Composer submit={submit} busy={busy} manual={manual} />}
-    {parcel.status === "sent" && !parcel.delivered_at && <div className="composer">
-      <label>Simulated SMS reply<input value={sms} maxLength={1000} onChange={e => setSms(e.target.value)} /></label>
-      <button disabled={busy || !sms.trim()} onClick={async () => {
-        if (await business("sms_reply", {body: sms})) setSms("");
-      }}>Reply by SMS</button>
-    </div>}
   </section>;
 }
 
@@ -120,6 +125,7 @@ export function Customer(props: CaseView) {
           <p>No delay text is planned. You can leave a message about the entrance.</p>
         </section> :
         (!parcel.delivered_at || parcel.status) && <PromisePanel {...props} />}
+      <PhoneInbox {...props} />
     </div>
     <Conversation {...props} />
   </div>;
