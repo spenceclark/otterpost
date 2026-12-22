@@ -1,66 +1,100 @@
-"""Two short transactions for each due follow-up."""
+"""Supervise independent case workers and the scheduler without sleeping in transactions."""
 
-from otterpost.adapters.postgres import Connection, cancel, load, record
-from otterpost.agent.scripted import delay_message
-from otterpost.domain.contracts import CaseKey
-from otterpost.domain.promise import Status
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from time import monotonic
+
+from psycopg import Error
+from psycopg_pool import AsyncConnectionPool, PoolTimeout
+
+from otterpost.adapters.postgres import Connection
+from otterpost.agent.harness import RunFailure, run_messages
+from otterpost.domain.contracts import RunPlan
+from otterpost.runtime.batches import LEASE, Batch, claim, renew
+from otterpost.runtime.commit import commit
+from otterpost.runtime.timers import dispatch, schedule
+
+type Planner = Callable[[Batch], Awaitable[RunPlan]]
+type Pool = AsyncConnectionPool[Connection]
+logger = logging.getLogger(__name__)
 
 
-async def tick(db: Connection) -> None:
-    cursor = await db.execute(
-        """
-        SELECT c.workspace_id, c.id AS case_id FROM otterpost.cases c
-        JOIN otterpost.workspaces w ON w.id = c.workspace_id
-        JOIN otterpost.commitments f ON (f.workspace_id, f.case_id) = (c.workspace_id, c.id)
-        WHERE c.owner = 'otto' AND c.resolved_at IS NULL AND f.status IN ('scheduled','queued')
-            AND f.due_at <= w.clock_at
-        ORDER BY f.due_at, c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED
-        """,
+async def plan_messages(batch: Batch) -> RunPlan:
+    return await run_messages(
+        case=batch.case, messages=batch.messages, batch_id=batch.batch_id, thread_id=batch.thread_id
     )
-    row = await cursor.fetchone()
-    if not row:
-        return
-    key = CaseKey(**row)
-    case = await load(db, key)
-    if case.status == Status.SCHEDULED:
-        await db.execute(
-            """
-            WITH due AS (
-                UPDATE otterpost.commitments SET status = 'queued', fired_at = %s
-                WHERE workspace_id = %s AND case_id = %s AND status = 'scheduled'
-                RETURNING workspace_id, id
-            )
-            INSERT INTO otterpost.sms_outbox (workspace_id, commitment_id, body, status)
-            SELECT workspace_id, id, %s, 'pending' FROM due
-            """,
-            (case.clock_at, key.workspace_id, key.case_id, delay_message(case.reference)),
+
+
+class Workers:
+    def __init__(self, pool: Pool, planner: Planner) -> None:
+        self.pool = pool
+        self.planner = planner
+        self.stop = asyncio.Event()
+        self.beats: dict[str, float] = {}
+        self.loops = {"timers": self.timers, "worker-1": self.process, "worker-2": self.process}
+
+    def ready(self) -> bool:
+        return all(
+            name in self.beats and monotonic() - self.beats[name] < 10 for name in self.loops
         )
-        await record(db, key, "Scheduler", "Check due. Delay text queued.", "dispatch")
-    elif case.status == Status.QUEUED:
-        if not case.may_send():
-            await cancel(db, key, "The delay text is no longer needed.")
+
+    async def run(self) -> None:
+        async with asyncio.TaskGroup() as group:
+            for name, step in self.loops.items():
+                group.create_task(self.loop(name, step), name=name)
+
+    async def loop(self, name: str, step: Callable[[str], Awaitable[None]]) -> None:
+        while not self.stop.is_set():
+            try:
+                await step(name)
+                self.beats[name] = monotonic()
+            except Error, PoolTimeout:
+                logger.warning("%s database transaction failed. Retrying.", name)
+            try:
+                await asyncio.wait_for(self.stop.wait(), timeout=0.5)
+            except TimeoutError:
+                pass
+
+    async def timers(self, name: str) -> None:
+        async with self.pool.connection() as db:
+            await schedule(db)
+        async with self.pool.connection() as db:
+            await dispatch(db)
+
+    async def process(self, name: str) -> None:
+        async with self.pool.connection() as db:
+            batch = await claim(db)
+        if batch is None:
             return
-        # A local mailbox receipt and the timeline update commit together.
-        receipt = await (
-            await db.execute(
-                """
-            UPDATE otterpost.sms_outbox o SET status = 'sent', simulated_receipt = gen_random_uuid()
-            FROM otterpost.commitments f
-            WHERE (o.workspace_id, o.commitment_id) = (f.workspace_id, f.id)
-                AND f.workspace_id = %s AND f.case_id = %s AND f.status = 'queued'
-                AND o.status = 'pending'
-            RETURNING o.body
-            """,
-                (key.workspace_id, key.case_id),
-            )
-        ).fetchone()
-        if receipt is None:
-            raise RuntimeError("Queued follow-up missing its pending SMS")
-        await db.execute(
-            """
-            UPDATE otterpost.commitments SET status = 'sent'
-            WHERE workspace_id = %s AND case_id = %s AND status = 'queued'
-            """,
-            (key.workspace_id, key.case_id),
-        )
-        await record(db, key, "Simulated SMS", receipt["body"])
+        if batch.timer:
+            async with self.pool.connection() as db:
+                await commit(db, batch, None)
+            return
+
+        # The planner owns no database connection. Only short renewals need one.
+        plan = None
+        failed = False
+        task = asyncio.ensure_future(self.planner(batch))
+        try:
+            async with asyncio.timeout(90):
+                while not task.done():
+                    done, _ = await asyncio.wait({task}, timeout=LEASE.total_seconds() / 3)
+                    if not done:
+                        async with self.pool.connection() as db:
+                            held = await renew(db, batch)
+                        self.beats[name] = monotonic()
+                        if not held:
+                            async with self.pool.connection() as db:
+                                await commit(db, batch, None, failed=True)
+                            return
+                plan = task.result()
+        except RunFailure, TimeoutError, ValueError:
+            # Provider errors can contain sensitive request data.
+            logger.warning("Planner failed for batch %s", batch.batch_id)
+            failed = True
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        async with self.pool.connection() as db:
+            await commit(db, batch, plan, failed=failed)

@@ -5,6 +5,7 @@ from otterpost.adapters.postgres import Connection, cancel, record
 from otterpost.agent.scripted import check_time
 from otterpost.domain.contracts import CaseKey
 from otterpost.domain.promise import DemoCommand, Investigation, Status
+from otterpost.runtime.batches import retire
 from otterpost.simulation.fixture import local_time
 
 
@@ -19,7 +20,7 @@ async def apply(db: Connection, key: CaseKey, case: Investigation, command: Demo
     )
     if action == "subscribe":
         due = check_time(case.eta)
-        if case.delivered_at or case.status or case.clock_at >= due:
+        if case.delivered_at or case.status not in (None, Status.CANCELLED) or case.clock_at >= due:
             raise Conflict("This parcel is no longer eligible for a delay text.")
         await db.execute(
             "UPDATE otterpost.cases SET sms_consent = true WHERE workspace_id = %s AND id = %s",
@@ -29,6 +30,10 @@ async def apply(db: Connection, key: CaseKey, case: Investigation, command: Demo
             """
             INSERT INTO otterpost.commitments (workspace_id, case_id, due_at, purpose, status)
             VALUES (%s, %s, %s, 'delay_sms', 'scheduled')
+            ON CONFLICT (workspace_id, case_id, purpose) DO UPDATE SET
+                generation = commitments.generation + 1, status = 'scheduled',
+                fired_at = NULL, due_at = EXCLUDED.due_at
+            WHERE commitments.status = 'cancelled'
             """,
             (key.workspace_id, key.case_id, due),
         )
@@ -78,3 +83,4 @@ async def apply(db: Connection, key: CaseKey, case: Investigation, command: Demo
         )
         await record(db, key, "Courier", "Delivery confirmed by the driver.")
         await cancel(db, key, "Your parcel arrived. I’ve cancelled the delay text.")
+        await retire(db, key)

@@ -80,7 +80,18 @@ async def snapshot(db: Connection, actor: Principal, reference: str) -> Snapshot
         """,
         (key.workspace_id, key.case_id, actor.role == "operator"),
     )
-    return Snapshot(**case.model_dump(), timeline=[Entry(**row) async for row in entries])
+    pending = await db.execute(
+        """SELECT count(*) AS total FROM otterpost.inbox
+           WHERE workspace_id = %s AND case_id = %s AND event_type = 'customer.message'
+             AND status IN ('pending','claimed')""",
+        (key.workspace_id, key.case_id),
+    )
+    count = await pending.fetchone()
+    return Snapshot(
+        **case.model_dump(),
+        timeline=[Entry(**row) async for row in entries],
+        pending_messages=count["total"] if count else 0,
+    )
 
 
 async def record(
@@ -90,6 +101,7 @@ async def record(
     body: str,
     audience: Literal["shared", "dispatch"] = "shared",
     receipt_id: UUID | None = None,
+    batch_id: UUID | None = None,
 ) -> int:
     cursor = await db.execute(
         """
@@ -99,11 +111,11 @@ async def record(
             RETURNING workspace_id, id, last_sequence
         )
         INSERT INTO otterpost.timeline
-            (workspace_id, case_id, sequence, occurred_at, source, body, audience, receipt_id)
-        SELECT w.id, n.id, n.last_sequence, w.clock_at, %s, %s, %s, %s
+            (workspace_id, case_id, sequence, occurred_at, source, body, audience, receipt_id, batch_id)
+        SELECT w.id, n.id, n.last_sequence, w.clock_at, %s, %s, %s, %s, %s
         FROM next_entry n JOIN otterpost.workspaces w ON w.id = n.workspace_id RETURNING sequence
         """,
-        (key.workspace_id, key.case_id, source, body, audience, receipt_id),
+        (key.workspace_id, key.case_id, source, body, audience, receipt_id, batch_id),
     )
 
     row = await cursor.fetchone()

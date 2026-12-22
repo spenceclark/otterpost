@@ -46,6 +46,7 @@ class Entry(BaseModel):
 
 class Snapshot(Investigation):
     timeline: list[Entry]
+    pending_messages: int
 
 
 class DemoCommand(BaseModel):

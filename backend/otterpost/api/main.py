@@ -1,9 +1,7 @@
 import asyncio
-import logging
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from time import monotonic
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -20,7 +18,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from otterpost.adapters.intake import Conflict
 from otterpost.adapters.postgres import Connection, MissingCase
 from otterpost.api import auth, cases
-from otterpost.runtime.worker import tick
+from otterpost.runtime.worker import Workers, plan_messages
 
 
 class Settings(BaseSettings):
@@ -47,22 +45,8 @@ class Runtime:
             timeout=2,
             kwargs={"row_factory": dict_row},
         )
-        self.heartbeat = 0.0
-        self.stop = asyncio.Event()
+        self.workers = Workers(self.pool, plan_messages)
         self.limits = auth.Limits()
-
-    async def run(self) -> None:
-        while not self.stop.is_set():
-            try:
-                async with self.pool.connection() as db:
-                    await tick(db)
-                self.heartbeat = monotonic()
-            except Error, PoolTimeout:
-                logging.getLogger(__name__).warning("Postgres tick failed. Retrying.")
-            try:
-                await asyncio.wait_for(self.stop.wait(), timeout=1)
-            except TimeoutError:
-                pass
 
 
 @asynccontextmanager
@@ -70,11 +54,11 @@ async def lifespan(app: FastAPI):
     runtime = Runtime(Settings())
     app.state.runtime = runtime
     async with runtime.pool, asyncio.TaskGroup() as workers:
-        workers.create_task(runtime.run())
+        workers.create_task(runtime.workers.run())
         try:
             yield
         finally:
-            runtime.stop.set()
+            runtime.workers.stop.set()
 
 
 app = FastAPI(title="OtterPost local simulator", lifespan=lifespan)
@@ -100,7 +84,7 @@ async def ready() -> dict[str, bool]:
             ).fetchone()
     except Error, PoolTimeout:
         row = None
-    if not row or row["version"] != 2 or monotonic() - service.heartbeat > 10:
+    if not row or row["version"] != 3 or not service.workers.ready():
         raise HTTPException(503, "Simulator is not ready")
     return {"ready": True}
 

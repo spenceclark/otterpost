@@ -5,6 +5,7 @@ import subprocess
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -185,9 +186,41 @@ def test_authority_and_intake(client: Actors) -> None:
             "-U",
             "otterpost",
             "-Atc",
-            "SELECT id FROM otterpost.inbox WHERE status='pending'",
+            "SELECT id FROM otterpost.inbox WHERE event_type='customer.message'",
         )
         == first.json()["receipt_id"]
     )
     client.sam.post("/api/session/logout").raise_for_status()
     assert client.sam.get("/api/session").status_code == 401
+    deadline = time.monotonic() + 10
+    while state(client)["pending_messages"] and time.monotonic() < deadline:
+        time.sleep(0.25)
+    after = state(client)
+    assert after["pending_messages"] == 0
+    assert [entry["source"] for entry in after["timeline"]].count("Otto") == 1
+    assert note["body"] not in str(after)
+
+
+def test_competing_workers_and_crash_recovery(client: Actors) -> None:
+    # The fixture enforces the disposable project name and resets before/after.
+    compose("stop", "backend")
+    try:
+        for stage in ("abandon", "recover"):
+            compose(
+                "run",
+                "--rm",
+                "-T",
+                "--no-deps",
+                "-e",
+                "OTTERPOST_E2E=1",
+                "-v",
+                f"{Path(__file__).resolve().parent}:/checks:ro",
+                "backend",
+                "python",
+                "/checks/runtime_probe.py",
+                stage,
+            )
+    finally:
+        compose("up", "-d", "--no-deps", "--wait", "backend")
+    assert state(client)["pending_messages"] == 0
+    assert receipts() == 0

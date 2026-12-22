@@ -65,6 +65,8 @@ async def add_text(
         )
         return receipt
 
+    if case.delivered_at:
+        raise Conflict("The parcel has been delivered and this investigation is closed.")
     event = CustomerMessage(
         scope=key,
         event_id=receipt.receipt_id,

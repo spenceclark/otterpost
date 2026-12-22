@@ -21,6 +21,11 @@ SELECT NOT EXISTS (SELECT FROM otterpost.migrations WHERE version = 2) AS apply_
     \ir migrations/002_access.sql
     INSERT INTO otterpost.migrations(version) VALUES (2);
 \endif
+SELECT NOT EXISTS (SELECT FROM otterpost.migrations WHERE version = 3) AS apply_processing \gset
+\if :apply_processing
+    \ir migrations/003_processing.sql
+    INSERT INTO otterpost.migrations(version) VALUES (3);
+\endif
 GRANT USAGE ON SCHEMA otterpost TO otterpost_app;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA otterpost TO otterpost_app;
 REVOKE INSERT, UPDATE ON otterpost.migrations, otterpost.accounts FROM otterpost_app;

@@ -21,6 +21,7 @@ def context() -> RunContext:
         customer_name="Name sentinel",
         owner="otto",
         control_version=7,
+        pending_messages=2,
         clock_at=NOW,
         eta=NOW + timedelta(hours=3),
         delivered_at=None,
