@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Clock3, History, Inbox, LockKeyhole, Truck } from "lucide-react";
 import { Composer } from "./Composer";
 import { Booking, DispatchTask } from "./DispatchTask";
-import { type CaseView, type Parcel, type QueueItem, delivery, stamp, time } from "./demo";
+import { CustomerReply, DecisionFeedback, Dispute } from "./DispatchReview";
+import { type CaseView, type QueueItem, delivery, stamp, time } from "./demo";
 
 function Controls({ parcel, act, busy }: CaseView) {
   if (parcel.delivered_at) return parcel.due_at && Date.parse(parcel.clock_at) <= Date.parse(parcel.due_at)
@@ -13,6 +14,11 @@ function Controls({ parcel, act, busy }: CaseView) {
   return <details className="controls" open>
     <summary><Clock3 size={18} />Demo controls</summary>
     <p>Time changes apply to all parcels.</p>
+    {parcel.task_expiry && Date.parse(parcel.task_expiry) > now && <div>
+      <button disabled={busy} onClick={() => act("expire")}>
+        Advance 31 min · {parcel.task_kind === "premium" ? "expire approval" : "escalate depot call"}
+      </button>
+    </div>}
     {!!due && <div>
       <button disabled={busy || now >= due - 600000} onClick={() => act("before_restart")}>
         Advance to {before(10)}
@@ -57,7 +63,6 @@ function Handback({ business }: Pick<CaseView, "business">) {
 }
 
 function Work({ parcel: p, business, busy }: CaseView) {
-  const [body, setBody] = useState("");
   const [grace, setGrace] = useState(30);
   const choices = [30, 15, 45, 60].map(minutes => ({
     minutes, due: new Date(Date.parse(p.eta) + 60000 * minutes),
@@ -91,15 +96,12 @@ function Work({ parcel: p, business, busy }: CaseView) {
         <div><button onClick={() => business("book", { slot: "standard-am", evidence_id: p.evidence_id })}>Book standard morning</button>
         <button onClick={() => business("premium", { slot: "premium-am", evidence_id: p.evidence_id })}>Request premium · £5</button></div>}
       {p.sms_consent && (p.status === "scheduled" || p.status === "queued") && <button onClick={() => business("cancel")}>Cancel delay text</button>}
-      <label>Customer reply<textarea value={body} maxLength={2000} rows={2} onChange={e => setBody(e.target.value)} /></label>
-      <button disabled={!body.trim()} onClick={async () => {
-        if (await business("reply", { body })) setBody("");
-      }}>Send as Dispatch</button>
+      <CustomerReply business={business} />
     </fieldset>
   </section>;
 }
 
-function Activity({ parcel }: { parcel: Parcel }) {
+function Activity({ parcel, business, busy }: CaseView) {
   const [privateOnly, setPrivateOnly] = useState(false);
   const entries = parcel.timeline.filter(entry => !privateOnly || entry.audience === "dispatch");
   return <section className="activity" id="activity">
@@ -122,6 +124,7 @@ function Activity({ parcel }: { parcel: Parcel }) {
           {entry.trace_id && <a
             href={`/api/dispatch/parcels/${encodeURIComponent(parcel.reference)}/traces/${entry.trace_id}`}
             target="_blank" rel="noreferrer">View LangSmith trace</a>}
+          <DecisionFeedback entry={entry} business={business} busy={busy} />
         </li>
       )}
     </ol>
@@ -182,7 +185,8 @@ export function Dispatch({ queue, select, filter, setFilter, ...props }: Props) 
         </dl>
         <a className="activity-link" href="#activity"><History size={16} />View case activity</a>
       </section>
-      <Booking {...props} />
+      {parcel.delivered_at && <Dispute key={parcel.dispute_open ? "open" : "closed"} {...props} />}
+      {!parcel.dispute_open && <Booking {...props} />}
       {[parcel.task_id, parcel.superseded_task_id].map(id =>
         id && <DispatchTask key={id} id={id} {...props} />)}
       {!parcel.delivered_at && <Work {...props} />}
@@ -190,6 +194,6 @@ export function Dispatch({ queue, select, filter, setFilter, ...props }: Props) 
       <Controls {...props} />
       {parcel.automation_enabled && <button className="link" disabled={busy} onClick={() => props.business("replay")}>Replay case events</button>}
     </div>
-    <Activity parcel={parcel} />
+    <Activity {...props} />
   </div>;
 }

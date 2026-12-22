@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowRight, BellRing, Clock3, PackageCheck, Truck } from "lucide-react";
+import { ArrowRight, BellRing, Clock3, PackageCheck, PackageSearch, Truck } from "lucide-react";
 import head from "../../artwork/Otter head with tangerine cap-3.png";
 import otto from "../../artwork/Otter courier waving with a parcel-2.png";
 import { Composer } from "./Composer";
@@ -71,11 +71,13 @@ function Conversation({ parcel, busy, submit, business }: CaseView) {
         </li>;
       })}
     </ol>
-    {!!parcel.pending_messages && <p className="pending" role="status">
+    {!manual && !!parcel.pending_messages && <p className="pending" role="status">
       <Clock3 size={15} />{parcel.pending_messages === 1 ? "Message queued for Otto" :
         parcel.pending_messages + " messages queued for Otto"}
     </p>}
-    {parcel.delivered_at ? <p className="closed">Delivery confirmed. This conversation is closed.</p> :
+    {parcel.delivered_at && !parcel.dispute_open ? <p className="closed">
+      {parcel.dispute_resolved_at ? "Dispatch has closed this review." : "Delivery confirmed."} This conversation is closed.
+    </p> :
       <Composer submit={submit} busy={busy} manual={manual} />}
     {parcel.status === "sent" && !parcel.delivered_at && <div className="composer">
       <label>Simulated SMS reply<input value={sms} maxLength={1000} onChange={e => setSms(e.target.value)} /></label>
@@ -92,15 +94,25 @@ export function Customer(props: CaseView) {
     <div className="summary">
       <section className="hero">
         <div>
-          <strong>{parcel.delivered_at ? <PackageCheck /> : <Truck />} {parcel.reference}</strong>
-          <h1>{parcel.delivered_at ? "Delivered" : parcel.tracking_uncertain ? "Checking delivery" :
+          <strong>{parcel.dispute_open ? <PackageSearch /> : parcel.delivered_at ? <PackageCheck /> : <Truck />} {parcel.reference}</strong>
+          <h1>{parcel.dispute_open ? "Delivery under review" : parcel.dispute_resolved_at ? "Delivery review closed" :
+            parcel.delivered_at ? "Delivered" : parcel.tracking_uncertain ? "Checking delivery" :
             parcel.scan_status === "attempt_failed" ? "Delivery attempted" : "Out for delivery"}</h1>
           <p>{delivery(parcel)}</p>
-          {parcel.scan_at && <small>Last scan · {time(parcel.scan_at)} London</small>}
+          {parcel.scan_at && !parcel.dispute_open && !parcel.dispute_resolved_at &&
+            <small>Last scan · {time(parcel.scan_at)} London</small>}
         </div>
         <img src={otto} alt="" />
       </section>
-      {parcel.tracking_uncertain && !parcel.delivered_at ?
+      {parcel.dispute_open ?
+        <section className="promise" aria-live="polite">
+          <h2><PackageSearch size={20} />Dispatch is checking the delivery record</h2>
+          <p>Send a message here if you have details that could help.</p>
+        </section> : parcel.dispute_resolved_at ?
+        <section className="promise">
+          <h2><Clock3 size={20} />Review completed</h2>
+          <p>Dispatch closed the review on {stamp(parcel.dispute_resolved_at)} London. You can still read your conversation.</p>
+        </section> : parcel.tracking_uncertain && !parcel.delivered_at ?
         <section className="promise"><h2><Clock3 size={20} />Checking the latest scans</h2>
           <p>No delay text is planned while Dispatch checks the delivery status.</p>
         </section> : parcel.scan_status === "attempt_failed" ?

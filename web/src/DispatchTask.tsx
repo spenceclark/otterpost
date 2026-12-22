@@ -31,7 +31,7 @@ export function DispatchTask({ id, parcel: p, business, busy }: CaseView & { id:
   // Access checks have a response target. Only premium approvals have a hard expiry.
   const stale = !detail || p.tracking_uncertain || p.scan_status !== "attempt_failed" ||
     (premium && (!p.evidence_id || remaining <= 0));
-  return <section className="notes work task" aria-label={premium ? "Premium review" : "Depot call"}>
+  return <section className={p.task_escalated_at ? "notes work task escalated" : "notes work task"} aria-label={premium ? "Premium review" : "Depot call"}>
     <h2>{premium ? <TicketCheck size={20} /> : <Phone size={19} />}
       {premium ? "Premium morning · £5" : "Depot call"}
       <span>{p.task_status}</span>
@@ -39,6 +39,9 @@ export function DispatchTask({ id, parcel: p, business, busy }: CaseView & { id:
     {p.task_expiry && <p className={remaining <= 0 ? "deadline late" : "deadline"} aria-live="polite">
       <Clock3 size={16} /><strong>{urgency(remaining, premium)}</strong>
       <time dateTime={p.task_expiry}>{stamp(p.task_expiry)} London</time>
+    </p>}
+    {p.task_escalated_at && <p className="escalation" role="status">
+      Escalated to Dispatch · <time dateTime={p.task_escalated_at}>{stamp(p.task_escalated_at)} London</time>
     </p>}
     {detail && <>
       <p className="question">{detail.question}</p>
