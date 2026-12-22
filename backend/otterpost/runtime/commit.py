@@ -118,7 +118,12 @@ async def _finish(
 
 
 async def commit(
-    db: Connection, batch: Batch, plan: RunPlan | None, *, failed: bool = False
+    db: Connection,
+    batch: Batch,
+    plan: RunPlan | None,
+    *,
+    failed: bool = False,
+    exhausted: bool = False,
 ) -> bool:
     """A lost fence cannot write anything, including a failure or a lease release."""
     if batch.messages and batch.messages[0].event_type == "customer.followup_requested":
@@ -149,15 +154,15 @@ async def commit(
     if current["owner"] != "otto" or current["control_version"] != batch.case.control_version:
         await _finish(db, batch, "stale")
         return False
-    if not failed:
+    if not failed and not exhausted:
         try:
             validate(batch, plan)
             if plan and plan.follow_ups:
                 await _promise(db, batch, plan.follow_ups[0])
         except InvalidPlan:
             failed = True
-    if failed:
-        terminal = current["failures"] >= 2
+    if failed or exhausted:
+        terminal = exhausted or current["failures"] >= 2
         if terminal:
             if batch.messages and batch.messages[0].event_type == "customer.followup_requested":
                 await db.execute(
@@ -176,7 +181,9 @@ async def commit(
                 db,
                 batch.key,
                 "Worker",
-                "Otto couldn’t process this batch after three attempts. Review required.",
+                "Daily inference limit reached. Review required."
+                if exhausted
+                else "Otto couldn’t process this batch after three attempts. Review required.",
                 "dispatch",
                 batch_id=batch.batch_id,
             )

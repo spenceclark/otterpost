@@ -1,11 +1,13 @@
 """Black-box recording checks for a disposable, already running Compose project."""
 
+import asyncio
 import os
 import subprocess
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -131,6 +133,9 @@ def test_replace_before_due(client: Actors) -> None:
     assert state(client) == before
     # Trigger a second graph turn after replacing the application. Verify the
     # same Postgres thread produced two different final checkpoints.
+    client.dispatch.post(
+        DESK + "/notes", json={"request_id": str(uuid4()), "body": "Private sentinel"}
+    ).raise_for_status()
     client.alex.post(
         PARCEL + "/messages",
         json={"request_id": str(uuid4()), "body": "Where’s my parcel?"},
@@ -163,6 +168,35 @@ def test_replace_before_due(client: Actors) -> None:
     assert state(client)["status"] == "sent"
     assert [row["source"] for row in state(client)["timeline"]].count("Simulated SMS") == 1
     assert receipts() == 1
+    if os.getenv("OTTERPOST_TRACE_CHECK") == "1":
+        from agent.langchain.hosted import verify_hosted
+
+        assert live and not any(row.get("trace_id") for row in state(client)["timeline"])
+        entries = client.dispatch.get(DESK).raise_for_status().json()["timeline"]
+        trace_ids = list(dict.fromkeys(row["trace_id"] for row in entries if row["trace_id"]))
+        assert len(trace_ids) == 2 and entries[-1]["trace_id"] == trace_ids[0]
+        path = f"{DESK}/traces/{trace_ids[0]}"
+        assert client.alex.get(path).status_code == 403
+        assert client.dispatch.get(path.replace("OP-1047", "OP-1052")).status_code == 404
+        billing = compose(
+            "exec",
+            "-T",
+            "db",
+            "psql",
+            "-U",
+            "otterpost",
+            "-Atc",
+            """SELECT (SELECT simulated_receipt FROM otterpost.sms_outbox WHERE status='sent'),
+                      count(*), count(cost_usd), sum(cost_usd)
+               FROM otterpost.inference_calls i JOIN otterpost.runs r USING (batch_id)
+               WHERE r.outcome='committed'""",
+        )
+        receipt, total, settled, cost = billing.split("|")
+        assert total == settled and int(total) >= 4
+        asyncio.run(verify_hosted(trace_ids, receipt, Decimal(cost)))
+        link = client.dispatch.get(path, timeout=15)
+        assert link.status_code == 307 and trace_ids[0] in link.headers["location"]
+        print("Private decision link", link.headers["location"])
 
 
 @pytest.mark.parametrize("stop", ["deliver", "cancel"])

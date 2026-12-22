@@ -54,6 +54,36 @@ The previous thread's full conversation is not copied across a lease rollover.
 Automatic graph tracing is disabled. Export uses a fixed set of opaque IDs,
 versions, model settings and counters. Trace delivery is best effort. A trace ID
 identifies an export attempt, while the application database records the outcome.
+The outbox records the original decision batch when a timer fires. Once the
+simulated receipt commits, the worker attaches `simulated_sms_sent` feedback to
+that decision using the receipt UUID as its feedback ID. Dispatch checks the
+operator and case before resolving the private link. Customer responses omit the ID value.
+
+## Daily inference spend
+
+The graph asks the [ledger](../../adapters/spend.py) for a reservation before
+each live call. A short Postgres transaction serialises admission and settlement
+across workers. It releases the lock before contacting OpenRouter. The estimate
+allows one input token per serialised UTF-8 byte plus 4,096 tokens for framing
+and tool schemas, and the configured output maximum. The adapter sets matching
+[OpenRouter route price ceilings](https://openrouter.ai/docs/guides/routing/provider-selection#max-price)
+of $1 per million input tokens, $4 per million output tokens and zero fixed fee.
+Routes above those prices are ineligible even if the daily budget is higher.
+
+Actual USD charges settle before tool validation. A timeout, missing cost or
+crash leaves the reservation counted for the original UTC day. Replaying a
+completed checkpoint makes no paid request. The ledger counts all cases in this
+database, independently of customer fixtures, simulated SMS and virtual time.
+The following query shows the amount counted against today's limit.
+
+```sql
+SELECT count(*) AS calls,
+       coalesce(sum(cost_usd), 0) AS reported_usd,
+       coalesce(sum(reserved_usd) FILTER (WHERE cost_usd IS NULL), 0) AS held_usd,
+       coalesce(sum(coalesce(cost_usd, reserved_usd)), 0) AS counted_usd
+FROM otterpost.inference_calls
+WHERE billing_day = (clock_timestamp() AT TIME ZONE 'UTC')::date;
+```
 
 ## Verify changes
 

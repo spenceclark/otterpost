@@ -30,12 +30,28 @@ a separate database login. No key or env file is required.
 With `OPENROUTER_API_KEY` in the server environment, set `MODEL_PROVIDER=openrouter`
 and run the Compose command again. The default model is `deepseek/deepseek-v4.1-flash-1214`.
 OpenRouter receives recent customer messages and projected parcel facts. Use
-synthetic data. Model calls can incur charges. Limits apply per attempt and
-there is no project-wide daily spend cap yet. Set `MODEL_PROVIDER=scripted`
+synthetic data. Model calls can incur charges. Set `MODEL_PROVIDER=scripted`
 and recreate the backend to return to offline mode.
 
+**Daily inference budget.** `INFERENCE_DAILY_LIMIT_USD` defaults to `1.00`. Set it
+to `0` to block paid calls. Recreate the backend after changing it. All workers
+sharing the database use one ledger and should use the same limit. The day
+changes at 00:00 UTC on the database clock. Moving the simulator clock, resetting
+the demo or replacing a container leaves the ledger intact. Deleting the database
+volume removes it. Other stacks and other uses of the API key have separate spend.
+
+Before every live call Otto reserves a conservative cost estimate. A request
+that cannot fit stops immediately and creates a private Dispatch entry.
+Reported charges replace reservations. Uncertain charges keep the reserved
+amount. This is an application limit based on estimated input tokens and
+provider reports. For a hard account ceiling, set a limit on the provider key too.
+Inspect today's paid and reserved totals with the [ledger query](backend/otterpost/agent/langchain/README.md#daily-inference-spend).
+
 Tracing has its own switch. Set `LANGSMITH_TRACING=true` with `LANGSMITH_API_KEY`
-to export selected run metadata to `LANGSMITH_PROJECT`. Keep keys out of source.
+to export selected run metadata to `LANGSMITH_PROJECT`. This project uses the EU
+endpoint by default. Set `LANGSMITH_ENDPOINT` to match your key's region.
+Dispatch links to private traces for the decision and its simulated receipt.
+Following the link requires access to the LangSmith workspace. Keep keys out of source.
 The [framework guide](backend/otterpost/agent/langchain/README.md) explains
 what is stored locally, sent to the model and eligible for tracing.
 
@@ -144,6 +160,17 @@ $env:OTTERPOST_E2E = "1"
 docker compose up --build --wait
 uv run pytest evals -vs -k "replace_before_due or silence"
 docker compose down --volumes
+```
+
+To check hosted traces too, set the following in the paid test shell **before**
+starting Compose with both keys available. The test sends synthetic metadata and
+simulated delivery feedback. It checks for a single root per trace, the absence
+of private data, matching USD totals, a restricted Dispatch link and one receipt.
+
+```powershell
+$env:LANGSMITH_TRACING = "true"
+$env:LANGSMITH_ENDPOINT = "https://eu.api.smith.langchain.com"
+$env:OTTERPOST_TRACE_CHECK = "1"
 ```
 
 ## Code map

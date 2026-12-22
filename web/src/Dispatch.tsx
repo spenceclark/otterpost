@@ -36,6 +36,9 @@ function Activity({ parcel }: { parcel: Parcel }) {
             <time dateTime={entry.occurred_at}>{time(entry.occurred_at)}</time>
           </div>
           <p>{entry.body}</p>
+          {entry.trace_id && <a
+            href={`/api/dispatch/parcels/${encodeURIComponent(parcel.reference)}/traces/${entry.trace_id}`}
+            target="_blank" rel="noreferrer">View LangSmith trace</a>}
         </li>
       )}
     </ol>

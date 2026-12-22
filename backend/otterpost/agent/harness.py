@@ -17,6 +17,10 @@ class RunFailure(Exception):
     """Safe reason for a rejected run. Never include provider payloads here."""
 
 
+class BudgetExhausted(RunFailure):
+    """Do not retry a request declined by the daily inference budget."""
+
+
 class CaseFacts(Contract):
     clock_at: datetime
     eta: datetime

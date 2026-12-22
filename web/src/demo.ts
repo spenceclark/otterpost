@@ -11,7 +11,7 @@ export type Parcel = {
   due_at: string | null;
   sms_consent: boolean;
   status: "scheduled" | "queued" | "cancelled" | "sent" | null;
-  timeline: { sequence: number; occurred_at: string; source: string; body: string }[];
+  timeline: { sequence: number; occurred_at: string; source: string; body: string; trace_id?: string | null }[];
 };
 
 const formatter = new Intl.DateTimeFormat("en-GB", {

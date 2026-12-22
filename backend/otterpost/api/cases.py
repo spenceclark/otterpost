@@ -1,6 +1,8 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import RedirectResponse
 
 from otterpost.adapters.intake import add_text, register, request_delay
 from otterpost.adapters.postgres import load, resolve, snapshot
@@ -40,6 +42,26 @@ async def parcel(request: Request, reference: str, actor: Customer) -> Snapshot:
 async def dispatch(request: Request, reference: str, actor: Operator) -> Snapshot:
     async with pool(request).connection() as db:
         return await snapshot(db, actor, reference)
+
+
+@router.get("/dispatch/parcels/{reference}/traces/{trace_id}")
+async def trace(
+    request: Request, reference: str, trace_id: UUID, actor: Operator
+) -> RedirectResponse:
+    """Check Dispatch scope before resolving any hosted link. Never proxy trace data."""
+    async with pool(request).connection() as db:
+        key = await resolve(db, actor, reference)
+        cursor = await db.execute(
+            """SELECT 1 FROM otterpost.runs WHERE workspace_id=%s AND case_id=%s
+               AND outcome='committed' AND execution->>'trace_id'=%s""",
+            (key.workspace_id, key.case_id, str(trace_id)),
+        )
+        if not await cursor.fetchone():
+            raise HTTPException(404, "Trace not found.")
+    url = await request.app.state.runtime.trace_url(trace_id)
+    if not url:
+        raise HTTPException(503, "Trace unavailable.")
+    return RedirectResponse(url, headers={"Referrer-Policy": "no-referrer"})
 
 
 async def write(

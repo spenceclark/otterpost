@@ -4,10 +4,13 @@ import asyncio
 import os
 import sys
 from dataclasses import replace
-from uuid import uuid4
+from decimal import Decimal
+from uuid import UUID, uuid4
 
 from otterpost.adapters.intake import add_text, register, request_delay
 from otterpost.adapters.postgres import Connection, load, resolve
+from otterpost.adapters.spend import SpendLedger
+from otterpost.agent.harness import BudgetExhausted
 from otterpost.agent.langchain.models import AgentSettings
 from otterpost.agent.langchain.planner import open_planner
 from otterpost.domain.contracts import Principal, TextInput
@@ -15,10 +18,11 @@ from otterpost.domain.promise import DemoCommand
 from otterpost.runtime.batches import Batch, claim, renew
 from otterpost.runtime.commit import commit
 from otterpost.runtime.timers import dispatch, schedule
-from otterpost.runtime.worker import Planner, Pool
+from otterpost.runtime.worker import Planner, Pool, Workers
 from otterpost.simulation.actions import apply
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
+from pydantic import SecretStr
 
 
 async def messages(db: Connection, username: str, reference: str, *texts: str) -> None:
@@ -212,6 +216,70 @@ async def failures(pool: Pool, planner: Planner) -> None:
         assert await notes.fetchall() == [{"audience": "dispatch"}]
 
 
+async def check_spend(pool: Pool) -> None:
+    """Exercise real Postgres contention, settlement and rollover on synthetic rows."""
+    async with pool.connection() as db:
+        row = await (
+            await db.execute(
+                """SELECT coalesce(sum(coalesce(cost_usd,reserved_usd)),0) AS used
+               FROM otterpost.inference_calls
+               WHERE billing_day=(clock_timestamp() AT TIME ZONE 'UTC')::date"""
+            )
+        ).fetchone()
+        assert row
+    limit = row["used"] + Decimal("0.01")
+    batch = uuid4()
+    ledger = SpendLedger(pool, limit)
+    results = await asyncio.gather(
+        ledger.reserve(batch, Decimal("0.008")),
+        SpendLedger(pool, limit).reserve(batch, Decimal("0.008")),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(r, BudgetExhausted) for r in results) == 1
+    call = next(r for r in results if isinstance(r, UUID))
+    await ledger.settle(call, Decimal("0.002"), 100, 10)
+    # Settlement is idempotent. A missing cost retains the full remainder.
+    await ledger.settle(call, Decimal(0), 0, 0)
+    unknown = await ledger.reserve(batch, Decimal("0.008"))
+    await ledger.settle(unknown, None, 10, 5)
+    try:
+        await SpendLedger(pool, limit).reserve(batch, Decimal("0.000001"))
+    except BudgetExhausted:
+        pass
+    else:
+        raise AssertionError("A new worker bypassed the daily limit")
+    async with pool.connection() as db:
+        # Age only our synthetic charges. The simulator's clock has no effect.
+        await db.execute(
+            "UPDATE otterpost.inference_calls SET billing_day=billing_day-1 WHERE batch_id=%s",
+            (batch,),
+        )
+    after_midnight = await ledger.reserve(batch, Decimal("0.01"))
+    await ledger.settle(after_midnight, Decimal(0), 0, 0)
+
+    # A zero limit reaches the real worker but must never reach the provider.
+    async with pool.connection() as db:
+        await messages(db, "sam", "OP-1052", "Can you check my delivery?")
+    settings = AgentSettings(
+        model_provider="openrouter",
+        openrouter_api_key=SecretStr("unused-fixture"),
+        inference_daily_limit_usd=Decimal(0),
+        langsmith_tracing=False,
+    )
+    async with open_planner(os.environ["DATABASE_URL"], settings, pool) as planner:
+        await Workers(pool, planner, planner.traces.receipt).process("test")
+    async with pool.connection() as db:
+        outcome = await (
+            await db.execute(
+                """SELECT t.audience,b.failures,b.status FROM otterpost.timeline t
+               JOIN otterpost.batches b ON b.id=t.batch_id
+               WHERE t.body LIKE 'Daily inference limit%'"""
+            )
+        ).fetchall()
+        assert outcome == [{"audience": "dispatch", "failures": 1, "status": "failed"}]
+        assert await claim(db) is None
+
+
 async def main() -> None:
     if os.getenv("OTTERPOST_E2E") != "1":
         raise RuntimeError("Use the disposable Compose test runner.")
@@ -226,6 +294,7 @@ async def main() -> None:
         open_planner(
             os.environ["DATABASE_URL"],
             AgentSettings(model_provider="scripted", langsmith_tracing=False),
+            pool,
         ) as planner,
     ):
         if sys.argv[1] == "abandon":
@@ -234,6 +303,7 @@ async def main() -> None:
             await recover(pool, planner)
             await check_timers(pool)
             await failures(pool, planner)
+            await check_spend(pool)
 
 
 if __name__ == "__main__":

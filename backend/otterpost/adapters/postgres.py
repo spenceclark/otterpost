@@ -74,11 +74,17 @@ async def snapshot(db: Connection, actor: Principal, reference: str) -> Snapshot
     case = await load(db, key)
     entries = await db.execute(
         """
-        SELECT sequence, occurred_at, source, body FROM otterpost.timeline
-        WHERE workspace_id = %s AND case_id = %s AND (audience = 'shared' OR %s)
-        ORDER BY sequence
+        SELECT t.sequence, t.occurred_at, t.source, t.body, r.execution->>'trace_id' AS trace_id
+        FROM otterpost.timeline t
+        LEFT JOIN otterpost.sms_outbox o
+          ON (o.workspace_id,o.batch_id)=(t.workspace_id,t.batch_id)
+        LEFT JOIN otterpost.runs r ON %s AND r.outcome='committed' AND
+          (r.workspace_id,r.case_id,r.batch_id)=
+          (t.workspace_id,t.case_id,coalesce(o.origin_batch_id,t.batch_id))
+        WHERE t.workspace_id = %s AND t.case_id = %s AND (t.audience = 'shared' OR %s)
+        ORDER BY t.sequence
         """,
-        (key.workspace_id, key.case_id, actor.role == "operator"),
+        (actor.role == "operator", key.workspace_id, key.case_id, actor.role == "operator"),
     )
     pending = await db.execute(
         """SELECT count(*) AS total FROM otterpost.inbox

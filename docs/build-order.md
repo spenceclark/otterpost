@@ -6,7 +6,7 @@ Start with the observable outcomes in [the recording story](../otterpost-spec.md
 
 The local build seeds an open case each for Alex and Sam. The customer's opt-in authorises one check. The scripted model prefers ETA + 30 minutes. OpenRouter can choose from the intervals allowed by the current clock. One Postgres transaction queues a due text, another rechecks eligibility and records a simulated receipt. The customer and Dispatch pages poll distinct views. Replacing the API preserves the sessions, clock and timeline.
 
-**Phase 1C is in progress.** [Otto's graph](../backend/otterpost/agent/langchain/README.md) runs with a scripted model by default or DeepSeek through OpenRouter. The [typed contracts](../backend/otterpost/domain/contracts.py) define principal, case, event, plan and receipt fields. The [snapshot](../backend/otterpost/domain/promise.py) includes a control version. The local accounts and deadline policy are synthetic. Keep the demo on loopback.
+**Phase 1C is complete.** [Otto's graph](../backend/otterpost/agent/langchain/README.md) runs with a scripted model by default or DeepSeek through OpenRouter. The [typed contracts](../backend/otterpost/domain/contracts.py) define principal, case, event, plan and receipt fields. The [snapshot](../backend/otterpost/domain/promise.py) includes a control version. The local accounts and deadline policy are synthetic. Keep the demo on loopback.
 
 ### Current interfaces
 
@@ -38,12 +38,12 @@ The [recovery probe](../evals/runtime_probe.py) runs with the test API stopped. 
 
 ## Parallel work for the next iteration
 
-**To close 1C**, verify the metadata-only export in LangSmith and link the staged decision to the simulated receipt. Add an inference spend cap before wider testing. The [live and scripted checks](../README.md#disposable-integration-checks) use separate Compose projects.
+**Next up is Phase 2.** The [live and scripted checks](../README.md#disposable-integration-checks) use separate Compose projects. The live test verifies the model's deadline, thread continuity across replacement, private LangSmith records, the receipt and inference charges. The offline probe tests competing reservations, UTC rollover and the zero-dollar limit.
 
 | Stream | Can start independently | Integration dependency | Suggested ownership |
 | --- | --- | --- | --- |
 | Runtime | Correlate run IDs with outbox receipts and suppression outcomes | 1B run markers and thread generations | `db/`, `runtime/`, Postgres adapter, migration test data |
-| Agent | Provider capability checks, spend limits, guidance and trace verification | 1B harness, commit checks and recovery | `agent/`, `skills/`, model adapter, agent tests |
+| Agent | Courier evidence projection and no-action decisions | 1C harness, commit checks and recovery | `agent/`, `skills/`, model adapter, agent tests |
 | API and web | Expose run outcomes and support changing check times | Committed timeline and snapshot | `api/`, `web/`, browser tests |
 | Courier and SMS | Build deterministic HTTP doubles and inject duplicate scans and uncertain sends now | Event and receipt shapes, then 1B intake and outbox | New adapter modules and `simulation/` subpackages |
 | Evaluation | Add ordered stories and graders for crashes, silence and customer isolation now | Real runner and channel receipts for full replay | `evals/`, scenario-specific tests, CI |

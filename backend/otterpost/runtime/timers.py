@@ -1,6 +1,7 @@
 """One-shot occurrences and a local, transactional SMS adapter."""
 
-from uuid import uuid4
+from dataclasses import dataclass
+from uuid import UUID, uuid4
 
 from otterpost.adapters.postgres import Connection, cancel, load, record
 from otterpost.agent.scripted import delay_message
@@ -70,11 +71,12 @@ async def queue_sms(db: Connection, batch: Batch) -> bool:
                AND f.workspace_id=%s AND f.case_id=%s AND f.id=%s AND f.generation=%s
                AND f.status='scheduled' AND f.fired_at IS NOT NULL AND f.due_at <= w.clock_at
                AND c.sms_consent AND s.delivered_at IS NULL
-             RETURNING f.workspace_id,f.id,f.generation
+             RETURNING f.workspace_id,f.id,f.generation,f.evidence_id
            )
            INSERT INTO otterpost.sms_outbox
-             (workspace_id,commitment_id,generation,body,status,batch_id)
-           SELECT workspace_id,id,generation,%s,'pending',%s FROM due""",
+             (workspace_id,commitment_id,generation,body,status,batch_id,origin_batch_id)
+           SELECT d.workspace_id,d.id,d.generation,%s,'pending',%s,i.batch_id FROM due d
+           LEFT JOIN otterpost.inbox i ON (i.workspace_id,i.id)=(d.workspace_id,d.evidence_id)""",
         (
             batch.key.workspace_id,
             batch.key.case_id,
@@ -97,36 +99,47 @@ async def queue_sms(db: Connection, batch: Batch) -> bool:
     return True
 
 
-async def dispatch(db: Connection) -> bool:
+@dataclass(frozen=True)
+class Sent:
+    receipt_id: UUID
+    trace_id: UUID | None
+
+
+async def dispatch(db: Connection) -> Sent | None:
     cursor = await db.execute(
-        """SELECT c.workspace_id,c.id AS case_id,f.id,f.generation,o.body
+        """SELECT c.workspace_id,c.id AS case_id,f.id,f.generation,o.body,o.batch_id,
+                  (r.execution->>'trace_id')::uuid AS trace_id
            FROM otterpost.sms_outbox o
            JOIN otterpost.commitments f
              ON (o.workspace_id,o.commitment_id,o.generation)=(f.workspace_id,f.id,f.generation)
            JOIN otterpost.cases c ON (c.workspace_id,c.id)=(f.workspace_id,f.case_id)
+           LEFT JOIN otterpost.runs r ON (r.workspace_id,r.case_id,r.batch_id)=
+               (o.workspace_id,c.id,o.origin_batch_id) AND r.outcome='committed'
            WHERE c.owner='otto' AND c.resolved_at IS NULL AND f.status='queued' AND o.status='pending'
            ORDER BY f.due_at,c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED"""
     )
     row = await cursor.fetchone()
     if not row:
-        return False
+        return None
     key = CaseKey(workspace_id=row["workspace_id"], case_id=row["case_id"])
     case = await load(db, key)
     if not case.may_send():
         await cancel(db, key, "The delay text is no longer needed.")
-        return False
+        return None
     # This works only for the simulated mailbox. A network call needs reconciliation.
     sent = await db.execute(
         """UPDATE otterpost.sms_outbox SET status='sent',simulated_receipt=gen_random_uuid()
-           WHERE workspace_id=%s AND commitment_id=%s AND generation=%s AND status='pending'""",
+           WHERE workspace_id=%s AND commitment_id=%s AND generation=%s AND status='pending'
+           RETURNING simulated_receipt""",
         (key.workspace_id, row["id"], row["generation"]),
     )
-    if sent.rowcount != 1:
-        return False
+    receipt = await sent.fetchone()
+    if not receipt:
+        return None
     await db.execute(
         """UPDATE otterpost.commitments SET status='sent'
            WHERE workspace_id=%s AND id=%s AND generation=%s""",
         (key.workspace_id, row["id"], row["generation"]),
     )
-    await record(db, key, "Simulated SMS", row["body"])
-    return True
+    await record(db, key, "Simulated SMS", row["body"], batch_id=row["batch_id"])
+    return Sent(receipt["simulated_receipt"], row["trace_id"])

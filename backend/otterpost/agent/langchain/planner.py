@@ -4,6 +4,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from importlib.metadata import version
 from uuid import UUID
 
@@ -12,8 +13,11 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import StateSnapshot
 from langsmith import tracing_context
+from psycopg_pool import AsyncConnectionPool
 
-from otterpost.agent.harness import RunContext, RunFailure, render_reply
+from otterpost.adapters.postgres import Connection
+from otterpost.adapters.spend import SpendLedger
+from otterpost.agent.harness import BudgetExhausted, RunContext, RunFailure, render_reply
 from otterpost.agent.langchain.checkpoints import open_saver
 from otterpost.agent.langchain.graph import build_graph
 from otterpost.agent.langchain.models import AgentSettings, build_model
@@ -86,7 +90,11 @@ def proposal(context: RunContext, result: ToolMessage) -> RunPlan:
 class OttoPlanner:
     """One compiled agent shared by concurrent workers. Scope lives on each invocation."""
 
-    def __init__(self, settings: AgentSettings, saver: BaseCheckpointSaver):
+    def __init__(
+        self, settings: AgentSettings, saver: BaseCheckpointSaver, ledger: SpendLedger | None = None
+    ):
+        if settings.model_provider == "openrouter" and ledger is None:
+            raise ValueError("OpenRouter requires a spend ledger")
         self.model_id = (
             "otto-fixture" if settings.model_provider == "scripted" else settings.model_id
         )
@@ -106,7 +114,11 @@ class OttoPlanner:
             },
         }
         self.graph = build_graph(
-            build_model(settings), saver, f"{settings.model_provider}:{self.model_id}"
+            build_model(settings),
+            saver,
+            f"{settings.model_provider}:{self.model_id}",
+            ledger if settings.model_provider == "openrouter" else None,
+            settings.model_output_tokens,
         )
         self.traces = Traces(settings)
 
@@ -120,6 +132,8 @@ class OttoPlanner:
             # including when the host has LANGSMITH_TRACING=true.
             with tracing_context(enabled=False):
                 plan, execution = await self._run(context, batch.previous_thread)
+        except BudgetExhausted:
+            raise
         except Exception as exc:  # noqa: BLE001 - sanitise third-party exceptions at the SDK boundary
             # SDK exceptions can contain prompts or HTTP headers. The retrying
             # worker needs only a safe failure classification.
@@ -160,6 +174,9 @@ class OttoPlanner:
         run = history[start].response_metadata
         calls = [m for m in history[start:] if isinstance(m, AIMessage)]
         latest = calls[-1].response_metadata
+        # A replay has no incremental usage. Unknown live costs stay unknown.
+        paid = [] if restored or run["model_settings"]["adapter"] == "scripted" else calls
+        amounts = [m.response_metadata.get("cost_usd") for m in paid]
         execution = Execution(
             thread_id=thread,
             checkpoint_id=state.config.get("configurable", {})["checkpoint_id"],
@@ -168,6 +185,11 @@ class OttoPlanner:
             versions=run["versions"],
             returned_model=latest.get("model_name"),
             provider=latest.get("provider"),
+            cost_usd=None
+            if None in amounts
+            else sum((Decimal(x) for x in amounts if x is not None), Decimal(0)),
+            input_tokens=sum(m.usage_metadata["input_tokens"] for m in paid if m.usage_metadata),
+            output_tokens=sum(m.usage_metadata["output_tokens"] for m in paid if m.usage_metadata),
             restored=restored,
             model_calls=0 if restored else len(calls),
             tool_calls=0 if restored else sum(len(m.tool_calls) for m in calls),
@@ -176,10 +198,14 @@ class OttoPlanner:
 
 
 @asynccontextmanager
-async def open_planner(dsn: str, settings: AgentSettings) -> AsyncIterator[OttoPlanner]:
+async def open_planner(
+    dsn: str, settings: AgentSettings, pool: AsyncConnectionPool[Connection]
+) -> AsyncIterator[OttoPlanner]:
     """Keep checkpoint connections alive until the workers have drained."""
     async with open_saver(dsn) as saver:
-        planner = OttoPlanner(settings, saver)
+        planner = OttoPlanner(
+            settings, saver, SpendLedger(pool, settings.inference_daily_limit_usd)
+        )
         try:
             yield planner
         finally:

@@ -17,9 +17,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from otterpost.adapters.intake import Conflict
 from otterpost.adapters.postgres import Connection, MissingCase
 from otterpost.agent.langchain.models import AgentSettings
-from otterpost.agent.langchain.planner import open_planner
+from otterpost.agent.langchain.planner import OttoPlanner, open_planner
 from otterpost.api import auth, cases
-from otterpost.runtime.worker import Planner, Workers
+from otterpost.runtime.worker import Pool, Workers
 
 
 class Settings(AgentSettings):
@@ -33,18 +33,12 @@ class Settings(AgentSettings):
 
 
 class Runtime:
-    def __init__(self, settings: Settings, planner: Planner):
+    def __init__(self, settings: Settings, pool: Pool, planner: OttoPlanner):
         if settings.live_sms_enabled or not settings.demo_controls:
             raise ValueError("This build requires local demo controls and simulated SMS.")
-        self.pool = AsyncConnectionPool[Connection](
-            settings.database_url.get_secret_value(),
-            open=False,
-            min_size=1,
-            max_size=4,
-            timeout=2,
-            kwargs={"row_factory": dict_row},
-        )
-        self.workers = Workers(self.pool, planner)
+        self.pool = pool
+        self.trace_url = planner.traces.url
+        self.workers = Workers(pool, planner, planner.traces.receipt)
         self.model_provider = settings.model_provider
         self.limits = auth.Limits()
 
@@ -52,10 +46,16 @@ class Runtime:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = Settings()
-    async with open_planner(settings.database_url.get_secret_value(), settings) as planner:
-        runtime = Runtime(settings, planner)
+    dsn = settings.database_url.get_secret_value()
+    async with (
+        AsyncConnectionPool[Connection](
+            dsn, open=False, min_size=1, max_size=4, timeout=2, kwargs={"row_factory": dict_row}
+        ) as pool,
+        open_planner(dsn, settings, pool) as planner,
+    ):
+        runtime = Runtime(settings, pool, planner)
         app.state.runtime = runtime
-        async with runtime.pool, asyncio.TaskGroup() as workers:
+        async with asyncio.TaskGroup() as workers:
             workers.create_task(runtime.workers.run())
             try:
                 yield
@@ -86,7 +86,7 @@ async def ready() -> dict[str, bool]:
             ).fetchone()
     except Error, PoolTimeout:
         row = None
-    if not row or row["version"] != 4 or not service.workers.ready():
+    if not row or row["version"] != 5 or not service.workers.ready():
         raise HTTPException(503, "Simulator is not ready")
     return {"ready": True}
 

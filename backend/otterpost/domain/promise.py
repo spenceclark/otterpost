@@ -42,6 +42,7 @@ class Entry(BaseModel):
     occurred_at: datetime
     source: str
     body: str
+    trace_id: UUID | None = None
 
 
 class Snapshot(Investigation):

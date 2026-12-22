@@ -1,5 +1,6 @@
 """Trusted case context and typed boundaries for the first web-to-worker handoff."""
 
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -64,6 +65,9 @@ class Execution(Contract):
     provider: str | None
     model_calls: int
     tool_calls: int
+    cost_usd: Decimal | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0
     restored: bool
     trace_id: UUID | None = None
 

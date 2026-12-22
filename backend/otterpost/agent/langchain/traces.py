@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from langsmith import Client
@@ -26,6 +27,14 @@ def metadata(context: RunContext, result: Execution) -> dict[str, object]:
         "policy": "missed-delivery-v1",
         "prompt": "otto-v1",
         "model": result.requested_model,
+        # Do not forward arbitrary provider strings or raw usage dictionaries.
+        "returned_model": result.returned_model
+        if result.returned_model == result.requested_model
+        else None,
+        "environment": "local",
+        "cost_usd": str(result.cost_usd) if result.cost_usd is not None else None,
+        "input_tokens": result.input_tokens,
+        "output_tokens": result.output_tokens,
         "restored": result.restored,
         "model_calls": result.model_calls,
         "tool_calls": result.tool_calls,
@@ -39,11 +48,13 @@ class Traces:
 
     def __init__(self, settings: AgentSettings):
         self.project = settings.langsmith_project
+        self.host = urlsplit(settings.langsmith_endpoint.replace("api.", "")).netloc
         self.client = None
         self.tasks: set[asyncio.Task[None]] = set()
         if settings.langsmith_tracing and settings.langsmith_api_key:
             try:
                 self.client = Client(
+                    api_url=settings.langsmith_endpoint,
                     api_key=settings.langsmith_api_key.get_secret_value(),
                     auto_batch_tracing=False,
                     # Otherwise the SDK adds host and environment metadata
@@ -84,6 +95,48 @@ class Traces:
         except Exception as exc:  # noqa: BLE001 - optional telemetry must never fail a batch
             # A telemetry outage must not repeat a model call or business action.
             logger.warning("Trace export skipped (%s)", type(exc).__name__)
+
+    def receipt(self, trace_id: UUID, receipt_id: UUID) -> None:
+        """Attach delivery feedback only after the simulated mailbox has committed."""
+        if self.client is None or len(self.tasks) >= 8:
+            return
+        task = asyncio.create_task(self._feedback(trace_id, receipt_id))
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
+    async def _feedback(self, trace_id: UUID, receipt_id: UUID) -> None:
+        if self.client is None:
+            return
+        try:
+            # The opaque receipt is also the feedback's idempotency key.
+            await asyncio.to_thread(
+                self.client.create_feedback,
+                trace_id,
+                "simulated_sms_sent",
+                score=1,
+                feedback_id=receipt_id,
+                stop_after_attempt=3,
+                extend_trace_retention=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - never retry the business action
+            logger.warning("Receipt export skipped (%s)", type(exc).__name__)
+
+    async def url(self, trace_id: UUID) -> str | None:
+        """Resolve an authenticated UI link on demand. Never create a public share."""
+        if self.client is None:
+            return None
+        try:
+            project = await asyncio.to_thread(self.client.read_project, project_name=self.project)
+            # Query only the private URL, scoped to the configured project.
+            link = await self.client.runs.get_url(
+                str(trace_id), project_id=str(project.id), trace_id=str(trace_id), timeout=4
+            )
+            url = link.url
+            if url and urlsplit(url).netloc == self.host and url.startswith("https://"):
+                return url
+        except Exception as exc:  # noqa: BLE001 - do not expose SDK errors to Dispatch
+            logger.warning("Trace lookup failed (%s)", type(exc).__name__)
+        return None
 
     async def close(self) -> None:
         if self.client:

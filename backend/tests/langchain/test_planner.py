@@ -4,7 +4,9 @@ import asyncio
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -12,8 +14,9 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 from openrouter.chat import Chat
-from otterpost.agent.harness import DEFAULT_BUDGET, RunFailure
+from otterpost.agent.harness import DEFAULT_BUDGET, BudgetExhausted, RunFailure
 from otterpost.agent.langchain import traces
+from otterpost.agent.langchain.graph import reported_cost
 from otterpost.agent.langchain.models import AgentSettings, ScriptedChat, build_model
 from otterpost.agent.langchain.planner import OttoPlanner, config
 from otterpost.domain.contracts import CaseKey, CustomerMessage
@@ -117,6 +120,44 @@ def test_no_implicit_fallback_when_live_key_is_missing():
         build_model(AgentSettings(model_provider="openrouter", openrouter_api_key=None))
 
 
+@pytest.mark.parametrize("cost", [None, "NaN", -1, "n/a", "Infinity"])
+def test_invalid_cost_keeps_the_reservation(cost):
+    assert reported_cost(AIMessage(content="", response_metadata={"cost": cost})) is None
+
+
+def test_missing_or_exhausted_budget_blocks_provider(monkeypatch):
+    settings = AgentSettings(
+        model_provider="openrouter",
+        openrouter_api_key=SecretStr("fixture"),
+        langsmith_tracing=False,
+    )
+    with pytest.raises(ValueError, match="ledger"):
+        OttoPlanner(settings, InMemorySaver())
+    ledger = AsyncMock()
+    ledger.reserve.side_effect = BudgetExhausted()
+    send = AsyncMock()
+    monkeypatch.setattr(Chat, "send_async", send)
+    with pytest.raises(BudgetExhausted):
+        asyncio.run(OttoPlanner(settings, InMemorySaver(), ledger)(make_batch()))
+    send.assert_not_awaited()
+    ledger.settle.assert_not_awaited()
+
+
+def test_unknown_transport_outcome_keeps_the_reservation(monkeypatch):
+    settings = AgentSettings(
+        model_provider="openrouter",
+        openrouter_api_key=SecretStr("fixture"),
+        langsmith_tracing=False,
+    )
+    ledger = AsyncMock()
+    ledger.reserve.return_value = uuid4()
+    monkeypatch.setattr(Chat, "send_async", AsyncMock(side_effect=TimeoutError()))
+    with pytest.raises(RunFailure):
+        asyncio.run(OttoPlanner(settings, InMemorySaver(), ledger)(make_batch()))
+    ledger.reserve.assert_awaited_once()
+    ledger.settle.assert_not_awaited()
+
+
 def test_openrouter_two_calls_and_metadata_only_export(monkeypatch):
     # Replace only the network methods. Exercise actual LangChain tool schemas,
     # OpenRouter message conversion and the Deep Agents middleware in both calls.
@@ -143,6 +184,12 @@ def test_openrouter_two_calls_and_metadata_only_export(monkeypatch):
         return {
             "model": "returned-fixture",
             "provider": "example",
+            "usage": {
+                "prompt_tokens": 100,
+                "completion_tokens": 10,
+                "total_tokens": 110,
+                "cost": 0.000045,
+            },
             "choices": [{"message": message, "finish_reason": "tool_calls"}],
         }
 
@@ -162,7 +209,9 @@ def test_openrouter_two_calls_and_metadata_only_export(monkeypatch):
     )
 
     async def check():
-        planner = OttoPlanner(settings, InMemorySaver())
+        ledger = AsyncMock()
+        ledger.reserve.return_value = uuid4()
+        planner = OttoPlanner(settings, InMemorySaver(), ledger)
         batch = make_batch(delay=True)
         plan = await planner(batch)
         await planner.traces.close()
@@ -170,6 +219,10 @@ def test_openrouter_two_calls_and_metadata_only_export(monkeypatch):
         assert plan.follow_ups[0].evidence_ids == (batch.messages[0].event_id,)
         assert plan.execution and plan.execution.provider == "example"
         assert plan.execution.returned_model == "returned-fixture"
+        assert plan.execution.cost_usd == Decimal("0.000090")
+        assert ledger.reserve.await_count == ledger.settle.await_count == 2
+        ledger.settle.assert_awaited_with(ledger.reserve.return_value, Decimal("0.000045"), 100, 10)
+        assert all(r["provider"]["max_price"]["request"] == 0 for r in requests)
         assert len(requests) == 2 and "Private" not in str(requests)
         assert all(r["tool_choice"] == "required" for r in requests)
         assert all(r["retries"] is None and r["reasoning"] == {"effort": "none"} for r in requests)

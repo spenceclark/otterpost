@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable, Sequence
+from decimal import Decimal
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -15,6 +16,8 @@ from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+# USD per million tokens. The same ceilings drive routing and reservations.
+MAX_PRICE = {"prompt": 1, "completion": 4, "request": 0}
 
 
 class AgentSettings(BaseSettings):
@@ -22,6 +25,7 @@ class AgentSettings(BaseSettings):
 
     model_config = SettingsConfigDict(hide_input_in_errors=True)
     model_provider: Literal["scripted", "openrouter"] = "scripted"
+    inference_daily_limit_usd: Decimal = Field(default=Decimal("1.00"), ge=0, allow_inf_nan=False)
     model_id: str = Field(default=DEFAULT_MODEL, min_length=1)
     openrouter_api_key: SecretStr | None = None
     model_reasoning: Literal["disabled"] = "disabled"
@@ -29,6 +33,11 @@ class AgentSettings(BaseSettings):
     model_output_tokens: int = Field(default=384, ge=64, le=2048)
     langsmith_tracing: bool = False
     langsmith_project: str = "otterpost-dev"
+    langsmith_endpoint: Literal[
+        "https://eu.api.smith.langchain.com",
+        "https://api.smith.langchain.com",
+        "https://aws.api.smith.langchain.com",
+    ] = "https://eu.api.smith.langchain.com"
     langsmith_api_key: SecretStr | None = None
 
 
@@ -106,6 +115,7 @@ def build_model(settings: AgentSettings) -> BaseChatModel:
         # With max_retries=0 LangChain omits retry_config. The underlying
         # OpenRouter SDK then uses its own backoff unless explicitly disabled.
         model_kwargs={"retries": None},
+        openrouter_provider={"max_price": MAX_PRICE},
         reasoning={"effort": "none"},
         temperature=0,
     )
