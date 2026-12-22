@@ -1,5 +1,5 @@
 export type Action = "subscribe" | "cancel" | "before_restart" | "advance" | "deliver"
-  | "depot_failed" | "depot_delivered" | "partner_delivered" | "next_poll" | "morning_review" | "past_check";
+  | "depot_failed" | "depot_delivered" | "partner_delivered" | "next_poll" | "morning_review" | "past_check" | "expire";
 export type QueueItem = {
   reference: string;
   customer_name: string;
@@ -10,7 +10,18 @@ export type QueueItem = {
 };
 export type BusinessAction = "cancel" | "schedule" | "reply" | "takeover" | "handback" | "send" | "pause" | "resume"
   | "claim" | "complete" | "assist" | "book" | "premium" | "approve" | "reject" | "sms_reply" | "replay"
-  | "late_finding" | "reconcile";
+  | "late_finding" | "reconcile" | "feedback" | "reopen_dispute" | "resolve_dispute";
+export type Rating = "helpful" | "needs_review";
+export type Entry = {
+  sequence: number;
+  occurred_at: string;
+  source: string;
+  body: string;
+  audience?: "dispatch" | "shared";
+  trace_id?: string | null;
+  can_rate?: boolean;
+  rating?: Rating | null;
+};
 export type Parcel = {
   automation_enabled: boolean;
   paused: boolean;
@@ -21,6 +32,7 @@ export type Parcel = {
   task_kind: string | null;
   task_status: string | null;
   task_expiry: string | null;
+  task_escalated_at?: string | null;
   task_detail?: { question: string; evidence: string; checks: string; next_action: string } | null;
   superseded_task_id?: string | null;
   evidence_id: string | null;
@@ -35,6 +47,8 @@ export type Parcel = {
   clock_at: string;
   eta: string;
   delivered_at: string | null;
+  dispute_open: boolean;
+  dispute_resolved_at?: string | null;
   scan_status: "delivered" | "attempt_failed" | "out_for_delivery";
   scan_at: string | null;
   tracking_uncertain: boolean;
@@ -42,8 +56,7 @@ export type Parcel = {
   sms_consent: boolean;
   can_request_delay: boolean;
   status: "scheduled" | "queued" | "cancelled" | "sent" | null;
-  timeline: { sequence: number; occurred_at: string; source: string; body: string;
-    audience?: "dispatch" | "shared"; trace_id?: string | null }[];
+  timeline: Entry[];
 };
 
 const formatter = new Intl.DateTimeFormat("en-GB", {
@@ -103,6 +116,8 @@ export type CaseView = {
 };
 
 export function delivery(parcel: Parcel) {
+  if (parcel.delivered_at && (parcel.dispute_open || parcel.dispute_resolved_at))
+    return "The courier marked this parcel as delivered on " + stamp(parcel.delivered_at) + " London.";
   if (parcel.delivered_at) return "Delivered at " + time(parcel.delivered_at);
   if (parcel.tracking_uncertain) return "Dispatch needs to confirm the delivery status.";
   if (parcel.scan_status === "attempt_failed") return "The driver couldn’t get in. Dispatch needs to check access.";
