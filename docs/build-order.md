@@ -6,7 +6,7 @@ Start with the observable outcomes in [the recording story](../otterpost-spec.md
 
 The local build seeds one case for Alex and two for Sam. The customer's opt-in authorises one check. The scripted model prefers ETA + 30 minutes. OpenRouter can choose from the intervals allowed by the current clock. One Postgres transaction queues a due text, another rechecks eligibility and records a simulated receipt. The customer and Dispatch pages subscribe to separate, authorised event streams. Replacing the API preserves the sessions, clock and timeline.
 
-**Phase 2A is implemented.** [Otto's graph](../backend/otterpost/agent/langchain/README.md) runs with a scripted model by default or DeepSeek through OpenRouter. The [typed contracts](../backend/otterpost/domain/contracts.py) define principal, case, event, plan and receipt fields. The [snapshot](../backend/otterpost/domain/promise.py) includes a control version. The local accounts and deadline policy are synthetic. Keep the demo on loopback.
+**Phase 2B is implemented.** [Otto's graph](../backend/otterpost/agent/langchain/README.md) runs with a scripted model by default or DeepSeek through OpenRouter. The [typed contracts](../backend/otterpost/domain/contracts.py) define principal, case, event, plan and receipt fields. The [snapshot](../backend/otterpost/domain/promise.py) includes a control version. The local accounts and deadline policy are synthetic. Keep the demo on loopback.
 
 ### Current interfaces
 
@@ -21,6 +21,12 @@ The local build seeds one case for Alex and two for Sam. The customer's opt-in a
 - [Event stream](../backend/otterpost/api/events.py) serves `GET /api/events`. Transactional triggers assign a cursor per account. Reconnecting with `Last-Event-ID` replays up to 128 entries. Initial connections, missing history and invalid or distant cursors get a `snapshot` signal. The browser reads fresh state without repeating any writes. The server rechecks the session on each read and releases the database connection before waiting.
 - [Depot intake](../backend/otterpost/adapters/courier.py) records the occurrence and arrival times, decisions and duplicate counts. A verified scan takes the same case lock as the outbox. Delivery cancels pending commitments, suppresses queued texts and retires obsolete work. A late event cannot reopen the case.
 - [Disposable checks](../README.md#disposable-integration-checks) cover signed requests, replay after replacement, customer isolation, logout, cancellation after queueing and browser updates.
+
+### Phase 2B · Last-mile polling and morning review
+
+- [Partner service](../backend/otterpost/simulation/partner.py) serves the latest revision over internal HTTP. Dispatch can stage proof without changing the shipment. The [poller](../backend/otterpost/runtime/tracking.py) leases due shipments in Postgres, performs HTTP outside the transaction and rechecks its token before advancing the cursor. The same evidence rules handle depot pushes and partner pulls. Material partner changes are recorded as `tracking.changed`.
+- [SMS dispatch](../backend/otterpost/runtime/timers.py) waits for due tracking checks. A failed poll retries twice on real time. After that, Dispatch sees an outage and the next simulated five-minute tick can recover the shipment.
+- [Morning reviews](../backend/otterpost/runtime/reviews.py) enqueue one `review.due` per eligible case and London date. The [schedule functions](../db/migrations/007_tracking.sql) select the latest 08:00 occurrence since case opening. Obsolete batches are superseded. Reviews use committed facts and leave a private decision without inference or customer contact.
 
 ### Durable processing in 1C
 
@@ -45,15 +51,15 @@ The [recovery probe](../evals/runtime_probe.py) runs with the test API stopped. 
 
 ## Parallel work for the next iteration
 
-**Next up is Phase 2B.** Build the last-mile HTTP tracking fixture and five-minute poller. Add the 08:00 Europe/London review, collapse missed ticks to the latest eligible date and verify both daylight-saving transitions. Reuse the evidence rules for material changes. Do not wake the model on unchanged polls.
+**Next up is Phase 3A.** Start with Dispatch assistance requests and findings. Keep ownership transfer and premium booking approval separate until task claims and returns survive worker replacement.
 
 | Stream | Can start independently | Integration dependency | Suggested ownership |
 | --- | --- | --- | --- |
-| Runtime | Five-minute polling and one daily review per case and local date | 1B run markers and thread generations | `db/`, `runtime/`, Postgres adapter, migration test data |
-| Agent | Courier evidence projection and no-action decisions | 1C harness, commit checks and recovery | `agent/`, `skills/`, model adapter, agent tests |
-| API and web | Silent partner updates, poll controls and morning review history | Committed timeline and snapshot | `api/`, `web/`, browser tests |
-| Courier and SMS | Implement the tracking HTTP fixture and cursor changes | Event and receipt shapes, then 1B intake and outbox | New adapter modules and `simulation/` subpackages |
-| Evaluation | Test both UK clock changes, scheduler contention and unchanged polls | Real runner and channel receipts for full replay | `evals/`, scenario-specific tests, CI |
+| Runtime | Task states, claim expiry and idempotent findings | Shared task and event contracts | `db/`, `runtime/`, Postgres adapter |
+| Agent | Define the evidence required to request help and resume with a finding | Commit checks and task references | `agent/`, `skills/`, agent tests |
+| API and web | Claim and return actions, private findings and pending states | Task contracts and operator authorisation | `api/`, `web/`, browser tests |
+| Courier | Extend the internal fixture with slots and booking receipts | Agreed booking and reconciliation fields | `simulation/`, `adapters/` |
+| Evaluation | Competing claims, stale returns, restart during assistance and unrelated case progress | Running task implementation | `evals/`, scenario tests |
 
 Paths in the table for Python packages are relative to `backend/otterpost/`. One integrator should own shared domain types, migration numbers, Compose and dependency updates. Merge interface changes first, then producers and consumers. Regenerate lockfiles after combining dependency edits.
 

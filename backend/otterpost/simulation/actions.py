@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+from psycopg.types.json import Jsonb
+
 from otterpost.adapters.courier import Scan, ingest
 from otterpost.adapters.intake import Conflict
 from otterpost.adapters.postgres import Connection, cancel, record
@@ -13,7 +15,24 @@ async def apply(db: Connection, key: CaseKey, case: Investigation, command: Demo
     action = command.action
     if command.expected_version != case.control_version:
         raise Conflict("This case has changed. Refresh and try again.")
-    if action in ("depot_failed", "depot_delivered"):
+    if action in ("next_poll", "morning_review"):
+        tick = await db.execute(
+            """UPDATE otterpost.workspaces SET clock_at=CASE WHEN %s THEN otterpost.next_poll(clock_at)
+               ELSE otterpost.review_at(otterpost.review_day(clock_at)+1) END
+               WHERE id=%s RETURNING clock_at""",
+            (action == "next_poll", key.workspace_id),
+        )
+        row = await tick.fetchone()
+        assert row
+        await record(
+            db,
+            key,
+            "Simulator",
+            f"Clock advanced to {local_time(row['clock_at'])} London.",
+            "dispatch",
+        )
+        return
+    if action in ("depot_failed", "depot_delivered", "partner_delivered"):
         if case.delivered_at:
             raise Conflict("This parcel is already delivered.")
         # Two consecutive demo clicks represent successive observations.
@@ -21,20 +40,33 @@ async def apply(db: Connection, key: CaseKey, case: Investigation, command: Demo
         observed = case.clock_at
         if case.scan_at == observed:
             observed += timedelta(seconds=1)
-            await db.execute(
-                "UPDATE otterpost.workspaces SET clock_at=%s WHERE id=%s",
-                (observed, key.workspace_id),
-            )
-        await ingest(
-            db,
-            key.workspace_id,
-            Scan(
-                event_id=command.request_id,
-                reference=case.reference,
-                occurred_at=observed,
-                status="attempt_failed" if action == "depot_failed" else "delivered",
-            ),
+            if action != "partner_delivered":
+                await db.execute(
+                    "UPDATE otterpost.workspaces SET clock_at=%s WHERE id=%s",
+                    (observed, key.workspace_id),
+                )
+        scan = Scan(
+            event_id=command.request_id,
+            reference=case.reference,
+            occurred_at=observed,
+            status="attempt_failed" if action == "depot_failed" else "delivered",
         )
+        if action == "partner_delivered":
+            # This only edits the external fixture. No case decision or customer
+            # event until the poller fetches the new revision over HTTP.
+            await db.execute(
+                """INSERT INTO otterpost.partner_feed AS feed (workspace_id,shipment_id,revision,scan,available_at)
+                   SELECT workspace_id,shipment_id,1,%s,otterpost.next_poll(%s) FROM otterpost.cases
+                   WHERE workspace_id=%s AND id=%s
+                   ON CONFLICT (workspace_id,shipment_id) DO UPDATE
+                   SET revision=feed.revision+1,scan=excluded.scan,available_at=excluded.available_at""",
+                (Jsonb(scan.model_dump(mode="json")), case.clock_at, key.workspace_id, key.case_id),
+            )
+            await record(
+                db, key, "Simulator", "Partner proof staged for the next poll.", "dispatch"
+            )
+        else:
+            await ingest(db, key.workspace_id, scan)
         return
     await db.execute(
         """UPDATE otterpost.cases SET control_version = control_version + 1

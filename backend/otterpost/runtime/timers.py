@@ -113,10 +113,14 @@ async def dispatch(db: Connection) -> Sent | None:
            JOIN otterpost.commitments f
              ON (o.workspace_id,o.commitment_id,o.generation)=(f.workspace_id,f.id,f.generation)
            JOIN otterpost.cases c ON (c.workspace_id,c.id)=(f.workspace_id,f.case_id)
+           JOIN otterpost.workspaces w ON w.id=c.workspace_id
+           JOIN otterpost.tracking t ON (t.workspace_id,t.shipment_id)=(c.workspace_id,c.shipment_id)
            LEFT JOIN otterpost.runs r ON (r.workspace_id,r.case_id,r.batch_id)=
                (o.workspace_id,c.id,o.origin_batch_id) AND r.outcome='committed'
            WHERE c.owner='otto' AND c.resolved_at IS NULL AND f.status='queued' AND o.status='pending'
-           ORDER BY f.due_at,c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED"""
+             -- A due poll may still cancel this text. Fail closed during an outage.
+             AND t.next_poll_at>w.clock_at AND t.failures=0
+           ORDER BY f.due_at,c.id LIMIT 1 FOR SHARE OF w SKIP LOCKED FOR UPDATE OF c SKIP LOCKED"""
     )
     row = await cursor.fetchone()
     if not row:

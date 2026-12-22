@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 from time import monotonic
 from uuid import UUID
 
+import httpx
 from psycopg import Error
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
@@ -14,7 +15,9 @@ from otterpost.agent.harness import DEFAULT_BUDGET, BudgetExhausted, RunFailure
 from otterpost.domain.contracts import RunPlan
 from otterpost.runtime.batches import LEASE, Batch, claim, renew
 from otterpost.runtime.commit import commit
+from otterpost.runtime.reviews import schedule_review
 from otterpost.runtime.timers import dispatch, schedule
+from otterpost.runtime.tracking import claim_poll, fetch, settle
 
 type Planner = Callable[[Batch], Awaitable[RunPlan]]
 type Pool = AsyncConnectionPool[Connection]
@@ -22,13 +25,22 @@ logger = logging.getLogger(__name__)
 
 
 class Workers:
-    def __init__(self, pool: Pool, planner: Planner, receipt: Callable[[UUID, UUID], None]) -> None:
+    def __init__(
+        self,
+        pool: Pool,
+        planner: Planner,
+        receipt: Callable[[UUID, UUID], None],
+        partner: httpx.AsyncClient | None = None,
+    ) -> None:
         self.pool = pool
         self.planner = planner
         self.receipt = receipt
         self.stop = asyncio.Event()
         self.beats: dict[str, float] = {}
         self.loops = {"timers": self.timers, "worker-1": self.process, "worker-2": self.process}
+        self.partner = partner
+        if partner:
+            self.loops["tracking"] = self.poll
 
     def ready(self) -> bool:
         return all(
@@ -52,7 +64,24 @@ class Workers:
             except TimeoutError:
                 pass
 
+    async def poll(self, name: str) -> None:
+        assert self.partner
+        async with self.pool.connection() as db:
+            poll = await claim_poll(db)
+        if not poll:
+            return
+        try:
+            observation = await fetch(self.partner, poll)
+        except httpx.HTTPError, TimeoutError, ValueError:
+            async with self.pool.connection() as db:
+                await settle(db, poll, None, failed=True)
+            return
+        async with self.pool.connection() as db:
+            await settle(db, poll, observation)
+
     async def timers(self, name: str) -> None:
+        async with self.pool.connection() as db:
+            await schedule_review(db)
         async with self.pool.connection() as db:
             await schedule(db)
         async with self.pool.connection() as db:
@@ -66,7 +95,7 @@ class Workers:
             batch = await claim(db)
         if batch is None:
             return
-        if batch.timer:
+        if batch.timer or batch.review_date:
             async with self.pool.connection() as db:
                 await commit(db, batch, None)
             return

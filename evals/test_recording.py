@@ -432,3 +432,83 @@ def test_signed_courier_delivery_and_stale_replay(client: Actors) -> None:
         )
         == "3|3"
     )
+
+
+def sql(query: str) -> str:
+    return compose("exec", "-T", "db", "psql", "-U", "otterpost", "-Atc", query)
+
+
+def expect_sql(query: str, expected: str) -> None:
+    deadline = time.monotonic() + 15
+    while (actual := sql(query)) != expected and time.monotonic() < deadline:
+        time.sleep(0.25)
+    assert actual == expected
+
+
+def test_unchanged_polls_and_morning_review(client: Actors) -> None:
+    # Simulate one parcel already scheduled for tomorrow without adding booking
+    # controls. A new cursor carrying the same status is still a heartbeat.
+    sql("""UPDATE otterpost.shipments SET eta='2026-12-22 12:00+00' WHERE reference='OP-1047';
+           INSERT INTO otterpost.partner_feed (workspace_id,shipment_id,revision,scan)
+           SELECT workspace_id,id,1,jsonb_build_object('reference',reference,'event_id',gen_random_uuid(),
+               'occurred_at','2026-12-21T14:02:00Z','status','out_for_delivery')
+           FROM otterpost.shipments WHERE reference='OP-1047'""")
+    before = state(client)
+    for count in (1, 2):
+        command(client, "next_poll").raise_for_status()
+        expect_sql(
+            "SELECT min(poll_count),max(poll_count),sum(last_cursor) FROM otterpost.tracking",
+            f"{count}|{count}|1",
+        )
+    assert state(client)["timeline"] == before["timeline"]
+    assert state(client)["scan_at"] is None
+    assert sql("SELECT count(*) FROM otterpost.runs") == "0"
+    assert sql("SELECT count(*) FROM otterpost.courier_scans WHERE outcome='unchanged'") == "1"
+    command(client, "morning_review").raise_for_status()
+    expect_sql(
+        """SELECT count(*),count(DISTINCT case_id),count(DISTINCT review_date)
+                  FROM otterpost.inbox WHERE event_type='review.due' AND status='processed'""",
+        "3|3|1",
+    )
+    assert "No update needed." in client.dispatch.get(DESK).text
+    assert state(client)["can_request_delay"]
+    assert not client.dispatch.get("/api/dispatch/parcels/OP-1052").json()["can_request_delay"]
+    assert state(client)["timeline"] == before["timeline"]
+    assert sql("SELECT count(*) FROM otterpost.runs WHERE execution IS NOT NULL") == "0"
+    assert receipts() == 0
+
+
+def test_partner_poll_at_sms_deadline(client: Actors) -> None:
+    command(client, "subscribe").raise_for_status()
+    before = state(client)
+    command(client, "partner_delivered").raise_for_status()
+    assert state(client) == before
+    command(client, "advance").raise_for_status()
+    expect_sql(
+        "SELECT count(*) FROM otterpost.courier_scans WHERE event_type='tracking.changed'", "1"
+    )
+    after = state(client)
+    assert after["delivered_at"] == before["clock_at"] and after["status"] == "cancelled"
+    assert receipts() == 0
+    command(client, "morning_review").raise_for_status()
+    expect_sql(
+        "SELECT count(*) FROM otterpost.inbox WHERE event_type='review.due' AND status='processed'",
+        "2",
+    )
+    assert sql("SELECT poll_count FROM otterpost.tracking WHERE last_cursor=1") == "1"
+
+
+def test_partner_outage_holds_sms_until_recovery(client: Actors) -> None:
+    command(client, "subscribe").raise_for_status()
+    sql("""INSERT INTO otterpost.partner_feed (workspace_id,shipment_id,offline)
+           SELECT workspace_id,id,true FROM otterpost.shipments WHERE reference='OP-1047'""")
+    command(client, "advance").raise_for_status()
+    expect_sql("SELECT max(failures) FROM otterpost.tracking", "3")
+    assert state(client)["status"] == "queued" and receipts() == 0
+    assert "Tracking unavailable" in client.dispatch.get(DESK).text
+    assert "Tracking unavailable" not in str(state(client))
+    sql("UPDATE otterpost.partner_feed SET offline=false")
+    command(client, "next_poll").raise_for_status()
+    expect_sql("SELECT count(*) FROM otterpost.sms_outbox WHERE status='sent'", "1")
+    assert "Tracking restored" in client.dispatch.get(DESK).text
+    assert receipts() == 1

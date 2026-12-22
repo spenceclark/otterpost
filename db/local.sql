@@ -41,6 +41,17 @@ SELECT NOT EXISTS (SELECT FROM otterpost.migrations WHERE version = 6) AS apply_
     \ir migrations/006_desk.sql
     INSERT INTO otterpost.migrations(version) VALUES (6);
 \endif
+SELECT NOT EXISTS (SELECT FROM otterpost.migrations WHERE version = 7) AS apply_tracking \gset
+\if :apply_tracking
+    \ir migrations/007_tracking.sql
+    INSERT INTO otterpost.migrations(version) VALUES (7);
+\endif
+SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'otterpost_partner') AS needs_partner \gset
+\if :needs_partner
+    CREATE ROLE otterpost_partner LOGIN PASSWORD 'local-fixture';
+\endif
+GRANT USAGE ON SCHEMA otterpost TO otterpost_partner;
+GRANT SELECT ON otterpost.partner_feed TO otterpost_partner;
 GRANT USAGE ON SCHEMA otterpost TO otterpost_app;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA otterpost TO otterpost_app;
 REVOKE INSERT, UPDATE ON otterpost.migrations, otterpost.accounts FROM otterpost_app;

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -24,6 +25,7 @@ from otterpost.runtime.worker import Pool, Workers
 
 
 class Settings(AgentSettings):
+    partner_url: str = "http://partner:8001"
     courier_webhook_secret: SecretStr | None = Field(default=None, min_length=32)
     courier_workspace_id: UUID = UUID("10000000-0000-4000-8000-000000000001")
     database_url: SecretStr = Field(default_factory=lambda: SecretStr(""), min_length=1)
@@ -36,14 +38,16 @@ class Settings(AgentSettings):
 
 
 class Runtime:
-    def __init__(self, settings: Settings, pool: Pool, planner: OttoPlanner):
+    def __init__(
+        self, settings: Settings, pool: Pool, planner: OttoPlanner, partner: httpx.AsyncClient
+    ):
         if settings.live_sms_enabled or not settings.demo_controls:
             raise ValueError("This build requires local demo controls and simulated SMS.")
         self.pool = pool
         self.courier_webhook_secret = settings.courier_webhook_secret
         self.courier_workspace_id = settings.courier_workspace_id
         self.trace_url = planner.traces.url
-        self.workers = Workers(pool, planner, planner.traces.receipt)
+        self.workers = Workers(pool, planner, planner.traces.receipt, partner)
         self.model_provider = settings.model_provider
         self.limits = auth.Limits()
 
@@ -57,8 +61,9 @@ async def lifespan(app: FastAPI):
             dsn, open=False, min_size=1, max_size=4, timeout=2, kwargs={"row_factory": dict_row}
         ) as pool,
         open_planner(dsn, settings, pool) as planner,
+        httpx.AsyncClient(base_url=settings.partner_url, timeout=2, trust_env=False) as partner,
     ):
-        runtime = Runtime(settings, pool, planner)
+        runtime = Runtime(settings, pool, planner, partner)
         app.state.runtime = runtime
         async with asyncio.TaskGroup() as workers:
             workers.create_task(runtime.workers.run())
@@ -91,7 +96,7 @@ async def ready() -> dict[str, bool]:
             ).fetchone()
     except Error, PoolTimeout:
         row = None
-    if not row or row["version"] != 6 or not service.workers.ready():
+    if not row or row["version"] != 7 or not service.workers.ready():
         raise HTTPException(503, "Simulator is not ready")
     return {"ready": True}
 

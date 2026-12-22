@@ -32,16 +32,33 @@ services:
     environment:
       - DATABASE_URL=postgresql://otterpost:local-migrations@db/otterpost
     command: ["python", "-m", "otterpost.agent.langchain.checkpoints"]
+  partner:
+    image: ${COMPOSE_PROJECT_NAME}-backend
+    pull_policy: never
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      - DATABASE_URL=postgresql://otterpost_partner:local-fixture@db/otterpost
+    command: ["uvicorn", "otterpost.simulation.partner:app", "--host", "0.0.0.0", "--port", "8001"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/openapi.json', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
   backend:
     build: .
     image: ${COMPOSE_PROJECT_NAME}-backend
     depends_on:
       checkpoints:
         condition: service_completed_successfully
+      partner:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${OTTERPOST_PORT:-8000}:8000"
     environment:
       - DATABASE_URL=postgresql://otterpost_app:local-demo@db/otterpost
+      - PARTNER_URL=http://partner:8001
       - OPENROUTER_API_KEY
       - COURIER_WEBHOOK_SECRET
       - APP_ENV=local

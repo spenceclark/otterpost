@@ -84,6 +84,25 @@ within 30 simulated minutes. It uses the shipment estimate until a check is sche
 The demo controls exercise the same evidence handler as depot pushes. To test the
 signed HTTP boundary, use the disposable suite below.
 
+### Try partner tracking and the morning review
+
+1. In Dispatch select an open parcel. Choose **Stage partner delivery**. The proof
+   stays in the internal HTTP fixture. Only Dispatch sees the simulator confirmation.
+2. Choose **Next poll**. The poller retrieves proof, resolves the case and cancels
+   any pending delay text. To exercise a race with a scheduled text, choose
+   **Advance to check** in place of **Next poll**.
+3. On a different open parcel, choose **Next morning review**. At 08:00 London
+   time the scheduler reviews each open investigation once. Check **Case activity**
+   for the private result. The initial parcels will be overdue by the next morning.
+   A parcel with a future ETA and no exception gets “No update needed.”
+
+Polling runs at five-minute boundaries on the shared demo clock. A large advance
+checks the latest partner state once per active shipment. A new cursor with
+unchanged status creates no case work. After three failed requests the queue
+flags the outage and holds delay texts until tracking recovers on a later tick.
+The partner service is internal to Compose. Its login can only read the fixture
+feed. It receives no model credentials.
+
 ### Signed depot scans
 
 `POST /hooks/courier` is disabled until the server has a `COURIER_WEBHOOK_SECRET`
@@ -152,7 +171,7 @@ Include those files in the shared baseline before branching.
 
 ### Disposable integration checks
 
-Default pytest skips the seven Compose scenarios. These tests reset a fixture and replace a
+Default pytest skips the Compose scenarios. These tests reset a fixture and replace a
 container. Use a separate PowerShell session and a unique project named `otterpost_*_check`.
 The example leaves the development volume alone.
 
@@ -181,7 +200,9 @@ forces lease expiry and recovers the proposal without another model call. It als
 checks rollback, cancellation in flight, opt-in after cancellation and retry exhaustion.
 The SSE checks exercise authenticated replay across container replacement, private
 notes, logout and snapshot recovery. The signed scan test also rejects altered or
-expired requests and replays late events. Playwright expects a fresh seed. It sends
+expired requests and replays late events. The scheduling probes check both UK clock
+changes, competing claims, missed days, unchanged polls, outages and same-tick proof.
+Playwright expects a fresh seed. It sends
 customer messages, checks worker replies, switches cases and follows delivery scans.
 With Chrome already installed, set `$env:PLAYWRIGHT_CHANNEL = "chrome"` and skip the browser download.
 The [CI workflow](.github/workflows/ci.yml) runs both suites against a fresh Compose stack.

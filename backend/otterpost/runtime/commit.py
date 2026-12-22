@@ -10,6 +10,7 @@ from otterpost.adapters.postgres import Connection, load, record
 from otterpost.domain.contracts import FollowUp, RunPlan
 from otterpost.domain.followups import allowed_minutes
 from otterpost.runtime.batches import Batch
+from otterpost.runtime.reviews import review
 from otterpost.runtime.timers import queue_sms
 from otterpost.simulation.fixture import local_time
 
@@ -19,7 +20,7 @@ class InvalidPlan(ValueError):
 
 
 def validate(batch: Batch, plan: RunPlan | None) -> None:
-    if batch.timer is not None:
+    if batch.timer is not None or batch.review_date is not None:
         if plan is not None or batch.messages:
             raise InvalidPlan("Timers cannot carry chat changes.")
         return
@@ -199,7 +200,11 @@ async def commit(
             )
         await _finish(db, batch, "failed" if terminal else "retry")
         return False
-    if batch.timer:
+    if batch.review_date:
+        if not await review(db, batch):
+            await _finish(db, batch, "superseded")
+            return False
+    elif batch.timer:
         if not await queue_sms(db, batch):
             await record(
                 db,

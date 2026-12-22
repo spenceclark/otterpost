@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Clock3 } from "lucide-react";
 import logo from "../../artwork/OtterPost horizontal logo lockup-4.png";
 
-import { type Action, type CaseView, type Session, ApiError, current, logout, save, dispatch, send, time } from "./demo";
+import { type Action, type CaseView, type Session, ApiError, current, logout, save, dispatch, send, stamp } from "./demo";
 import { SignIn } from "./SignIn";
 import { Customer } from "./Customer";
 import { Dispatch } from "./Dispatch";
@@ -42,7 +42,11 @@ function Workspace({ session, reference, select, filter, setFilter }: Props) {
       const id = previous?.action === action && previous.version === version
         ? previous.id : crypto.randomUUID();
       retry.current = { action, version, id };
-      void submit(() => send(session, parcel, action, id));
+      void submit(() => send(session, parcel, action, id)).then(accepted => {
+        // Successful clock advances leave the case version alone. The next
+        // click is a new command even when the button and version match.
+        if (accepted && retry.current?.id === id) retry.current = null;
+      });
     },
     submit: input => submit(() => save(session, reference, input)),
   };
@@ -57,7 +61,7 @@ function Workspace({ session, reference, select, filter, setFilter }: Props) {
           <select value={reference} aria-label="Parcel" onChange={e => select(e.target.value)}>
             {session.references.map(ref => <option key={ref}>{ref}</option>)}
           </select>}
-        <span><Clock3 size={15} />Demo time · {time(props.parcel.clock_at)} London</span>
+        <span><Clock3 size={15} />Demo time · {stamp(props.parcel.clock_at)} London</span>
       </div>
       {dispatch ? <Dispatch {...props} queue={queue} select={select} filter={filter} setFilter={setFilter} /> :
         <Customer {...props} />}

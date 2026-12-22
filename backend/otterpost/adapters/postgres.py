@@ -4,6 +4,7 @@ from uuid import UUID
 from psycopg import AsyncConnection
 
 from otterpost.domain.contracts import CaseKey, Principal
+from otterpost.domain.followups import allowed_minutes
 from otterpost.domain.promise import Entry, Investigation, Snapshot
 
 type Connection = AsyncConnection[dict[str, Any]]
@@ -96,6 +97,9 @@ async def snapshot(db: Connection, actor: Principal, reference: str) -> Snapshot
     count = await pending.fetchone()
     return Snapshot(
         **case.model_dump(),
+        can_request_delay=case.owner == "otto"
+        and not case.sms_consent
+        and bool(allowed_minutes(case)),
         timeline=[Entry(**row) async for row in entries],
         pending_messages=count["total"] if count else 0,
     )

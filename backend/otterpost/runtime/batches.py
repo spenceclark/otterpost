@@ -1,7 +1,7 @@
 """Short transactions for case-scoped work. The caller owns each transaction."""
 
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 from uuid import UUID, uuid4
 
 from otterpost.adapters.postgres import Connection, load
@@ -30,6 +30,7 @@ class Batch:
     messages: tuple[CustomerMessage, ...]
     timer: Timer | None
     previous_thread: UUID | None = None
+    review_date: date | None = None
 
     @property
     def ids(self) -> tuple[UUID, UUID, UUID]:
@@ -165,8 +166,11 @@ async def claim(db: Connection) -> Batch | None:
     )
     messages: list[CustomerMessage] = []
     timer = None
+    review_date = None
     async for event in events:
-        if event["event_type"] == "followup.due":
+        if event["event_type"] == "review.due":
+            review_date = event["review_date"]
+        elif event["event_type"] == "followup.due":
             timer = Timer(event["id"], event["commitment_id"], event["generation"])
         else:
             messages.append(
@@ -182,7 +186,9 @@ async def claim(db: Connection) -> Batch | None:
                     body=event["payload"]["body"],
                 )
             )
-    return Batch(key, batch_id, thread, fence, case, tuple(messages), timer, previous_thread)
+    return Batch(
+        key, batch_id, thread, fence, case, tuple(messages), timer, previous_thread, review_date
+    )
 
 
 async def renew(db: Connection, batch: Batch) -> bool:

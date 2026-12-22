@@ -1,4 +1,4 @@
-"""Process depot evidence under the same case lock as workers and SMS dispatch."""
+"""Process depot and partner evidence under the same case lock as workers and SMS dispatch."""
 
 import hashlib
 import hmac
@@ -35,7 +35,10 @@ def authenticated(key: bytes, timestamp: str, supplied: str, body: bytes) -> boo
     )
 
 
-async def ingest(db: Connection, workspace: UUID, scan: Scan) -> str:
+async def ingest(
+    db: Connection, workspace: UUID, scan: Scan, *, source: Literal["depot", "partner"] = "depot"
+) -> str:
+    label = "Depot" if source == "depot" else "Last-mile partner"
     # A trusted integration chooses the workspace. No account/case ID from the
     # payload can redirect the event to a different customer.
     key_row = await (
@@ -69,13 +72,13 @@ async def ingest(db: Connection, workspace: UUID, scan: Scan) -> str:
     result = await db.execute(
         """INSERT INTO otterpost.courier_scans AS prior
            (workspace_id,source,event_id,case_id,status,occurred_at,outcome)
-           VALUES (%s,'depot',%s,%s,%s,%s,%s)
+           VALUES (%s,%s,%s,%s,%s,%s,%s)
            ON CONFLICT (workspace_id,source,event_id) DO UPDATE
            SET duplicates=prior.duplicates+1
            WHERE (prior.case_id,prior.status,prior.occurred_at)=
                  (excluded.case_id,excluded.status,excluded.occurred_at)
            RETURNING duplicates""",
-        (workspace, scan.event_id, key.case_id, scan.status, scan.occurred_at, outcome),
+        (workspace, source, scan.event_id, key.case_id, scan.status, scan.occurred_at, outcome),
     )
     saved = await result.fetchone()
     if not saved:
@@ -87,7 +90,7 @@ async def ingest(db: Connection, workspace: UUID, scan: Scan) -> str:
         await record(
             db,
             key,
-            "Depot",
+            label,
             "Older scan ignored. Newer tracking evidence is available.",
             "dispatch",
         )
@@ -104,10 +107,14 @@ async def ingest(db: Connection, workspace: UUID, scan: Scan) -> str:
             await retire(db, key, requests_only=True)
             await record(db, key, "Courier", "Dispatch needs to confirm the delivery status.")
         await record(
-            db, key, "Depot", "Conflicting delivery evidence. Dispatch review required.", "dispatch"
+            db, key, label, "Conflicting delivery evidence. Dispatch review required.", "dispatch"
         )
         return outcome
 
+    # An unchanged partner snapshot is a heartbeat, not fresh proof. Keep its
+    # disposition in courier_scans without moving the evidence timestamp.
+    if outcome == "unchanged" and source == "partner":
+        return outcome
     delivered = scan.status == "delivered"
     await db.execute(
         """UPDATE otterpost.shipments SET scan_at=%s,scan_status=%s,
@@ -116,7 +123,7 @@ async def ingest(db: Connection, workspace: UUID, scan: Scan) -> str:
         (scan.occurred_at, scan.status, delivered, scan.occurred_at, workspace, scan.reference),
     )
     if outcome == "unchanged":
-        await record(db, key, "Depot", "Tracking status unchanged. No action needed.", "dispatch")
+        await record(db, key, label, "Tracking status unchanged. No action needed.", "dispatch")
         return outcome
 
     failed = scan.status == "attempt_failed"
@@ -128,18 +135,21 @@ async def ingest(db: Connection, workspace: UUID, scan: Scan) -> str:
         (delivered, scan.occurred_at, failed, *ids),
     )
     if delivered:
-        await record(db, key, "Courier", "Delivery confirmed by the driver.")
+        if source == "partner":
+            await record(db, key, label, "Delivery confirmed by the last-mile partner.")
+        else:
+            await record(db, key, "Courier", "Delivery confirmed by the driver.")
         await cancel(db, key, "Your parcel arrived. I’ve cancelled the delay text.")
         await retire(db, key)
     elif failed:
         await record(
             db,
             key,
-            "Depot",
+            label,
             "The driver couldn’t complete delivery. Dispatch needs to check access.",
         )
         await cancel(db, key, "The delivery attempt has ended. I’ve cancelled the delay text.")
         await retire(db, key, requests_only=True)
     else:
-        await record(db, key, "Depot", "Your parcel is back out for delivery.")
+        await record(db, key, label, "Your parcel is back out for delivery.")
     return outcome

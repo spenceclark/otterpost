@@ -52,6 +52,7 @@ class Entry(BaseModel):
 class Snapshot(Investigation):
     timeline: list[Entry]
     pending_messages: int
+    can_request_delay: bool = False
 
 
 class DemoCommand(BaseModel):
@@ -66,4 +67,7 @@ class DemoCommand(BaseModel):
         "advance",
         "depot_failed",
         "depot_delivered",
+        "partner_delivered",
+        "next_poll",
+        "morning_review",
     ]

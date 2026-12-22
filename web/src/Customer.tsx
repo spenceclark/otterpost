@@ -3,7 +3,7 @@ import { ArrowRight, BellRing, Clock3, PackageCheck, Truck } from "lucide-react"
 import head from "../../artwork/Otter head with tangerine cap-3.png";
 import otto from "../../artwork/Otter courier waving with a parcel-2.png";
 import { Composer } from "./Composer";
-import { delivery, time, type CaseView } from "./demo";
+import { delivery, stamp, time, type CaseView } from "./demo";
 
 function PromisePanel({ parcel, act, busy }: CaseView) {
   const { due_at, status, delivered_at } = parcel;
@@ -17,8 +17,7 @@ function PromisePanel({ parcel, act, busy }: CaseView) {
       </button>
     </section>;
   }
-  const canResume = status === "cancelled" && !delivered_at && due_at &&
-    Date.parse(parcel.clock_at) < Date.parse(due_at);
+  if (!status && !parcel.can_request_delay) return null;
   const title = {
     scheduled: "Otto will check at " + (due_at && time(due_at)),
     queued: "Delay text queued",
@@ -33,8 +32,8 @@ function PromisePanel({ parcel, act, busy }: CaseView) {
       : status === "sent" ? "You can read the simulated text in your conversation."
       : delivered_at ? "Your parcel arrived before the check."
       : "You won’t receive a text about this delay."}</p>
-    {(!status || canResume) && <button disabled={busy} onClick={() => act("subscribe")}>
-      {canResume ? "Turn delay text back on" : "Text me if it’s late"} <ArrowRight size={19} />
+    {parcel.can_request_delay && <button disabled={busy} onClick={() => act("subscribe")}>
+      {status === "cancelled" ? "Turn delay text back on" : "Text me if it’s late"} <ArrowRight size={19} />
     </button>}
     {active && <button className="secondary" disabled={busy} onClick={() => act("cancel")}>
       Cancel delay text
@@ -63,7 +62,7 @@ function Conversation({ parcel, busy, submit }: CaseView) {
           entry.source === "Otto" ? "Otto · Web" : entry.source;
         return <li key={entry.sequence} className={mine ? "mine" : sms ? "sms" : ""}>
           <div className="byline"><strong>{author}</strong>
-            <time dateTime={entry.occurred_at}>{time(entry.occurred_at)}</time>
+            <time dateTime={entry.occurred_at}>{stamp(entry.occurred_at)}</time>
           </div>
           <p>{entry.body}</p>
         </li>;

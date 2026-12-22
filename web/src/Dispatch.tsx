@@ -1,6 +1,6 @@
 import { Clock3, History, Inbox, LockKeyhole, Truck } from "lucide-react";
 import { Composer } from "./Composer";
-import { type CaseView, type Parcel, type QueueItem, delivery, time } from "./demo";
+import { type CaseView, type Parcel, type QueueItem, delivery, stamp, time } from "./demo";
 
 function Controls({ parcel, act, busy }: CaseView) {
   if (parcel.delivered_at) return null;
@@ -29,6 +29,15 @@ function Controls({ parcel, act, busy }: CaseView) {
         Confirm delivery
       </button>
     </div>
+    <div>
+      <button disabled={busy} onClick={() => act("partner_delivered")}>Stage partner delivery</button>
+      <button disabled={busy} onClick={() => act("next_poll")}>
+        Next poll · {time(new Date((Math.floor(now / 300000) + 1) * 300000).toISOString())}
+      </button>
+    </div>
+    <div>
+      <button disabled={busy} onClick={() => act("morning_review")}>Next morning review · 08:00 London</button>
+    </div>
   </details>;
 }
 
@@ -41,7 +50,7 @@ function Activity({ parcel }: { parcel: Parcel }) {
           <div className="byline">
             {entry.source.startsWith("Private note ·") && <LockKeyhole size={14} />}
             <strong>{entry.source}</strong>
-            <time dateTime={entry.occurred_at}>{time(entry.occurred_at)}</time>
+            <time dateTime={entry.occurred_at}>{stamp(entry.occurred_at)}</time>
           </div>
           <p>{entry.body}</p>
           {entry.trace_id && <a

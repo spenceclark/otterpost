@@ -7,6 +7,7 @@ from dataclasses import replace
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+import httpx
 from otterpost.adapters.courier import Scan, ingest
 from otterpost.adapters.intake import add_text, register, request_delay
 from otterpost.adapters.postgres import Connection, load, resolve
@@ -18,7 +19,9 @@ from otterpost.domain.contracts import Principal, TextInput
 from otterpost.domain.promise import DemoCommand
 from otterpost.runtime.batches import Batch, claim, renew
 from otterpost.runtime.commit import commit
+from otterpost.runtime.reviews import schedule_review
 from otterpost.runtime.timers import dispatch, schedule
+from otterpost.runtime.tracking import claim_poll, fetch, settle
 from otterpost.runtime.worker import Planner, Pool, Workers
 from otterpost.simulation.actions import apply
 from psycopg.rows import dict_row
@@ -295,6 +298,75 @@ async def check_spend(pool: Pool) -> None:
         assert await claim(db) is None
 
 
+async def check_schedules(pool: Pool) -> None:
+    async with pool.connection() as db:
+        # Test the production SQL at the boundary and one second before it.
+        for day, utc in (("2027-03-28", "07"), ("2027-10-31", "08")):
+            checks = await db.execute(
+                """WITH tick AS (SELECT %s::date AS day, %s::timestamptz AS instant)
+                   SELECT otterpost.review_day(instant - interval '1 second')=day-1 AS before,
+                          otterpost.review_day(instant)=day AS due,
+                          otterpost.review_at(day)=instant AS exact,
+                          otterpost.review_at(day)-otterpost.review_at(day-1)=%s::interval AS elapsed
+                   FROM tick""",
+                (day, f"{day} {utc}:00+00", "23 hours" if utc == "07" else "25 hours"),
+            )
+            row = await checks.fetchone()
+            assert row and all(row.values()), row
+        await db.execute("UPDATE otterpost.workspaces SET clock_at='2026-12-27 08:05+00'")
+        assert not await schedule_review(db)
+
+    async with pool.connection() as db, pool.connection() as other:
+        first = await claim_poll(db)
+        second = await claim_poll(other)
+        assert first and second and first.shipment_id != second.shipment_id
+    # A slow earlier poll must not pick up a change staged after its claim.
+    async with pool.connection() as db:
+        case = await load(db, second, lock=True)
+        await apply(
+            db,
+            second,
+            case,
+            DemoCommand(
+                action="partner_delivered",
+                request_id=uuid4(),
+                expected_version=case.control_version,
+            ),
+        )
+    async with httpx.AsyncClient(base_url=os.environ["PARTNER_URL"], trust_env=False) as partner:
+        assert await fetch(partner, second) is None
+    async with pool.connection() as db:
+        third = await claim_poll(db)
+        assert third and not await claim_poll(db)
+        await db.execute(
+            "UPDATE otterpost.tracking SET lease_until=now() WHERE claim_token=%s",
+            (first.claim_token,),
+        )
+        replacement = await claim_poll(db)
+        assert replacement and replacement.shipment_id == first.shipment_id
+        assert not await settle(db, first, None)
+        for poll in (replacement, second, third):
+            assert await settle(db, poll, None)
+        assert not await claim_poll(db)
+        assert await schedule_review(db)
+        assert await schedule_review(db)
+    async with pool.connection() as db, pool.connection() as other:
+        assert await schedule_review(db)
+        assert not await schedule_review(other)
+    async with pool.connection() as db:
+        assert not await schedule_review(db)
+        rows = await db.execute(
+            """SELECT review_date::text, count(*) AS total FROM otterpost.inbox
+               WHERE event_type='review.due' GROUP BY review_date"""
+        )
+        assert await rows.fetchall() == [{"review_date": "2026-12-27", "total": 3}]
+        # Even an already claimed review must not report yesterday's decision.
+        batch = await claim(db)
+        assert batch and batch.review_date
+        await db.execute("UPDATE otterpost.workspaces SET clock_at=clock_at+interval '1 day'")
+        assert not await commit(db, batch, None)
+
+
 async def main() -> None:
     if os.getenv("OTTERPOST_E2E") != "1":
         raise RuntimeError("Use the disposable Compose test runner.")
@@ -319,6 +391,7 @@ async def main() -> None:
             await check_timers(pool)
             await failures(pool, planner)
             await check_spend(pool)
+            await check_schedules(pool)
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ class QueueItem(Contract):
 async def queue(db: Connection, workspace: UUID) -> list[QueueItem]:
     rows = await db.execute(
         """SELECT s.reference,a.display_name,c.owner,c.resolved_at,c.review_reason,c.sms_consent,
-                  w.clock_at,s.eta,f.due_at,f.status,
+                  w.clock_at,s.eta,f.due_at,f.status,t.failures,
                   EXISTS(SELECT 1 FROM otterpost.batches b WHERE
                      (b.workspace_id,b.case_id)=(c.workspace_id,c.id) AND b.status='failed') AS failed,
                   EXISTS(SELECT 1 FROM otterpost.inbox i WHERE
@@ -29,6 +29,7 @@ async def queue(db: Connection, workspace: UUID) -> list[QueueItem]:
            FROM otterpost.cases c
            JOIN otterpost.workspaces w ON w.id=c.workspace_id
            JOIN otterpost.shipments s ON (s.workspace_id,s.id)=(c.workspace_id,c.shipment_id)
+           JOIN otterpost.tracking t ON (t.workspace_id,t.shipment_id)=(s.workspace_id,s.id)
            JOIN otterpost.accounts a ON (a.workspace_id,a.id)=(s.workspace_id,s.customer_id)
            LEFT JOIN otterpost.commitments f ON (f.workspace_id,f.case_id)=(c.workspace_id,c.id)
                 AND f.purpose='delay_sms'
@@ -51,6 +52,8 @@ async def queue(db: Connection, workspace: UUID) -> list[QueueItem]:
             )
         elif row["resolved_at"]:
             state, action = "resolved", "Delivered"
+        elif row["failures"] >= 3:
+            state, action = "failed", "Check partner tracking"
         elif row["failed"]:
             state, action = "failed", "Review failed work"
         elif row["owner"] == "operator":

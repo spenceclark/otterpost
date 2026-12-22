@@ -123,6 +123,9 @@ async def simulate(
         "advance",
         "depot_failed",
         "depot_delivered",
+        "partner_delivered",
+        "next_poll",
+        "morning_review",
     ):
         raise HTTPException(403, "Only simulator actions are allowed.")
     return await write(request, reference, actor, payload)

@@ -841,6 +841,7 @@ dependencies = [
     { name = "argon2-cffi" },
     { name = "deepagents" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "langchain" },
     { name = "langchain-openrouter" },
     { name = "langgraph-checkpoint-postgres" },
@@ -853,7 +854,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "ruff" },
@@ -864,6 +864,7 @@ requires-dist = [
     { name = "argon2-cffi", specifier = ">=25.1.0" },
     { name = "deepagents", specifier = ">=0.7.55" },
     { name = "fastapi", specifier = ">=0.120,<1" },
+    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "langchain", specifier = ">=1.7.1" },
     { name = "langchain-openrouter", specifier = ">=0.3.1" },
     { name = "langgraph-checkpoint-postgres", specifier = ">=3.3.0" },
@@ -876,7 +877,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "pyright", specifier = ">=1.1.405" },
     { name = "pytest", specifier = ">=9,<10" },
     { name = "ruff", specifier = ">=0.14" },

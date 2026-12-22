@@ -1,4 +1,5 @@
-export type Action = "subscribe" | "cancel" | "before_restart" | "advance" | "deliver" | "depot_failed" | "depot_delivered";
+export type Action = "subscribe" | "cancel" | "before_restart" | "advance" | "deliver"
+  | "depot_failed" | "depot_delivered" | "partner_delivered" | "next_poll" | "morning_review";
 export type QueueItem = {
   reference: string;
   customer_name: string;
@@ -21,6 +22,7 @@ export type Parcel = {
   tracking_uncertain: boolean;
   due_at: string | null;
   sms_consent: boolean;
+  can_request_delay: boolean;
   status: "scheduled" | "queued" | "cancelled" | "sent" | null;
   timeline: { sequence: number; occurred_at: string; source: string; body: string; trace_id?: string | null }[];
 };
@@ -29,6 +31,10 @@ const formatter = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Europe/London", hour: "2-digit", minute: "2-digit",
 });
 export const time = (date: string) => formatter.format(new Date(date));
+const day = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London", day: "numeric", month: "short",
+});
+export const stamp = (date: string) => day.format(new Date(date)) + " · " + time(date);
 export const dispatch = location.pathname === "/dispatch";
 
 export type Session = {
