@@ -5,14 +5,16 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
+from langsmith.schemas import LangSmithInfo
 from openrouter.chat import Chat
 from otterpost.agent.harness import DEFAULT_BUDGET, BudgetExhausted, RunFailure
 from otterpost.agent.langchain import traces
@@ -261,6 +263,79 @@ def test_reject_untrusted_reply_after_a_valid_read(monkeypatch, args):
     monkeypatch.setattr(ScriptedChat, "_generate", generate)
     with pytest.raises(RunFailure):
         asyncio.run(OttoPlanner(offline(), InMemorySaver())(make_batch()))
+
+
+def test_receipt_feedback_serializes_project_and_stable_receipt_id(monkeypatch):
+    project_id, trace_id, receipt_id = uuid4(), uuid4(), uuid4()
+    requests = []
+
+    def capture(self, method, url, **kwargs):
+        # Exercise the installed SDK serializer without contacting LangSmith.
+        requests.append((method, url, json.loads(kwargs["request_kwargs"]["data"])))
+
+    async def lookup_project(*, project_name):
+        # Let the second receipt arrive while the first lookup is in flight.
+        await asyncio.sleep(0)
+        return SimpleNamespace(id=project_id)
+
+    lookup = AsyncMock(side_effect=lookup_project)
+    monkeypatch.setattr(traces.Client, "info", LangSmithInfo())
+    monkeypatch.setattr(traces.Client, "aread_project", lookup)
+    monkeypatch.setattr(traces.Client, "request_with_retries", capture)
+    settings = AgentSettings(
+        langsmith_tracing=True, langsmith_api_key=SecretStr("fixture-key"), langsmith_project="desk"
+    )
+
+    async def check():
+        exporter = traces.Traces(settings)
+        exporter.receipt(trace_id, receipt_id)
+        exporter.receipt(trace_id, receipt_id)
+        await exporter.close()
+
+    asyncio.run(check())
+    lookup.assert_awaited_once_with(project_name="desk")
+    assert len(requests) == 2
+    for method, url, body in requests:
+        assert method == "POST" and url.endswith("/feedback")
+        assert body["session_id"] == str(project_id) and "project_id" not in body
+        assert body["id"] == str(receipt_id) and body["run_id"] == str(trace_id)
+        assert body["key"] == "simulated_sms_sent" and body["score"] == 1
+        assert body["extend_trace_retention"] is False
+        assert "fixture-key" not in str(body)
+
+
+def test_project_lookup_recovers_and_is_shared_by_receipts_and_links(monkeypatch, caplog):
+    project_id, trace_id, receipt_id = uuid4(), uuid4(), uuid4()
+    url = f"https://eu.smith.langchain.com/trace/{trace_id}"
+    client = Mock()
+    client.aread_project = AsyncMock(
+        side_effect=[TimeoutError("private sentinel"), SimpleNamespace(id=project_id)]
+    )
+    client.runs.get_url = AsyncMock(return_value=SimpleNamespace(url=url))
+    monkeypatch.setattr(traces, "Client", Mock(return_value=client))
+    settings = AgentSettings(
+        langsmith_tracing=True,
+        langsmith_api_key=SecretStr("fixture-key"),
+        langsmith_endpoint="https://eu.api.smith.langchain.com",
+    )
+
+    async def check():
+        exporter = traces.Traces(settings)
+        exporter.receipt(trace_id, receipt_id)
+        await asyncio.gather(*exporter.tasks)
+        client.create_feedback.assert_not_called()
+        assert await exporter.url(trace_id) == url
+        exporter.receipt(trace_id, receipt_id)
+        await exporter.close()
+
+    asyncio.run(check())
+    assert "private sentinel" not in caplog.text
+    assert client.aread_project.await_count == 2
+    client.runs.get_url.assert_awaited_once_with(
+        str(trace_id), project_id=str(project_id), trace_id=str(trace_id), timeout=4
+    )
+    client.create_feedback.assert_called_once()
+    assert client.create_feedback.call_args.kwargs["session_id"] == project_id
 
 
 def test_provider_error_and_client_timeout_are_safe(monkeypatch, caplog):

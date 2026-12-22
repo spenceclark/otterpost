@@ -48,6 +48,8 @@ class Traces:
 
     def __init__(self, settings: AgentSettings):
         self.project = settings.langsmith_project
+        self._project_id: UUID | None = None
+        self._project_lock = asyncio.Lock()
         self.host = urlsplit(settings.langsmith_endpoint.replace("api.", "")).netloc
         self.client = None
         self.tasks: set[asyncio.Task[None]] = set()
@@ -104,15 +106,28 @@ class Traces:
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
 
+    async def _resolve_project_id(self) -> UUID:
+        """Share one successful lookup across receipts and private Dispatch links."""
+        assert self.client is not None
+        async with self._project_lock:
+            if self._project_id is None:
+                # A failed lookup leaves the cache empty for the next request.
+                project = await self.client.aread_project(project_name=self.project)
+                self._project_id = project.id
+            return self._project_id
+
     async def _feedback(self, trace_id: UUID, receipt_id: UUID) -> None:
         if self.client is None:
             return
         try:
+            # LangSmith calls the owning project "session_id" for run feedback.
+            project_id = await self._resolve_project_id()
             # The opaque receipt is also the feedback's idempotency key.
             await asyncio.to_thread(
                 self.client.create_feedback,
                 trace_id,
                 "simulated_sms_sent",
+                session_id=project_id,
                 score=1,
                 feedback_id=receipt_id,
                 stop_after_attempt=3,
@@ -126,10 +141,10 @@ class Traces:
         if self.client is None:
             return None
         try:
-            project = await asyncio.to_thread(self.client.read_project, project_name=self.project)
+            project_id = await self._resolve_project_id()
             # Query only the private URL, scoped to the configured project.
             link = await self.client.runs.get_url(
-                str(trace_id), project_id=str(project.id), trace_id=str(trace_id), timeout=4
+                str(trace_id), project_id=str(project_id), trace_id=str(trace_id), timeout=4
             )
             url = link.url
             if url and urlsplit(url).netloc == self.host and url.startswith("https://"):

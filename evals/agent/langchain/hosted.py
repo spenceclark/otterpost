@@ -18,10 +18,19 @@ async def verify_hosted(trace_ids: list[str], receipt: str, cost: Decimal) -> No
         timeout_ms=5000,
         omit_traced_runtime_info=True,
     )
+
+    def read_feedback():
+        # The synchronous SDK iterator fetches pages as it is consumed.
+        return list(
+            client.list_feedback(run_ids=[trace_ids[0]], feedback_key=["simulated_sms_sent"])
+        )
+
     try:
-        project = client.read_project(project_name=settings.langsmith_project)
+        project = await client.aread_project(project_name=settings.langsmith_project)
         runs = []
         for _ in range(20):
+            # Only this recording's newly created traces are relevant. Keep the
+            # v2 default 24-hour window and check every page for unexpected children.
             runs = [
                 run
                 for trace_id in trace_ids
@@ -31,9 +40,7 @@ async def verify_hosted(trace_ids: list[str], receipt: str, cost: Decimal) -> No
                     selects=["INPUTS", "OUTPUTS", "ID", "METADATA", "IS_ROOT", "EXTRA"],
                 )
             ]
-            feedback = list(
-                client.list_feedback(run_ids=[trace_ids[0]], feedback_key=["simulated_sms_sent"])
-            )
+            feedback = await asyncio.to_thread(read_feedback)
             if feedback and len(runs) >= len(trace_ids):
                 break
             await asyncio.sleep(1)
@@ -69,4 +76,4 @@ async def verify_hosted(trace_ids: list[str], receipt: str, cost: Decimal) -> No
         assert all(m["input_tokens"] > 0 and m["output_tokens"] > 0 for m in metadata)
         print(f"Verified two metadata-only traces, receipt feedback and USD {cost} of inference.")
     finally:
-        client.close()
+        await asyncio.to_thread(client.close)
