@@ -2,6 +2,8 @@ export type Action = "subscribe" | "cancel" | "before_restart" | "advance" | "de
 export type Parcel = {
   reference: string;
   control_version: number;
+  owner: "otto" | "operator";
+  pending_messages?: number;
   customer_name: string;
   clock_at: string;
   eta: string;
@@ -54,16 +56,29 @@ const parcelPath = (reference: string) =>
   `/api/${dispatch ? "dispatch" : "me"}/parcels/${encodeURIComponent(reference)}`;
 export const read = (reference: string) => request<Parcel>(parcelPath(reference));
 export type Submission = { request_id: string; body: string };
+export type CaseView = {
+  parcel: Parcel;
+  busy: boolean;
+  act: (action: Action) => void;
+  submit: (input: Submission) => Promise<boolean>;
+};
+
+export function delivery(parcel: Parcel) {
+  if (parcel.delivered_at) return "Delivered at " + time(parcel.delivered_at);
+  if (Date.parse(parcel.clock_at) > Date.parse(parcel.eta)) return "The estimated delivery time has passed.";
+  return "Expected today by " + time(parcel.eta);
+}
+
 type Receipt = { request_id: string; receipt_id: string };
 
 export function save(session: Session, reference: string, input: Submission) {
   return request<Receipt>(parcelPath(reference) + (dispatch ? "/notes" : "/messages"), input, session);
 }
 
-export function send(session: Session, parcel: Parcel, action: Action) {
+export function send(session: Session, parcel: Parcel, action: Action, requestId: string) {
   const path = dispatch ? "/api/demo/parcels/" + encodeURIComponent(parcel.reference)
     : parcelPath(parcel.reference);
   return request<Receipt>(path + "/commands", {
-    action, request_id: crypto.randomUUID(), expected_version: parcel.control_version,
+    action, request_id: requestId, expected_version: parcel.control_version,
   }, session);
 }
