@@ -60,9 +60,27 @@ All three branches started from the shared plan at `68569f7` and are integrated 
 - All 20 .NET tests, 87 offline Python tests, 25 integration scenarios and six Chrome tests passed across isolated projects. A cold-start sign-in timed out in one parallel run. The replacement scenario passed in isolation. The test fixture now allows 15 seconds for sign-in only.
 - Both [live checks](contract.md#phase-3b-live-checks) passed. Ratings are final and hosted export is best effort. The local private record is authoritative. SMS and courier actions remained simulated.
 
-### Phase 4A · next
+## Phase 4A · Controlled two-way SMS · in progress
 
-4A adds controlled two-way Twilio delivery. 4B covers A2A interoperability and hosted deployment. 5 covers context compaction, governed memory, held-out evaluation and article evidence. The [revised specification](otterpost-spec.md) remains the source of acceptance criteria.
+Start at `ce23f52`. Keep the simulated mailbox as the default and treat a provider receipt separately from delivery proof. Rehearse the same promise, a verified inbound reply, two open parcels, opt-out before send, duplicate events and an ambiguous provider timeout. No real SMS is needed to run these checks.
+
+| Worktree | Scope | Verification |
+| --- | --- | --- |
+| `codex/platform` | Outbound outbox, versioned staff release, real UTC segment budget, status reconciliation and migration 010 | Lost response, replay, stale generation, refusal after cancellation and no blind resubmission |
+| `codex/agent` | Inbound SMS routing and opt-out, migration 011 and Otto’s channel boundary | Unknown sender, duplicate SID, ambiguous case selection, immediate STOP and no new model authority |
+| `codex/web` | Named simulated inbox, masked contact, status, opt-out, case picker and explicit Dispatch release | Mobile and desktop journeys without a live SMS provider |
+| `codex/runtime` | Twilio SDK verification, provider transport, application wiring, migrations bootstrap, integration tests and runbook | Signed offline requests with synthetic credentials, provider doubles, clean upgrade, browser checks and regression tests |
+
+### Shared contract
+
+- `SMS_PROVIDER` defaults to `simulated`. Twilio accepts callbacks even with outbound disabled. Check the SDK signature against a configured public HTTPS origin, then the account, sending and receiving numbers. POST `/hooks/twilio/inbound` and `/hooks/twilio/status/{notificationId}`. Return empty TwiML after durable inbound intake.
+- Enrol a single demo customer per Twilio deployment, with a single allowlisted number. Accept unambiguous replies through the existing customer event path. Direct ambiguous replies to a signed-in case picker. Never forward a sender, destination, credentials or transport headers to Otto.
+- Keep existing commitment statuses. Add parcel fields `sms_mode` (simulated, disabled or live), `sms_contact` (masked), `sms_status`, `sms_opted_out`, `sms_clarification` and `can_release_sms`. Expose no provider identifiers. Use customer commands `sms_reply`, `sms_stop` and `sms_select` with request ID and expected version. Dispatch alone may submit `release_sms` with a matching generation for one eligible queued text. Clock advances, replay and agent commands cannot release live texts.
+- Keep live sends off in Compose and CI. A live release requires deployment opt-in, a server-side one-use authorisation, fresh evidence, current consent, matching ownership and real UTC budget. A timeout after submission is uncertain. Reconcile it using signed callbacks. Never retry an ambiguous submission.
+
+### Following increments
+
+4B covers A2A interoperability and hosted deployment. 5 covers context compaction, governed memory, held-out evaluation and article evidence. The [revised specification](otterpost-spec.md) remains the source of acceptance criteria.
 
 ## Further parallel work
 
