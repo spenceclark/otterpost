@@ -7,6 +7,7 @@ import { type Action, type CaseView, type Session, ApiError, current, logout, sa
 import { SignIn } from "./SignIn";
 import { Customer } from "./Customer";
 import { Dispatch } from "./Dispatch";
+import { SmsModeLabel, SmsPicker } from "./Sms";
 import { useParcel } from "./useParcel";
 import "./style.css";
 
@@ -68,12 +69,14 @@ function Workspace({ session, reference, select, filter, setFilter }: Props) {
     {props && <>
       <div className="account">
         <strong>{session.display_name} · {props.parcel.automation_enabled ? "Otto enabled" : "Manual desk"}</strong>
-        {!dispatch && session.references.length > 1 &&
+        {!dispatch && !props.parcel.sms_clarification && session.references.length > 1 &&
           <select value={reference} aria-label="Parcel" onChange={e => select(e.target.value)}>
             {session.references.map(ref => <option key={ref}>{ref}</option>)}
           </select>}
         <span><Clock3 size={15} />Demo time · {stamp(props.parcel.clock_at)} London</span>
       </div>
+      {!dispatch && props.parcel.sms_clarification &&
+        <SmsPicker {...props} references={session.references} select={select} />}
       {dispatch ? <Dispatch {...props} queue={queue} select={select} filter={filter} setFilter={setFilter} /> :
         <Customer {...props} />}
     </>}
@@ -104,7 +107,10 @@ function App() {
       <a href="/dispatch" aria-current={dispatch ? "page" : undefined}>Dispatch</a>
     </nav></header>
     <main className={dispatch && rightRole ? "wide" : ""}>
-      <div className="demo">{session ? session.model_provider === "openrouter" ? "OpenRouter" : "Scripted demo" : "Local demo"} · Simulated SMS
+      <div className="demo">{session ? <>
+        <span>{session.model_provider === "openrouter" ? "OpenRouter" : "Scripted demo"}</span>
+        <SmsModeLabel mode={session.sms_mode} />
+      </> : "Local demo"}
         {session && <button className="link" onClick={async () => {
           try { await logout(session); location.reload(); }
           catch (err) {

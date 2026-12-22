@@ -9,9 +9,12 @@ export type QueueItem = {
   deadline: string | null;
 };
 export type BusinessAction = "cancel" | "schedule" | "reply" | "takeover" | "handback" | "send" | "pause" | "resume"
-  | "claim" | "complete" | "assist" | "book" | "premium" | "approve" | "reject" | "sms_reply" | "replay"
+  | "claim" | "complete" | "assist" | "book" | "premium" | "approve" | "reject" | "replay"
+  | "sms_reply" | "sms_stop" | "sms_select" | "release_sms"
   | "late_finding" | "reconcile" | "feedback" | "reopen_dispute" | "resolve_dispute";
 export type Rating = "helpful" | "needs_review";
+export type SmsMode = "simulated" | "disabled" | "live";
+export type SmsStatus = "pending" | "queued" | "sent" | "delivered" | "uncertain" | "failed" | "suppressed";
 export type Entry = {
   sequence: number;
   occurred_at: string;
@@ -54,6 +57,12 @@ export type Parcel = {
   tracking_uncertain: boolean;
   due_at: string | null;
   sms_consent: boolean;
+  sms_mode: SmsMode;
+  sms_contact?: string | null;
+  sms_status?: SmsStatus | null;
+  sms_opted_out: boolean;
+  sms_clarification: boolean;
+  can_release_sms: boolean;
   can_request_delay: boolean;
   status: "scheduled" | "queued" | "cancelled" | "sent" | null;
   timeline: Entry[];
@@ -70,6 +79,7 @@ export const stamp = (date: string) => day.format(new Date(date)) + " · " + tim
 export const dispatch = location.pathname === "/dispatch";
 
 export type Session = {
+  sms_mode: SmsMode;
   model_provider: "scripted" | "openrouter";
   display_name: string;
   role: "operator" | "customer";
@@ -141,7 +151,8 @@ export function send(session: Session, parcel: Parcel, action: Action, requestId
 
 export function operate(session: Session, parcel: Parcel, action: BusinessAction, args: object, request_id: string) {
   const ref = encodeURIComponent(parcel.reference);
-  const path = action === "sms_reply" ? parcelPath(parcel.reference) + "/commands"
+  const path = action === "sms_reply" || action === "sms_stop" || action === "sms_select"
+    ? parcelPath(parcel.reference) + "/commands"
     : action === "replay" ? "/api/demo/parcels/" + ref + "/commands"
     : "/api/v1/cases/" + ref + "/actions";
   return request<Receipt>(path, { request_id, action, expected_version: parcel.control_version, ...args }, session);

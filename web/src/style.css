@@ -26,6 +26,9 @@ nav a { text-decoration: none }
 a[aria-current] { text-decoration: underline 3px #ff731d }
 .demo, .account { font-size: .875rem; color: var(--muted); justify-content: space-between; flex-wrap: wrap }
 .demo { margin: 12px 0 8px; font-weight: 550; min-height: 30px }
+.sms-mode { display: inline-flex; gap: 5px; align-items: center; background: #e5f1eb; color: var(--teal); border-radius: 7px; padding: 3px 8px }
+.sms-mode.disabled { background: #eceeea; color: var(--muted) }
+.sms-mode.live { background: #ffe0d0; color: #902f08 }
 .account { margin-bottom: 18px; color: var(--teal) }
 .account strong { font-size: 1rem }
 h1 { font-size: clamp(2rem, 4vw, 3.25rem); line-height: 1.05; margin: 14px 0; letter-spacing: -.045em }
@@ -67,6 +70,29 @@ small { color: var(--muted) }
 .promise { background: var(--teal); color: white; padding: 26px; border-radius: 22px; margin-top: 18px }
 .promise p { margin-top: 10px; color: #e3f5ee }
 .promise button { width: 100%; margin-top: 18px }
+.promise p.sms-destination { font-size: .875rem; font-weight: 650; color: #ffdeb3 }
+.phone, .sms-off, .sms-picker {
+  border: 1px solid var(--line); border-radius: 18px; padding: 16px 20px;
+  background: white; margin-top: 16px; font-size: .95rem;
+}
+.sms-off { display: flex; align-items: center; gap: 10px }
+.phone summary { font-size: 1rem }
+.phone summary small { display: block; font-size: .86rem; font-weight: 500 }
+.phone summary svg { width: 38px; height: 38px; background: #e4f3ed; border-radius: 12px; padding: 8px }
+.phone ol { display: grid; gap: 10px }
+.phone li p { background: #ffebcf; padding: 10px 14px; border-radius: 4px 14px 14px; width: fit-content }
+.phone .mine p { margin-left: auto; background: var(--teal); color: white; border-radius: 14px 4px 14px 14px }
+.phone details > :not(summary) { margin-top: 14px }
+.phone form button { background: var(--teal); color: white; width: 100% }
+.phone form button:hover:enabled { background: #076366 }
+.phone form button:disabled { background: #e8eeea; color: var(--muted) }
+.phone > button.link { color: var(--muted); margin: 10px 0 -4px; font-size: .85rem; padding-left: 0 }
+.stop-texts { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px }
+.stop-texts .form-actions { margin-top: 10px; font-size: .9rem }
+.sms-picker { margin: 0 0 16px; border-left: 5px solid var(--orange) }
+.sms-picker p { margin-top: 6px }
+.sms-picker div { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px }
+.sms-picker select { background: white }
 .conversation, .case, .notes, .activity, .queue {
   background: white; border: 1px solid var(--line); border-radius: 18px;
 }
@@ -181,6 +207,11 @@ details[open] summary::after { content: "−" }
 .dispute details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px }
 .task { border-top: 4px solid var(--orange) }
 .task.escalated { border-top-color: #b03812 }
+.release { border: 2px solid #d65919 }
+.release h2 { color: #902f08 }
+.release h2 + p { margin-top: 10px }
+.release .send-live { background: #ad380a }
+.release .send-live:hover:enabled { background: #882d0a }
 .task .escalation { color: #932b10; background: #fff0eb; padding: 10px 12px; border-radius: 10px }
 .escalation time { display: inline-block; font-size: .85rem }
 .task h2 span { margin-left: auto; font-size: .875rem; font-weight: 500; color: var(--muted); text-transform: capitalize }
@@ -225,6 +256,8 @@ details[open] summary::after { content: "−" }
   .promise { margin-top: 14px; padding: 18px; border-radius: 18px }
   .promise p { margin-top: 7px; font-size: .95rem }
   .promise button { margin-top: 13px }
+  .phone, .sms-picker, .sms-off { padding: 14px 16px; margin-top: 14px }
+  .sms-picker button, .sms-picker select { flex: 1 1 auto }
   .conversation h2 { padding: 9px 16px }
   .conversation ol { padding: 14px 16px; min-height: 0; max-height: 56vh }
   .composer, .closed { padding: 12px 16px 16px }
