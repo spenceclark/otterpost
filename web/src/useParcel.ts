@@ -5,6 +5,7 @@ export function useParcel(reference: string) {
   const [parcel, setParcel] = useState<Parcel>();
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [offline, setOffline] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const invalidate = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -44,10 +45,13 @@ export function useParcel(reference: string) {
       } finally {
         loading = false;
         if (dirty) { dirty = false; schedule(); }
+        else if (!stopped) setRefreshing(false);
       }
     }
 
-    invalidate.current = () => schedule(0);
+    // Hold actions after a write (including a conflict) until a read started
+    // after that response completes. An in-flight snapshot can still be stale.
+    invalidate.current = () => { setRefreshing(true); void refresh(); };
     for (const kind of ["timeline", "clock", "snapshot", "open"]) {
       stream.addEventListener(kind, () => schedule());
     }
@@ -56,5 +60,5 @@ export function useParcel(reference: string) {
     void refresh();
     return () => { stopped = true; stream.close(); clearTimeout(timer); };
   }, [reference]);
-  return { parcel, queue, offline, refresh: () => invalidate.current() };
+  return { parcel, queue, offline, refreshing, refresh: () => invalidate.current() };
 }

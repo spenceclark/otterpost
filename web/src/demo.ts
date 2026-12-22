@@ -9,7 +9,8 @@ export type QueueItem = {
   deadline: string | null;
 };
 export type BusinessAction = "cancel" | "schedule" | "reply" | "takeover" | "handback" | "send" | "pause" | "resume"
-  | "claim" | "complete" | "assist" | "book" | "premium" | "approve" | "reject" | "sms_reply" | "replay";
+  | "claim" | "complete" | "assist" | "book" | "premium" | "approve" | "reject" | "sms_reply" | "replay"
+  | "late_finding" | "reconcile";
 export type Parcel = {
   automation_enabled: boolean;
   paused: boolean;
@@ -20,7 +21,10 @@ export type Parcel = {
   task_kind: string | null;
   task_status: string | null;
   task_expiry: string | null;
+  task_detail?: { question: string; evidence: string; checks: string; next_action: string } | null;
+  superseded_task_id?: string | null;
   evidence_id: string | null;
+  booking_id?: string | null;
   booking_status: string | null;
   confirmation: string | null;
   reference: string;
@@ -38,7 +42,8 @@ export type Parcel = {
   sms_consent: boolean;
   can_request_delay: boolean;
   status: "scheduled" | "queued" | "cancelled" | "sent" | null;
-  timeline: { sequence: number; occurred_at: string; source: string; body: string; trace_id?: string | null }[];
+  timeline: { sequence: number; occurred_at: string; source: string; body: string;
+    audience?: "dispatch" | "shared"; trace_id?: string | null }[];
 };
 
 const formatter = new Intl.DateTimeFormat("en-GB", {

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Clock3, History, Inbox, LockKeyhole, Truck } from "lucide-react";
 import { Composer } from "./Composer";
+import { Booking, DispatchTask } from "./DispatchTask";
 import { type CaseView, type Parcel, type QueueItem, delivery, stamp, time } from "./demo";
 
 function Controls({ parcel, act, busy }: CaseView) {
@@ -43,22 +44,34 @@ function Controls({ parcel, act, busy }: CaseView) {
   </details>;
 }
 
+function Handback({ business }: Pick<CaseView, "business">) {
+  const [reason, setReason] = useState("");
+  return <>
+    <label>Handback reason
+      <textarea rows={2} required maxLength={2000} value={reason} aria-describedby="handback-hint"
+        onChange={e => setReason(e.target.value)} />
+    </label>
+    <p className="hint" id="handback-hint">Only Dispatch and Otto can see this. Tell Otto what changed and what to check next.</p>
+    <button disabled={!reason.trim()} onClick={() => business("handback", { body: reason.trim() })}>Return to Otto</button>
+  </>;
+}
+
 function Work({ parcel: p, business, busy }: CaseView) {
   const [body, setBody] = useState("");
-  const [finding, setFinding] = useState("");
   const [grace, setGrace] = useState(30);
   const choices = [30, 15, 45, 60].map(minutes => ({
     minutes, due: new Date(Date.parse(p.eta) + 60000 * minutes),
   })).filter(option => option.due.valueOf() >= Date.parse(p.clock_at) + 300000);
   const due = choices.find(option => option.minutes === grace)?.due ?? choices[0]?.due;
   const manual = p.owner === "operator";
-  const premium = { approval_id: p.task_id, slot: "premium-am" };
+  const canArrange = p.scan_status === "attempt_failed" && !p.tracking_uncertain && !p.task_id &&
+    (!p.booking_status || p.booking_status === "suppressed");
   return <section className="notes work">
     <h2>Dispatch actions</h2>
     <fieldset disabled={busy}>
+      {manual && p.automation_enabled && <Handback business={business} />}
       <div>
-        {p.automation_enabled && <button onClick={() => business(manual ? "handback" : "takeover")}>
-          {manual ? "Return to Otto" : "Take ownership"}</button>}
+        {!manual && p.automation_enabled && <button onClick={() => business("takeover")}>Take ownership</button>}
         {(p.automation_enabled || p.paused) && <button onClick={() => business(p.paused ? "resume" : "pause")}>
           {p.paused ? "Enable Otto" : "Pause Otto for all"}</button>}
       </div>
@@ -72,21 +85,11 @@ function Work({ parcel: p, business, busy }: CaseView) {
         </select>
         <button onClick={() => business("schedule", { due_at: due.toISOString() })}>Promise delay text</button>
       </div>}
-      {p.scan_status === "attempt_failed" && !p.task_id && !p.evidence_id &&
+      {canArrange && !p.evidence_id &&
         <button onClick={() => business("assist")}>Request depot call</button>}
-      {p.task_kind === "access" && (p.task_status === "open" ?
-        <button onClick={() => business("claim", { evidence_id: p.task_id })}>Claim depot call</button> :
-        <><label>Verified finding for Otto<textarea value={finding} maxLength={2000} onChange={e => setFinding(e.target.value)} /></label>
-        <button disabled={!finding.trim()} onClick={() => business("complete", { body: finding, evidence_id: p.task_id })}>Return finding</button>
-        {!manual && <button disabled={!finding.trim()} onClick={() => business("complete", { body: finding, evidence_id: p.task_id, slot: "premium-am" })}>Return for premium review</button>}</>)}
-      {p.evidence_id && !p.task_id && p.scan_status === "attempt_failed" && (!p.booking_status || p.booking_status === "suppressed") &&
+      {canArrange && p.evidence_id &&
         <div><button onClick={() => business("book", { slot: "standard-am", evidence_id: p.evidence_id })}>Book standard morning</button>
         <button onClick={() => business("premium", { slot: "premium-am", evidence_id: p.evidence_id })}>Request premium · £5</button></div>}
-      {p.task_kind === "premium" && <><p>Premium morning · £5 · expires {p.task_expiry && stamp(p.task_expiry)}</p>
-        {p.task_status === "approved" ? <button onClick={() => business("book", { ...premium, evidence_id: p.evidence_id })}>Book approved slot</button> :
-        <div><button onClick={() => business("approve", premium)}>Approve</button>
-        <button onClick={() => business("reject", premium)}>Reject</button></div>}</>}
-      {p.booking_status && <p>Booking {p.booking_status} {p.confirmation}</p>}
       {p.sms_consent && (p.status === "scheduled" || p.status === "queued") && <button onClick={() => business("cancel")}>Cancel delay text</button>}
       <label>Customer reply<textarea value={body} maxLength={2000} rows={2} onChange={e => setBody(e.target.value)} /></label>
       <button disabled={!body.trim()} onClick={async () => {
@@ -97,14 +100,22 @@ function Work({ parcel: p, business, busy }: CaseView) {
 }
 
 function Activity({ parcel }: { parcel: Parcel }) {
-  return <section className="activity">
-    <h2><History size={20} />Case activity</h2>
+  const [privateOnly, setPrivateOnly] = useState(false);
+  const entries = parcel.timeline.filter(entry => !privateOnly || entry.audience === "dispatch");
+  return <section className="activity" id="activity">
+    <div className="activity-heading">
+      <h2><History size={20} />Case activity</h2>
+      <button aria-pressed={privateOnly} onClick={() => setPrivateOnly(!privateOnly)}>
+        <LockKeyhole size={14} />Private only
+      </button>
+    </div>
+    {!entries.length && <p>{privateOnly ? "No private activity yet." : "No activity yet."}</p>}
     <ol aria-label="Case activity">
-      {parcel.timeline.toReversed().map(entry =>
+      {entries.toReversed().map(entry =>
         <li key={entry.sequence}>
           <div className="byline">
-            {entry.source.startsWith("Private note ·") && <LockKeyhole size={14} />}
             <strong>{entry.source}</strong>
+            {entry.audience === "dispatch" && <span className="private"><LockKeyhole size={12} />Private</span>}
             <time dateTime={entry.occurred_at}>{stamp(entry.occurred_at)}</time>
           </div>
           <p>{entry.body}</p>
@@ -169,7 +180,11 @@ export function Dispatch({ queue, select, filter, setFilter, ...props }: Props) 
             <dt>Inbox</dt><dd aria-live="polite">{parcel.pending_messages} queued</dd>
           </>}
         </dl>
+        <a className="activity-link" href="#activity"><History size={16} />View case activity</a>
       </section>
+      <Booking {...props} />
+      {[parcel.task_id, parcel.superseded_task_id].map(id =>
+        id && <DispatchTask key={id} id={id} {...props} />)}
       {!parcel.delivered_at && <Work {...props} />}
       <Composer privateNote busy={busy} submit={submit} />
       <Controls {...props} />
