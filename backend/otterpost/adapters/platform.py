@@ -5,9 +5,9 @@ from typing import Any, Literal
 from uuid import UUID
 
 import httpx
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, model_validator
 
-from otterpost.domain.contracts import CaseKey, Contract, OperatorFeedback
+from otterpost.domain.contracts import CaseKey, Contract, CustomerText, OperatorFeedback
 from otterpost.domain.promise import Investigation
 
 
@@ -26,6 +26,19 @@ class Event(CaseKey):
     causation_id: UUID
     correlation_id: UUID
     payload: dict[str, Any]
+
+    @model_validator(mode="after")
+    def validate_chat(self) -> Event:
+        # A previous assignment can be replayed with a deliberately empty
+        # payload. Keep its event identity for acknowledgement and deduplication.
+        if self.event_type == "customer.message" and self.payload:
+            if self.actor_kind != "customer" or not self.actor_id or not self.actor_id.int:
+                raise ValueError("Missing customer identity")
+            CustomerText.model_validate(self.payload)
+        elif self.payload.get("channel") == "sms":
+            # A reply from a phone is never a consent or approval event.
+            raise ValueError("Invalid SMS event type")
+        return self
 
     def operator_feedback(self) -> OperatorFeedback | None:
         if self.event_type != "operator.feedback":

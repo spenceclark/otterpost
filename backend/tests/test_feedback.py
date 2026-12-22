@@ -55,6 +55,23 @@ async def post(event, auth="Bearer test"):
         )
 
 
+@pytest.mark.parametrize(
+    ("kind", "payload"),
+    [
+        ("customer.message", {"channel": "sms", "body": "Hi", "from": "private sentinel"}),
+        ("customer.followup_requested", {"channel": "sms", "body": "private sentinel"}),
+        ("approval.decided", {"channel": "sms", "body": "private sentinel"}),
+    ],
+)
+def test_sms_rejects_transport_fields_and_permission_changes(subscriber, feedback, kind, payload):
+    pool, _ = subscriber
+    event = {**feedback, "actor_kind": "customer", "event_type": kind, "payload": payload}
+    response = asyncio.run(post(event))
+    assert response.status_code == 422
+    assert "private sentinel" not in response.text
+    pool.connection.assert_not_called()
+
+
 def test_feedback_commit_then_export_once_without_inference(subscriber, feedback):
     pool, planner = subscriber
     markers = []
