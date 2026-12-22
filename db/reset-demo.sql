@@ -1,0 +1,5 @@
+\set ON_ERROR_STOP on
+BEGIN;
+DELETE FROM otterpost.workspaces WHERE id = '10000000-0000-4000-8000-000000000001';
+\ir seed.sql
+COMMIT;

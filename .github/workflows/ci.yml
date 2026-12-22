@@ -1,0 +1,40 @@
+name: OtterPost
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  local-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: otterpost_ci_check
+      OPENROUTER_API_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pyright
+      - run: uv run pytest backend/tests
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - run: docker compose up --build --wait --wait-timeout 90
+      - run: uv run pytest evals
+        env:
+          OTTERPOST_E2E: "1"
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - if: always()
+        run: docker compose down --volumes

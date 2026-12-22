@@ -1,0 +1,23 @@
+-- Compose bootstrap. Run as the database owner, never the application role.
+\set ON_ERROR_STOP on
+BEGIN;
+SELECT pg_advisory_xact_lock(1047);
+SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'otterpost_app') AS needs_role \gset
+\if :needs_role
+    CREATE ROLE otterpost_app LOGIN PASSWORD 'local-demo';
+\endif
+CREATE SCHEMA IF NOT EXISTS otterpost;
+CREATE SCHEMA IF NOT EXISTS checkpoints;
+CREATE TABLE IF NOT EXISTS otterpost.migrations (
+    version integer PRIMARY KEY, installed_at timestamptz DEFAULT now()
+);
+SELECT NOT EXISTS (SELECT FROM otterpost.migrations WHERE version = 1) AS apply_first \gset
+\if :apply_first
+    \ir migrations/001_promise.sql
+    INSERT INTO otterpost.migrations(version) VALUES (1);
+\endif
+GRANT USAGE ON SCHEMA otterpost TO otterpost_app;
+GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA otterpost TO otterpost_app;
+REVOKE INSERT, UPDATE ON otterpost.migrations FROM otterpost_app;
+\ir seed.sql
+COMMIT;

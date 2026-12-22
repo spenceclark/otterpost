@@ -51,11 +51,11 @@ These times describe a seeded acceptance scenario. Provide the ETA, service poli
 
 | Layer | Reference choice | How to use it |
 | --- | --- | --- |
-| Backend | Python 3.14, uv, FastAPI, Pydantic v2 | Async I/O, typed commands and responses, Ruff, Pylance-friendly types, pytest. Commit the lockfile |
+| Backend | Python 3.14, uv, FastAPI, Pydantic v2 | Async I/O, typed commands and responses, Pylance type checking, Ruff lint and formatting, pytest. Commit the lockfile |
 | Agent | LangChain Python + Deep Agents | One `create_deep_agent` definition with selected tools, run context, skills, middleware, compaction and human approval |
 | Execution state | LangGraph through Deep Agents | PostgreSQL checkpointer, case thread identity, native interrupt and resume for a specific approval. Keep the business workflow in explicit domain code |
 | Observability | LangSmith | Trace each run, group by investigation, collect feedback and compare offline experiments. No dependency on LangSmith hosting for execution |
-| Inference | Direct DeepSeek by default | LangChain chat model adapter. Switch providers by configuration and run the same contract tests |
+| Inference | DeepSeek V4.1 Flash via OpenRouter | LangChain chat model adapter. Switch providers by configuration and run the same contract tests |
 | Storage | PostgreSQL, psycopg 3, SQL migrations | App tables plus isolated checkpoint tables. Small connection pools. SQL handles the queue, timers and outbox |
 | Web | React, TypeScript, Vite, SSE | Two routes in one app. FastAPI serves the compiled bundle and a resumable event stream |
 | Packaging | One multi-stage Docker image | One API process with supervised async loops for demo hosting. Same image can later run separate worker and scheduler roles |
@@ -117,10 +117,10 @@ Delivery receipts, poll heartbeats and SSE connects update infrastructure state 
 
 ### Model contract
 
-Start with `langchain-deepseek` and `ChatDeepSeek`, supplied as a LangChain chat model to Deep Agents. Use **`deepseek-flash`** against the direct API. On 22 December 2026 the [provider's model table](https://api-docs.deepseek.com/quick_start/pricing/) maps it to **DeepSeek-V4.1-Flash-1214**, released [14 December](https://api-docs.deepseek.com/news/news261214/). It is a moving alias. Record the requested model, returned model or revision when exposed, date, settings and library versions. Never infer a pinned revision from the alias.
+Pass `ChatOpenRouter` from `langchain-openrouter` to Deep Agents. Default to **`deepseek/deepseek-v4.1-flash-1214`**, the [current Flash release on OpenRouter](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1214) as of 22 December 2026. Use the versioned ID for repeatable experiments and keep it configurable. Record the requested and returned model, upstream provider when available, date, settings and library versions.
 
 - A provider factory accepts provider, model ID, timeout, output budget and optional provider-specific settings. Keep provider payloads out of domain models. Add a deterministic scripted model for CI and a smoke test against a second tool-capable provider. No silent failover mid-case.
-- Start the reference demo with thinking explicitly disabled for predictable tool history and cost. Make provider-default thinking a measured alternative. [DeepSeek's thinking mode](https://api-docs.deepseek.com/guides/thinking_mode/) has extra history requirements for tools. Test a tool call, its result, a second tool call and a restored checkpoint with the pinned adapter before enabling it. Keep private reasoning out of the UI, application logs, traces and datasets.
+- Request reasoning off for the reference demo through the OpenRouter adapter where supported. Check the effective setting for the selected route. Compare against provider defaults separately. Test two consecutive tool calls and a restored checkpoint before enabling reasoning. Keep private reasoning out of the UI, application logs, traces and datasets.
 - At startup verify actual bound tools, model configuration and database connectivity. In CI run live provider checks only on explicit request. Check schema validation, parallel reads, timeout, missing fields, non-ASCII text, summarisation and interrupt/resume. Fail explicitly on missing capabilities.
 - Suggested demo budgets per run are 8 model calls, 12 tool calls and 90 seconds of wall time. Bound retries inside that budget. Exhaustion creates a visible operator exception with the last confirmed state. Cap daily inference spend separately from SMS spend.
 
@@ -316,6 +316,10 @@ Build in small, filmable increments. The first milestone should already make the
 
 **Repository shape.** Keep `backend/otterpost` split into domain, agent, runtime, adapters, API and simulation packages. Put the two routes in `web/`, reviewed instructions in `skills/`, migrations in `db/` and synthetic stories plus graders in `evals/`. Include a Compose file, Dockerfile, example environment, locked dependencies and README with one-command local start, fixture reset, test, deployment and recording instructions.
 
+**Python acceptance criteria.** Target Python 3.14 in the uv project, development environment, Docker image and CI. Set Ruff `target-version = "py314"` and configure Pyright for Python 3.14 with standard type checking. Use the project virtual environment in Pylance. All backend modules, tests and scripts must pass `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright` and `uv run pytest`. Resolve Pylance errors at source. Avoid blanket diagnostic suppressions.
+
+**OpenRouter credentials.** Read `OPENROUTER_API_KEY` from the existing user environment. Pass it through by name in the backend Compose service using `environment: [OPENROUTER_API_KEY]`. For hosted deployments, inject it as a runtime secret under the same name. Keep the value out of source, example files, image layers, frontend code, logs and traces. No separate DeepSeek key is required.
+
 **Configuration contract.** These are application settings to implement. Secrets are injected at runtime. The demo should be usable without Twilio or LangSmith credentials. Run offline fixtures with the scripted adapter when a model key is absent and clearly label that mode.
 
 ```dotenv
@@ -324,10 +328,10 @@ APP_ROLE=all
 APP_TIMEZONE=Europe/London
 PUBLIC_BASE_URL=http://localhost:8000
 DATABASE_URL=
-MODEL_PROVIDER=deepseek
-MODEL_ID=deepseek-flash
-DEEPSEEK_API_KEY=
-DEEPSEEK_THINKING=disabled
+MODEL_PROVIDER=openrouter
+MODEL_ID=deepseek/deepseek-v4.1-flash-1214
+# OPENROUTER_API_KEY is inherited from the user environment.
+MODEL_REASONING=disabled
 LANGSMITH_TRACING=false
 LANGSMITH_PROJECT=otterpost-dev
 LANGSMITH_API_KEY=
@@ -379,5 +383,5 @@ Keep a single Otto. Concurrent cases and a separate A2A client demonstrate respo
 **Implementation references**
 
 - [Deep Agents customisation](https://docs.langchain.com/oss/python/deepagents/customization), [virtual backends](https://docs.langchain.com/oss/python/deepagents/backends) and [human-in-the-loop](https://docs.langchain.com/oss/python/deepagents/human-in-the-loop)
-- [LangChain ChatDeepSeek](https://docs.langchain.com/oss/python/integrations/chat/deepseek), [LangGraph persistence](https://docs.langchain.com/oss/python/langgraph/add-memory) and [interrupt semantics](https://docs.langchain.com/oss/python/langgraph/interrupts)
+- [LangChain ChatOpenRouter](https://docs.langchain.com/oss/python/integrations/chat/openrouter), [LangGraph persistence](https://docs.langchain.com/oss/python/langgraph/add-memory) and [interrupt semantics](https://docs.langchain.com/oss/python/langgraph/interrupts)
 - [LangSmith evaluation](https://docs.langchain.com/langsmith/evaluation), [Twilio messaging webhooks](https://www.twilio.com/docs/usage/webhooks/messaging-webhooks) and [DigitalOcean image deployments](https://docs.digitalocean.com/products/app-platform/how-to/deploy-from-container-images/)

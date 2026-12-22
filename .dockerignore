@@ -1,0 +1,11 @@
+**
+!pyproject.toml
+!uv.lock
+!backend/otterpost/**/*.py
+!web/package*.json
+!web/index.html
+!web/tsconfig.json
+!web/vite.config.ts
+!web/src/**
+!artwork/*-4.png
+!artwork/*-2.png

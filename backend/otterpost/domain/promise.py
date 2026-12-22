@@ -1,0 +1,50 @@
+from datetime import datetime
+from enum import StrEnum
+from typing import Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict
+
+
+class Status(StrEnum):
+    SCHEDULED = "scheduled"
+    QUEUED = "queued"
+    CANCELLED = "cancelled"
+    SENT = "sent"
+
+
+class Investigation(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    reference: str
+    clock_at: AwareDatetime
+    eta: AwareDatetime
+    delivered_at: AwareDatetime | None
+    sms_consent: bool
+    due_at: AwareDatetime | None
+    status: Status | None
+
+    def may_send(self) -> bool:
+        return (
+            self.status == Status.QUEUED
+            and self.sms_consent
+            and self.delivered_at is None
+            and self.due_at is not None
+            and self.clock_at >= self.due_at
+        )
+
+
+class Entry(BaseModel):
+    sequence: int
+    occurred_at: datetime
+    source: str
+    body: str
+
+
+class Snapshot(Investigation):
+    timeline: list[Entry]
+
+
+class DemoCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    action: Literal["subscribe", "cancel", "before_restart", "deliver", "advance"]

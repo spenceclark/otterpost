@@ -1,2 +1,102 @@
-# otterpost
-WIP
+# OtterPost · Otto Pilot
+
+[Specification](otterpost-spec.md) · [Build order and parallel workstreams](docs/build-order.md)
+
+This local scaffold exercises the first promise for Alex Morgan’s parcel **OP-1047**.
+Python 3.14 and FastAPI serve a React app and run a Postgres-backed worker.
+The fixture starts with an open investigation on Monday 21 December 2026 at 14:00 London time.
+
+**Local simulation only.** The check time is scripted. There are no model calls, paid sends,
+authenticated users or external integrations. Anyone with local access can use the demo controls.
+Keep the service bound to loopback. The deployment and authentication work is in the build plan.
+
+## Run with Docker Compose
+
+From the repository root, with Docker running, use one command.
+
+```sh
+docker compose up --build --wait
+```
+
+Open [My parcel](http://localhost:8000/) and [Dispatch](http://localhost:8000/dispatch).
+The database uses a named volume. The migration container seeds missing records and exits.
+The API uses a separate database login. Compose passes `OPENROUTER_API_KEY` by name if present.
+No key or env file is required. Keep the key out of the repository.
+
+### Record both outcomes
+
+1. Select **Text me if it’s late** on My parcel. Confirm the 18:30 promise and close the tab.
+2. In Dispatch choose **Advance to 18:20**. Replace just the application container.
+
+   ```sh
+   docker compose up -d --no-deps --force-recreate --wait backend
+   ```
+
+3. Refresh Dispatch. Confirm the deadline is still 18:30. Choose **Advance to check**.
+   Wait a few seconds for one simulated SMS in both timelines.
+4. To repeat, reset the synthetic workspace using the command below. This deletes that fixture’s history.
+
+   ```sh
+   docker compose run --rm migrate /db/reset-demo.sql
+   ```
+
+5. Subscribe again. In Dispatch choose **Deliver at 18:29**, then **Advance to check**.
+   Expect one cancellation and no SMS. A third run can use **Cancel delay text** on My parcel instead.
+
+The clock advances only through Dispatch. The worker checks for due work once a second
+and the pages refresh every two seconds. Check [readiness](http://localhost:8000/health/ready)
+or [local API docs](http://localhost:8000/docs). Stop with `docker compose down` to keep data.
+
+## Develop and test
+
+Use uv with Python 3.14 and Node 24 with npm. Run from the root.
+
+```sh
+uv sync --locked
+uv run ruff check .
+uv run ruff format --check .
+uv run pyright
+uv run pytest
+npm ci --prefix web
+npm run build --prefix web
+```
+
+For web development, keep Compose running and use `npm run dev --prefix web`.
+The Vite proxy targets the local API. Docker builds reference the supplied PNGs in `artwork/`.
+Include those files in the shared baseline before branching.
+
+### Disposable integration checks
+
+Default pytest skips the three recording scenarios. These tests reset a fixture and replace a
+container. Use a separate PowerShell session and a unique project named `otterpost_*_check`.
+The example leaves the development volume alone.
+
+```powershell
+$env:COMPOSE_PROJECT_NAME = "otterpost_local_check"
+$env:OTTERPOST_PORT = "18471"
+$env:OTTERPOST_URL = "http://127.0.0.1:18471"
+$env:OPENROUTER_API_KEY = ""
+$env:OTTERPOST_E2E = "1"
+docker compose up --build --wait
+uv run pytest evals
+Push-Location web
+npx playwright install chromium
+npm test
+Pop-Location
+docker compose down --volumes
+```
+
+Playwright expects a fresh seed. It requests and cancels a text in the selected fixture.
+With Chrome already installed, set `$env:PLAYWRIGHT_CHANNEL = "chrome"` and skip the browser download.
+The [CI workflow](.github/workflows/ci.yml) runs both suites against a fresh Compose stack.
+
+## Code map
+
+| Location | Current responsibility |
+| --- | --- |
+| `db/` | Local bootstrap, SQL migration, seed and scoped fixture reset |
+| `backend/otterpost/domain/`, `agent/` | Typed promise state, pre-send decision and scripted choices |
+| `backend/otterpost/api/`, `simulation/` | Local routes, demo commands, persisted clock and synthetic identities |
+| `backend/otterpost/runtime/`, `adapters/` | Due work, transaction boundaries, Postgres queries and timeline |
+| `web/` | Customer and Dispatch routes, API client and browser test |
+| `evals/`, `skills/` | Recording checks and the location for future reviewed guidance |
