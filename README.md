@@ -71,7 +71,9 @@ The profile starts Python. The switch enables automated assignments on new fixtu
 docker compose up -d --no-deps --force-recreate --wait otto
 ```
 
-Use **Advance to check**. Reopen Alex’s page and reply through **Simulated SMS reply**. Report a failed attempt in Dispatch. Wait for **Claim depot call**, claim it, enter “Driver confirmed access via Mill Lane. Blue gate opens at 09:00.” and choose **Return finding**. The confirmed window appears only after the courier receipt. For a different take select **Return for premium review** and inspect the £5 approval before deciding.
+Use **Advance to check**. Reopen Alex’s page and reply through **Simulated SMS reply**. Report a failed attempt in Dispatch. Inspect the evidence and deadline, then choose **Claim depot call**. Repeat the Python replacement command while the call is open. In another browser session, ask for an update as Sam on OP-1052. Alex’s claim should still be waiting when you return.
+
+Enter “Driver confirmed access via Mill Lane. Blue gate opens at 09:00.” and choose **Return finding**. Only the courier receipt confirms the window. For another take, select **Return for premium review** and inspect the £5 approval before deciding. If delivery arrives mid-call, use **Save to history only** to preserve the late answer. If a booking is uncertain, **Check existing booking** looks up the original operation without submitting another one.
 
 Use **Next morning review** to inspect the private 08:00 London decision. **Stage partner delivery** records simulated proof. **Next poll** discovers it over HTTP. A clock jump checks the latest state once per active shipment. Unchanged tracking never invokes the model. After three failed requests the platform holds queued texts until recovery.
 
@@ -93,7 +95,7 @@ Select **Take ownership**, send a staff update, then **Deliver at 18:29** and **
 docker compose up -d --no-deps --wait otto
 ```
 
-Press **Replay case events** twice, letting each delivery finish. Verify no second effect and no change in ownership. **Pause Otto for all** is a separate operational switch. **Enable Otto** allows explicit handback. It never reassigns staff cases automatically. Stop the recording stack with `docker compose down`.
+Press **Replay case events** twice, letting each delivery finish. Verify no second effect and no change in ownership. **Pause Otto for all** is a separate operational switch. **Enable Otto** allows explicit handback. On an open staff case, enter a **Handback reason** and select **Return to Otto**. Otto uses this reason with current tracking. Use **Private only** to inspect the decision. Stop the recording stack with `docker compose down`.
 
 ### Refund desk fixture
 
@@ -188,10 +190,15 @@ $env:COURIER_WEBHOOK_SECRET = [guid]::NewGuid().ToString("N")
 $env:COMPOSE_PROFILES = "otto"
 $env:OTTO_ENABLED = "true"
 $env:OTTERPOST_E2E = "1"
+$env:OTTERPOST_PHASE3A = "1"
 docker compose up --build --wait --wait-timeout 120
 uv run pytest evals -v
 Push-Location web
 npx playwright install chromium
+npm test -- phase3a.spec.ts
+Pop-Location
+docker compose run --rm --no-deps migrate /db/reset-demo.sql
+Push-Location web
 npm test -- demo.spec.ts
 Pop-Location
 docker compose down --volumes
@@ -211,7 +218,7 @@ $env:MODEL_PROVIDER = "openrouter"
 $env:LANGSMITH_TRACING = "false"
 $env:OTTERPOST_E2E = "1"
 docker compose up --build --wait
-uv run pytest evals -vs -k "replace_before_due or silence"
+uv run pytest evals -vs -k "replace_before_due or silence or assisted_redelivery"
 docker compose down --volumes
 ```
 
@@ -237,4 +244,4 @@ $env:OTTERPOST_TRACE_CHECK = "1"
 | `backend/otterpost/api/` | Private event intake, health, refund fixture and trace lookup |
 | `backend/otterpost/runtime/`, `adapters/` | Otto leases, ordered batches, command journal, typed HTTP client, spend ledger and morning reviews |
 | `web/` | Customer and Dispatch routes, API client and browser test |
-| `evals/`, `skills/` | Recording checks and the location for future reviewed guidance |
+| `evals/`, `skills/` | Recording checks and a guide to Otto’s versioned, read-only instructions |

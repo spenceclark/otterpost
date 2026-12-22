@@ -1,6 +1,13 @@
 # Otto’s reviewed instructions
 
-The first agent branch will add missed-delivery guidance here, then depot assistance
-and proof-of-delivery disputes. Version each change alongside a replay fixture in
-`evals/`. Keep identity, permissions, consent and booking checks in Python.
-The local scripted fixture loads no skills.
+The [read-only catalogue](../backend/otterpost/agent/langchain/skills.py) ships
+inside the worker so scripted and live investigations use the same instructions.
+Otto selects missed delivery, depot assistance or disputed proof from current
+facts. The case tool reveals only the relevant guidance. The worker records
+the skill version and selected tool alongside the checkpoint.
+
+Change the version with its guidance and update the
+[decision tests](../backend/tests/langchain/test_investigations.py) and
+[recording checks](../evals/test_recording.py). Instructions cannot grant a
+permission. The platform rechecks consent, evidence, assignment and approval
+when applying a command.

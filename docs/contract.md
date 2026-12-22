@@ -36,15 +36,35 @@ The [typed client](../backend/otterpost/adapters/platform.py) sends a JSON comma
 - POST returns request_id, receipt_id, version and status. Booking returns 202 with status queued. Replay the same typed payload and request_id after losing a response. The workspace key is unique. The server verifies actor, case, operation and payload before returning the original receipt, even after the version moves. Changed input or obsolete conditions return 409. Read current state for the eventual confirmation. A queued operation is never a confirmed booking.
 - Missing credentials return 401. Insufficient capability returns 403. Foreign parcels are hidden with 404. Invalid shapes return 422. Browser requests use the same-origin session and the X-CSRF-Token header. Neither the model nor the browser chooses a service actor.
 
+### Phase 3A decisions and handover
+
+The [Phase 3A OpenAPI capture](phase3a-openapi.json) retains all 20 integrated routes. It adds the task detail schema and extends the assigned case, parcel and timeline entry responses.
+
+The assigned-case GET now includes `delivery_options`, the eligible standard slot IDs. Otto checks this list together with `actions`, current tracking, assignment and verified evidence. The platform repeats these checks on commit. A rejected, expired or superseded premium proposal blocks automatic rebooking against the same evidence. Staff can still choose an eligible standard slot themselves.
+
+Dispatch receives `task_detail` with the question, evidence, checks and next action, the simulated `task_expiry`, `booking_id`, `superseded_task_id` and a timeline audience of `shared` or `dispatch`. Keep the private fields out of the customer view. Three staff actions use the same versioned endpoint and request IDs.
+
+| Action | Required fields beyond action, request ID and version | Effect |
+| --- | --- | --- |
+| `handback` | Nonblank `body` | Change assignment and emit `ownership.returned` with the reason as `note`. Otto treats it as untrusted context for a fresh decision. |
+| `late_finding` | Superseded claim ID in `evidence_id`, nonblank `body` | Save once in the claimant’s private history. Leave control version, active evidence and approvals unchanged. |
+| `reconcile` | Uncertain booking ID in `evidence_id` | Queue a lookup of the original courier operation. Keep the booking uncertain if no receipt can be verified. |
+
+Otto can record a private `review` with a bounded reason. The due notification has its own decision trace. The simulated SMS receipt and LangSmith feedback still refer to the originating promise. Private Dispatch notes and depot finding text stay out of model calls.
+
+After a restart, the worker recovers any already claimed batch first. Pending approval decisions and handbacks then take priority over queued chat. The matching approval resumes on its own checkpoint. The ordinary thread retains its customer messages.
+
 ## Delivery and observability
 
 The private `POST /events` on Otto accepts an independently authenticated version 1 [event](../backend/otterpost/adapters/platform.py). The outbox records event and causation IDs, actor kind, case ID and control version, assignment, sequence, reference, occurrence instant and minimal typed payload. The case UUID is the investigation correlation ID. Source and event ID deduplicate deliveries. The inbox commits before acknowledgement. Old assignment events cannot drive new work. Ordinary receipts are acknowledged without model runs.
 
 ASP.NET Core and HttpClient have OpenTelemetry instrumentation. The delivery span carries case and event IDs. Otto retains a valid W3C trace parent for the subsequent command. LangSmith receives opaque case, event, thread and batch IDs plus an allowlist of usage metadata. Match the delivery event ID to the LangSmith event IDs and the batch UUID to the command request ID. The platform stores the optional trace reference with the promise and sends feedback after a simulated receipt. No telemetry collector is required. Hosted exports need a separate redaction review.
 
-### One live investigation
+### Phase 3A live checks
 
-The synthetic OpenRouter run chose 18:30. Dispatch associated the promise and eventual simulated receipt with the same private LangSmith trace (prefix `3d87e669`). After the Python container was replaced, a second decision produced another checkpoint on the same thread. The hosted check verified two metadata-only traces, feedback for a single simulated receipt and USD 0.00005902 billed. The customer could neither see the trace IDs nor open the link. An unrelated case could not resolve it either. No external OpenTelemetry collector was configured.
+The replacement scenario scheduled an 18:30 check. The hosted check verified three decisions on one thread across the restart. The assisted redelivery scenario verified five decisions on Alex’s thread and served Sam during the depot call. Each scenario produced one simulated receipt with feedback on the promise. Customers could neither see trace IDs nor follow Dispatch links. Unrelated cases could not resolve them.
+
+The two synthetic scenarios used 18 OpenRouter calls across nine decisions, including Sam’s turn. The ledger settled USD 0.000528160 in total. The route audit observed 31 successful LangSmith requests. Project lookups used `/api/v2/sessions`, reads used `/api/v2/runs/query` and trace links used `/api/v2/runs/{id}/url`. No deprecated route or deprecation header appeared in these requests. There was no external OpenTelemetry collector.
 
 To investigate a fresh run, open the promise trace as Dispatch. Match its `event_ids` to the platform delivery span's `event.id` and the `batch_id` to the stored command's request ID. Look up the simulated receipt UUID in the decision's feedback. The shared identifier links the original scheduling decision to the outcome even across process replacement. The [live check](../evals/test_recording.py) exercises this without publishing project URLs or trace payloads.
 

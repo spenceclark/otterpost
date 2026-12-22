@@ -9,13 +9,13 @@ Start with the [three recording scenes](otterpost-spec.md#2-the-story-to-record)
 3. **Working queue.** Signed depot events and five-minute tracking polls share the same locked evidence handler. New proof can cancel queued texts. Otto owns the 08:00 London review. Staff can claim assistance, return a finding, approve a specific proposal, take ownership and explicitly return it.
 4. **Failure drills.** Exercise expired claims, lost responses, interrupted premium review, missed schedules, changing authority, customer isolation, replay and no direct operational SQL. Run the upgrade test before moving populated databases.
 
-## Phase 3A · Otto and Dispatch · in progress
+## Phase 3A · Otto and Dispatch · integrated and verified
 
-The baseline at `9fb41b9` covers the first two milestones and the core manual and approval paths in [milestone 3](otterpost-spec.md#10-build-plan-and-handover). Both live LangSmith project lookups use v2. The last audit found no deprecated calls across three synthetic scenarios. The next increment makes Otto's decisions inspectable and closes the gaps in the human handover.
+The baseline at `9fb41b9` covered the first two milestones and the core manual and approval paths in [milestone 3](otterpost-spec.md#10-build-plan-and-handover). The worktrees started from the shared plan in `a28d65d`. All three branches are integrated on `codex/runtime`. The [contract](contract.md#phase-3a-decisions-and-handover) keeps all 20 integrated routes and requires no database migration.
 
 **Exit scenario.** A failed delivery needs verified access. Otto inspects the current evidence and requests help. Dispatch claims the call. Replace Python while the task is open and serve another customer. Return a finding and show Otto selecting an eligible slot. Require a courier receipt before communicating success. Repeat with an intervening delivery, a rejected approval, takeover and a lost response. Late work must leave a history without sending anything twice.
 
-| Owner and branch | Work in parallel | Evidence before integration |
+| Owner and branch | Parallel work | Verification |
 | --- | --- | --- |
 | Platform · `codex/platform` | Authoritative options, evidence and task deadlines, approval and assignment checks, history for superseded calls, operator reconciliation by booking ID | .NET policy tests, idempotent actions and scoped projections |
 | Agent · `codex/agent` | Typed tools and read-only guidance for missed delivery, depot help and disputed proof. Let the planner choose assistance, standard redelivery, a due notification or reasoned silence from eligible actions. Preserve the premium interrupt | Scripted and adversarial tests, bounded calls, journal and checkpoint recovery |
@@ -29,9 +29,18 @@ The baseline at `9fb41b9` covers the first two milestones and the core manual an
 - Dispatch-only parcel fields are nullable `task_detail` (object with `question`, `evidence`, `checks`, `next_action` strings), `booking_id` and `superseded_task_id` (UUIDs). Keep existing `task_expiry`, `task_status`, `booking_status`, `clock_at` and timeline. Use the simulated clock for urgency. Keep findings and decisions private.
 - Staff use `handback` with a required nonblank `body` sent as `ownership.returned` payload `note`. Replan against fresh evidence. `late_finding` takes the superseded claim ID as `evidence_id` and a nonblank `body` for history only. `reconcile` takes the uncertain booking ID as `evidence_id` and checks the existing courier operation without resubmitting. All three use a request ID and expected version. Reject stale or unauthorised actions.
 
-### Following increments
+### Verification
 
-3B completes operator feedback, dispute reopening, escalation and recording polish. 4A adds controlled two-way Twilio delivery. 4B covers A2A interoperability and hosted deployment. 5 covers context compaction, governed memory, held-out evaluation and article evidence. The [revised specification](otterpost-spec.md) remains the source of acceptance criteria.
+- The .NET suite passed 15 tests. The offline Python suite passed 75. Ruff, Pyright, TypeScript and the production web build passed.
+- The [recording suite](../evals/test_recording.py) passed all 22 scenarios on disposable Postgres. Seven were repeated on the final worker image, including approval and rejection with customer chat already queued. The worker resumes the decision before processing the ordinary thread. The uncertain-booking drill seeds an ambiguous operation and tests recovery with and without a provider receipt.
+- All five Chrome tests passed across manual and integrated stacks. The [Dispatch journey](../web/tests/phase3a.spec.ts) checks private handback decisions, redelivery confirmation and a delivery that supersedes a call while the operator is typing.
+- Two [live synthetic scenarios](contract.md#phase-3a-live-checks) passed with OpenRouter and LangSmith. SMS and courier delivery remained simulated. The route audit found no deprecated requests.
+
+### Phase 3B · next
+
+Start with operator feedback linked to a decision and explicit reopening of disputed delivery. Retain the earlier proof and require an operator action before reactivating a resolved case. Add overdue escalation and rehearse all three recording scenes.
+
+4A adds controlled two-way Twilio delivery. 4B covers A2A interoperability and hosted deployment. 5 covers context compaction, governed memory, held-out evaluation and article evidence. The [revised specification](otterpost-spec.md) remains the source of acceptance criteria.
 
 ## Further parallel work
 
@@ -39,7 +48,7 @@ The baseline at `9fb41b9` covers the first two milestones and the core manual an
 | --- | --- | --- |
 | Platform | Operator feedback, dispute reopening and overdue escalation | Stable receipt IDs and assigned case API |
 | Channels | Twilio signature verification, STOP, ambiguity, segment budget and a single armed destination | Dedicated staging account and explicit live-send gate before delivery |
-| Otto | Versioned guidance, context rollover and reviewed memory | Held-out evaluation fixtures before promoting any change |
+| Otto | Dispute handling, context rollover and reviewed memory | Held-out evaluation fixtures before promoting any change |
 | Peer | Extend the scoped refund fixture with Agent Card discovery and SDK interoperability | Pin the A2A binding and test a second peer identity |
 | Hosting | Harden both images and migrations for private networking, TLS and rotation | Disable simulator controls, remove fixed fixture credentials and verify backup restore |
 | Evaluation | Add long transcripts, referral quality, live comparisons and repeated recovery campaigns | Publish measured results only after collecting denominators |
