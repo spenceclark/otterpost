@@ -1,0 +1,61 @@
+Seconds,Frame,Action
+5.27,158,Request delay text
+8.64,259,Handset notification
+11.719,352,Phone key
+11.878,356,Phone key
+12.038,361,Phone key
+12.131,364,Phone key
+12.33,370,Phone key
+12.436,373,Phone key
+12.555,377,Phone key
+12.715,381,Phone key
+12.887,387,Phone key
+12.954,389,Phone key
+13.033,391,Phone key
+13.126,394,Phone key
+13.286,399,Phone key
+13.498,405,Phone key
+13.671,410,Phone key
+13.763,413,Phone key
+13.91,417,Phone key
+14.016,420,Phone key
+14.095,423,Phone key
+14.321,430,Phone key
+14.52,436,Phone key
+14.626,439,Phone key
+14.759,443,Phone key
+14.839,445,Phone key
+15.078,452,Phone key
+15.237,457,Phone key
+15.343,460,Phone key
+16.1,483,Phone reply sent
+19.71,591,Link SMS
+20.14,604,Otto response appears
+26.51,795,Take ownership
+28.46,854,Keyboard
+28.537,856,Keyboard
+28.614,858,Keyboard
+28.722,862,Keyboard
+28.8,864,Keyboard
+28.861,866,Keyboard
+28.969,869,Keyboard
+29.062,872,Keyboard
+29.17,875,Keyboard
+29.231,877,Keyboard
+29.339,880,Keyboard
+29.417,882,Keyboard
+29.524,886,Keyboard
+29.602,888,Keyboard
+29.71,891,Keyboard
+29.818,895,Keyboard
+29.895,897,Keyboard
+30.003,900,Keyboard
+30.064,902,Keyboard
+30.141,904,Keyboard
+30.249,907,Keyboard
+30.327,910,Keyboard
+31.28,938,Send as Dispatch
+39.06,1172,Scheduled check sends SMS
+51.94,1558,Take over on Logistics 12
+61.63,1849,Return depot finding
+62.47,1874,Redelivery confirmation
