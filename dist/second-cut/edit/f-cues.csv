@@ -1,0 +1,54 @@
+Seconds,Frame,Action
+5.27,158,Request text
+9.04,271,Live SMS
+11.939,358,Phone key
+12.025,361,Phone key
+12.112,363,Phone key
+12.235,367,Phone key
+12.328,370,Phone key
+12.436,373,Phone key
+12.53,376,Phone key
+12.609,378,Phone key
+12.703,381,Phone key
+12.792,384,Phone key
+12.912,387,Phone key
+13.011,390,Phone key
+13.109,393,Phone key
+13.23,397,Phone key
+13.336,400,Phone key
+13.494,405,Phone key
+13.6,408,Phone key
+13.726,412,Phone key
+13.872,416,Phone key
+14.066,422,Phone key
+14.6,438,Phone reply
+18.21,546,Link SMS
+18.64,559,Otto reply
+25.009,750,Take ownership
+26.96,809,Keyboard
+27.037,811,Keyboard
+27.114,813,Keyboard
+27.222,817,Keyboard
+27.3,819,Keyboard
+27.361,821,Keyboard
+27.469,824,Keyboard
+27.562,827,Keyboard
+27.67,830,Keyboard
+27.731,832,Keyboard
+27.839,835,Keyboard
+27.917,837,Keyboard
+28.024,841,Keyboard
+28.102,843,Keyboard
+28.21,846,Keyboard
+28.318,850,Keyboard
+28.395,852,Keyboard
+28.503,855,Keyboard
+28.564,857,Keyboard
+28.641,859,Keyboard
+28.749,862,Keyboard
+28.827,865,Keyboard
+29.78,893,Send as Dispatch
+37.56,1127,Scheduled check
+50.76,1523,Dispatch takeover
+61.63,1849,Return depot finding
+62.47,1874,Booking confirmed

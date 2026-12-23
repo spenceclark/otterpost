@@ -1,0 +1,51 @@
+Seconds,Frame,Action
+5.07,152,Request text
+8.64,259,Live SMS
+11.339,340,Phone key
+11.425,343,Phone key
+11.512,345,Phone key
+11.635,349,Phone key
+11.728,352,Phone key
+11.836,355,Phone key
+11.93,358,Phone key
+12.009,360,Phone key
+12.103,363,Phone key
+12.192,366,Phone key
+12.312,369,Phone key
+12.411,372,Phone key
+12.509,375,Phone key
+12.63,379,Phone key
+12.736,382,Phone key
+12.894,387,Phone key
+13.0,390,Phone key
+13.126,394,Phone key
+13.272,398,Phone key
+13.466,404,Phone key
+14,420,Phone reply
+17.58,527,Link SMS
+18.04,541,Otto reply
+24.065,722,Take ownership
+25.96,779,Keyboard
+26.037,781,Keyboard
+26.114,783,Keyboard
+26.222,787,Keyboard
+26.3,789,Keyboard
+26.361,791,Keyboard
+26.469,794,Keyboard
+26.562,797,Keyboard
+26.67,800,Keyboard
+26.731,802,Keyboard
+26.839,805,Keyboard
+26.917,807,Keyboard
+27.024,811,Keyboard
+27.102,813,Keyboard
+27.21,816,Keyboard
+27.318,820,Keyboard
+27.395,822,Keyboard
+27.503,825,Keyboard
+27.564,827,Keyboard
+27.641,829,Keyboard
+27.749,832,Keyboard
+27.827,835,Keyboard
+28.78,863,Send as Dispatch
+36.26,1088,Scheduled check
