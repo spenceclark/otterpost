@@ -1,6 +1,6 @@
 # How Otto uses LangChain and Deep Agents
 
-Start with [OttoPlanner.__call__](planner.py). The application builds one planner at
+Start with [OttoPlanner.__call__](planner.py). The Otto worker process builds one planner at
 startup and gives it to the [case workers](../../runtime/worker.py). Each call takes
 a claimed `Batch` and returns a typed `RunPlan`. The scheduler, SQL commit rules
 and SMS adapter work independently of the model libraries.
@@ -22,22 +22,31 @@ and SMS adapter work independently of the model libraries.
 3. [graph.py](graph.py) builds the Deep Agents graph. A harness profile disables
    delegation and excludes built-in tools. The virtual backend has no host file
    access. Middleware narrows the tools on every model call, checks the returned
-   name and arguments, and checks the name again before execution. Only the four
-   most recent turns are sent to the model. Automatic summarisation is disabled.
+   name and arguments, and checks the name again before execution.
+   [history.py](history.py) retains up to three complete prior turns and the
+   current turn. Older turns contribute only counts of chats and delay requests.
+   Compaction needs no model call. A changed workspace, case or assignment,
+   or a switch to or from an investigation, clears that context.
 4. [tools.py](tools.py) defines the allowlisted tools. LangChain injects `ToolRuntime`
    into `get_case` on the server. Its public schema takes no arguments. The model
    receives projected facts and permitted intervals. After a successful read,
    it may call `schedule_follow_up` for an opt-in or `stage_reply` for chat.
    Both return data and stop the graph via `return_direct=True`.
+   The [middleware](graph.py) adds current verified internal notes and private
+   case observations only to the active read sent to the model. That keeps
+   superseded instructions out of later turns, checkpoints and trace exports.
 5. [planner.py](planner.py) validates the final tool receipt and constructs the
    proposal. For example, 45 minutes after an 18:00 ETA yields 18:45. The
    [command journal](../../runtime/commit.py) checks the lease and persists
    a stable key and proposal. The [HTTP client](../../adapters/platform.py)
-   submits it to .NET for consent, ownership, version and deadline checks.
+   submits it through the BFF. The BFF stores the upstream key and .NET checks consent, ownership, version and deadline.
    The platform transaction publishes the promise using the saved time.
+   Otto commits a [private check](../../runtime/timers.py) alongside the returned receipt.
+   The inbound notification and the locally generated check compete for the same
+   obligation and generation. A local check needs fresh evidence through the BFF.
 6. For a premium finding the same graph calls `request_premium` on a proposal
    thread named by the batch UUID. The tool interrupts before returning. The
-   staff task stores the checkpoint handle. Only a matching platform decision
+   BFF binds the checkpoint handle to the proposal operation. Only a matching staff decision
    resumes the tool. .NET checks the reviewer, expiry, version and slot again
    before accepting a booking.
 
@@ -89,16 +98,36 @@ A crash can leave a finished graph with no committed promise. The next worker
 gets a fresh writer thread and inspects the expired thread read-only. A matching,
 finished turn can be decoded again without inference. An incomplete or stale
 turn requires a fresh run. A new thread starts with the current case facts.
-The previous thread's full conversation is not copied across a lease rollover.
+The worker also rotates the case thread after twelve committed graph decisions.
+Parked approvals have separate threads. Each new turn reads current consent,
+promise status and verified access through `get_case`. Old messages and counts
+cannot authorise a send. The execution journal records `active_turns` and
+`compacted_turns`. Compaction bounds active context and leaves historical
+checkpoints intact. See the [long case test](../../../../evals/test_long_case.py).
 
-[traces.py](traces.py) exports one optional LangSmith record per staged decision.
-Automatic graph tracing is disabled. Export uses a fixed set of opaque IDs,
-versions, model settings and counters. The execution's `model_settings` stores
-the selected versioned `skill` and terminal tool name as `decision`. LangSmith
-receives them under `settings` with prompt version `otto-v2`. A due notification
-has its own decision trace. Trace delivery is best effort. A trace ID
-identifies an export attempt, while the application database records the outcome.
-The commitment retains the original decision trace when a timer fires. Once the
+## Private LangSmith traces
+
+[traces.py](traces.py) exports one root per planner invocation. Its metadata
+includes the opaque case, batch, event and thread identifiers, the trigger,
+skill and prompt version (otto-v4). A completed decision includes checkpoint
+and model information, usage, lease generation and terminal tool. A staged
+proposal still needs the business commit. A due notification gets its own trace.
+
+Automatic graph tracing stays disabled. In redacted and synthetic modes,
+[trace_steps.py](trace_steps.py) records the bounded messages and schemas
+offered on each model call, plus validated tool arguments and results. Only
+synthetic mode includes demo customer text. Model responses contain the
+validated choice and reported usage. Call IDs are local aliases. Private notes,
+handbacks, provider headers, model prose and reasoning are excluded even when
+a later call sees a previous tool result. Metadata mode skips the child runs.
+
+A premium interrupt and its resume have separate roots on the proposal thread.
+A restored decision reports no new inference. Failures carry a fixed category
+without exception text. A projection failure marks the trace as incomplete.
+Export uses a bounded background queue and can drop runs on overload or outage.
+The application database records the outcome. A trace ID identifies an export attempt.
+
+The BFF maps the commitment operation back to the original decision trace. Once the
 simulated receipt commits, the worker attaches `simulated_sms_sent` feedback to
 that decision using the receipt UUID as its feedback ID. A confirmed Twilio
 send instead attaches `twilio_sms_sent` once using the opaque notification UUID.
@@ -108,7 +137,7 @@ operator and case before resolving the private link. Customer responses omit the
 ## Dispatch feedback and disputes
 
 Dispatch stores the rating and optional correction locally. For a traced
-decision, the authenticated platform sends `operator.feedback` with just the
+decision, the authenticated BFF sends `operator.feedback` with just the
 original trace UUID and a rating. The [subscriber](../../api/ingress.py)
 checks provenance and rejects unknown fields. The [inbox](../../runtime/reviews.py)
 stores an already-processed marker with an empty payload. Its event ID and
@@ -117,7 +146,7 @@ call, graph checkpoint or operational command follows a rating.
 
 After that commit, [traces.py](traces.py) queues optional LangSmith feedback
 on the original run. The `operator_helpful` score is 1 for `helpful` and 0 for
-`needs_review`. Only the platform chooses the run. The receipt UUID is the
+`needs_review`. Only the BFF chooses the run from its decision history. The receipt UUID is the
 feedback ID. The exporter reuses the same v2 project lookup and bounded
 background queue as SMS feedback. If export fails or tracing is disabled,
 Dispatch retains the authoritative record. Private corrections stay there.

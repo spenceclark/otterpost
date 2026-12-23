@@ -32,6 +32,10 @@ test("Dispatch rates a closed case, reviews the delivery and sees an overdue dep
   await desk.reload();
   await expect(decision.getByText("Rated needs review")).toBeVisible();
   await expect(decision.getByRole("button", { name: "Rate decision" })).toHaveCount(0);
+  const replay = decision.getByRole("link", { name: "Download synthetic replay" });
+  const data = await replay.getAttribute("href");
+  expect(JSON.parse(decodeURIComponent(data!.split(",")[1]))).toEqual({schema: 1, decision: "schedule"});
+  await expect(page.getByText("Download synthetic replay")).toHaveCount(0);
 
   const reason = "Concierge reports the photo is for another block.";
   await desk.getByText("Reopen disputed delivery", { exact: true }).click();

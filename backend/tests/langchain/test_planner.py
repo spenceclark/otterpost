@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import httpx2
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 from langsmith.schemas import LangSmithInfo
@@ -22,8 +22,9 @@ from otterpost.agent.langchain import traces
 from otterpost.agent.langchain.graph import reported_cost
 from otterpost.agent.langchain.models import AgentSettings, ScriptedChat, build_model
 from otterpost.agent.langchain.planner import OttoPlanner, config
+from otterpost.agent.langchain.trace_steps import Capture
 from otterpost.domain.contracts import CaseKey, CustomerMessage, OperatorFeedback
-from otterpost.domain.promise import Entry, Snapshot
+from otterpost.domain.promise import Entry, Snapshot, Status
 from otterpost.runtime.batches import Batch
 from pydantic import SecretStr
 
@@ -146,6 +147,53 @@ def test_missing_or_exhausted_budget_blocks_provider(monkeypatch):
     ledger.settle.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Call +44 (0)7700 900123",
+        "Email me at example@example.test",
+        "My address is 12 Sample Street",
+        "Please use Mill Lane gate 4",
+        "The postcode is SW1A 1AA",
+        "Authorization: Bearer credential",
+        "sk-or-v1-test",
+        "lsv2_test",
+    ],
+)
+def test_sensitive_synthetic_prompts_are_withheld_as_a_whole(body):
+    message = HumanMessage(content="Customer via SMS:\n" + body)
+    assert Capture("synthetic").message(message)["content"] == "Customer via SMS:\n[redacted]"
+
+
+def test_concurrent_captures_and_restored_decision_are_isolated():
+    async def check():
+        planner = OttoPlanner(offline(), InMemorySaver())
+        planner.traces.mode = "synthetic"
+        captures = {}
+
+        def submit(context, result, started, capture, *, fence):
+            captures[context.batch_id] = capture.steps
+
+        planner.traces.submit = submit
+        batches = []
+        for text in ("First inquiry", "Second inquiry"):
+            batch = make_batch()
+            message = batch.messages[0].model_copy(update={"body": text})
+            batches.append(replace(batch, messages=(message,)))
+        await asyncio.gather(*(planner(batch) for batch in batches))
+        for batch in batches:
+            steps = captures[batch.batch_id]
+            assert len(steps) == 4
+            assert (
+                steps[0].inputs["messages"][1]["content"]
+                == "Customer via web:\n" + batch.messages[0].body
+            )
+        await planner(batches[0])
+        assert captures[batches[0].batch_id] == []
+
+    asyncio.run(check())
+
+
 def test_unknown_transport_outcome_keeps_the_reservation(monkeypatch):
     settings = AgentSettings(
         model_provider="openrouter",
@@ -154,14 +202,22 @@ def test_unknown_transport_outcome_keeps_the_reservation(monkeypatch):
     )
     ledger = AsyncMock()
     ledger.reserve.return_value = uuid4()
-    monkeypatch.setattr(Chat, "send_async", AsyncMock(side_effect=TimeoutError()))
+    monkeypatch.setattr(Chat, "send_async", AsyncMock(side_effect=TimeoutError("Private detail")))
+    planner = OttoPlanner(settings, InMemorySaver(), ledger)
+    planner.traces.mode = "synthetic"
+    other = Mock()
+    planner.traces.other = other
     with pytest.raises(RunFailure):
-        asyncio.run(OttoPlanner(settings, InMemorySaver(), ledger)(make_batch()))
+        asyncio.run(planner(make_batch()))
+    *_, capture, status = other.call_args.args
+    assert status == "failed" and len(capture.steps) == 1
+    assert capture.steps[0].error == "Model call failed" and "Private detail" not in str(capture)
     ledger.reserve.assert_awaited_once()
     ledger.settle.assert_not_awaited()
 
 
-def test_openrouter_two_calls_and_metadata_only_export(monkeypatch):
+@pytest.mark.parametrize("mode", ["metadata", "redacted", "synthetic"])
+def test_openrouter_two_calls_and_safe_export(monkeypatch, mode):
     # Replace only the network methods. Exercise actual LangChain tool schemas,
     # OpenRouter message conversion and the Deep Agents middleware in both calls.
     requests: list[dict[str, Any]] = []
@@ -208,6 +264,7 @@ def test_openrouter_two_calls_and_metadata_only_export(monkeypatch):
         model_provider="openrouter",
         openrouter_api_key=SecretStr("fixture-key"),
         langsmith_api_key=SecretStr("fixture-key"),
+        langsmith_trace_mode=mode,
         langsmith_tracing=True,
     )
 
@@ -216,6 +273,15 @@ def test_openrouter_two_calls_and_metadata_only_export(monkeypatch):
         ledger.reserve.return_value = uuid4()
         planner = OttoPlanner(settings, InMemorySaver(), ledger)
         batch = make_batch(delay=True)
+        batch = replace(
+            batch,
+            case=batch.case.model_copy(
+                update={
+                    "internal_notes": ("Mill Lane gate 4",),
+                    "private_notes": ("Previous check sentinel",),
+                }
+            ),
+        )
         plan = await planner(batch)
         await planner.traces.close()
         assert plan.follow_ups[0].due_at == batch.case.eta + timedelta(minutes=45)
@@ -235,10 +301,37 @@ def test_openrouter_two_calls_and_metadata_only_export(monkeypatch):
         ]
         state = await planner.graph.aget_state(config(batch.thread_id))
         assert "Private" not in str(state.values)
-        assert len(exports) == 1 and exports[0]["id"] == str(plan.execution.trace_id)
-        assert exports[0]["inputs"] == {} and "runtime" not in exports[0]["extra"]
-        assert exports[0]["extra"]["metadata"]["batch_id"] == str(batch.batch_id)
-        assert all(s not in str(exports) for s in ("Private", "Customer sentinel", "fixture-key"))
+        for note in ("Mill Lane gate 4", "Previous check sentinel"):
+            assert note in str(requests[1]) and note not in str(requests[0])
+            assert note not in str(state.values) and note not in str(exports)
+        root = exports[0]
+        assert root["id"] == str(plan.execution.trace_id)
+        assert all("runtime" not in run["extra"] for run in exports)
+        metadata = root["extra"]["metadata"]
+        assert metadata["batch_id"] == str(batch.batch_id) and not metadata["trace_incomplete"]
+        assert all(s not in str(exports) for s in ("Private", "fixture-key", "OP-1047"))
+        assert ("Customer sentinel" in str(exports)) == (mode == "synthetic")
+        if mode == "metadata":
+            assert (
+                len(exports) == 1
+                and root["inputs"] == {}
+                and root["outputs"] == {"result": "staged"}
+            )
+            return
+        assert metadata["captured_steps"] == 4
+        _, first, read, second, proposal = exports
+        assert [r["run_type"] for r in exports] == ["chain", "llm", "tool", "llm", "tool"]
+        assert all(r["parent_run_id"] == r["trace_id"] == root["id"] for r in exports[1:])
+        assert root["inputs"]["messages"] == first["inputs"]["messages"]
+        for span, request in zip((first, second), requests, strict=True):
+            assert span["inputs"]["messages"][0]["content"] == request["messages"][0]["content"]
+            assert span["inputs"]["tools"] == request["tools"]
+            assert span["outputs"]["usage_metadata"]["total_tokens"] == 110
+        assert read["name"] == "get_case" and read["outputs"]["request"] == "delay_text"
+        assert json.loads(second["inputs"]["messages"][-1]["content"]) == read["outputs"]
+        assert proposal["name"] == "schedule_follow_up"
+        assert proposal["inputs"] == proposal["outputs"] == {"minutes": 45}
+        assert root["outputs"]["proposal"] == proposal["outputs"]
 
     asyncio.run(check())
 
@@ -400,3 +493,94 @@ def test_delay_requires_current_consent_and_eligible_deadline():
         changed = replace(batch, case=batch.case.model_copy(update=changes))
         with pytest.raises(RunFailure):
             asyncio.run(planner(changed))
+
+
+def test_compaction_replay_and_fresh_generation_use_current_facts(monkeypatch):
+    calls = []
+    generate = ScriptedChat._generate
+
+    def observe(self, messages, *args, **kwargs):
+        calls.append(messages)
+        return generate(self, messages, *args, **kwargs)
+
+    monkeypatch.setattr(ScriptedChat, "_generate", observe)
+
+    async def check():
+        batch = make_batch(delay=True)
+        saver = InMemorySaver()
+        planner = OttoPlanner(offline(), saver)
+        plan = await planner(batch)
+        due = plan.follow_ups[0].due_at
+        facts = batch.case.model_copy(
+            update={
+                "status": Status.SCHEDULED,
+                "due_at": due,
+                "verified_access": True,
+                "control_version": 2,
+                "internal_notes": ("private correction",),
+            }
+        )
+
+        def turn(i):
+            message = batch.messages[0].model_copy(
+                update={
+                    "event_id": uuid4(),
+                    "event_type": "customer.message",
+                    "body": f"Turn {i}?" + "\u00e9" * 1800,
+                    "source": "sms" if i % 2 else "web",
+                }
+            )
+            return replace(batch, batch_id=uuid4(), case=facts, messages=(message,))
+
+        latest = batch
+        for i in range(1, 10):
+            latest = turn(i)
+            plan = await planner(latest)
+            assert plan.execution and plan.execution.model_calls == 2
+            assert plan.execution.model_settings["active_turns"] == min(4, i + 1)
+            assert plan.execution.model_settings["compacted_turns"] == max(0, i - 3)
+        assert len(calls) == 20
+        checkpoint = await planner.graph.aget_state(config(batch.thread_id))
+        messages = checkpoint.values["messages"]
+        assert len(messages) == 20
+        assert "Turn 5?" not in str(messages) and "Turn 6?" in str(messages)
+        assert "private correction" not in str(messages)
+        for index, msg in enumerate(messages):
+            if isinstance(msg, ToolMessage):
+                assert messages[index - 1].tool_calls[0]["id"] == msg.tool_call_id
+        active = json.loads(calls[-1][-1].text)
+        assert active["earlier_chats"] == 5 and active["earlier_delay_requests"] == 1
+        assert active["verified_internal_notes"] == ["private correction"]
+        assert active["sms_consent"] and active["commitment_status"] == "scheduled"
+        assert active["verified_access"] and datetime.fromisoformat(active["due_at"]) == due
+
+        replacement = OttoPlanner(offline(), saver)
+        again = await replacement(
+            replace(latest, thread_id=uuid4(), previous_thread=batch.thread_id)
+        )
+        assert again.execution and again.execution.restored and len(calls) == 20
+        fresh = replace(turn(10), thread_id=uuid4())
+        await replacement(fresh)
+        restored = json.loads(calls[-1][-1].text)
+        assert restored["earlier_chats"] == 0 and restored["verified_access"]
+        assert restored["sms_consent"] and restored["due_at"] == active["due_at"]
+        assert "Turn 9?" not in str(calls[-1])
+        revoked = facts.model_copy(
+            update={
+                "sms_consent": False,
+                "status": Status.CANCELLED,
+                "internal_notes": (),
+                "verified_access": False,
+                "control_version": 3,
+            }
+        )
+        await replacement(replace(turn(11), case=revoked, assignment=2))
+        assert "Turn 9?" not in str(calls[-1]) and "private correction" not in str(calls[-1])
+        current = json.loads(calls[-1][-1].text)
+        assert not current["sms_consent"] and not current["verified_access"]
+        assert current["commitment_status"] == "cancelled"
+        # Even an incorrectly routed batch must never receive another case's history.
+        await replacement(replace(make_batch(), thread_id=batch.thread_id))
+        assert "Turn 11?" not in str(calls[-1])
+
+    asyncio.run(check())

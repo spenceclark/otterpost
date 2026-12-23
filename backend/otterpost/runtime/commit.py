@@ -35,7 +35,7 @@ async def finish(
     batch: Work,
     outcome: Literal["committed", "superseded", "stale", "retry", "failed"],
     receipt: Receipt | None = None,
-    peer_status: str | None = None,
+    peer_status: dict[str, str] | None = None,
 ) -> None:
     if not await renew(db, batch):
         return
@@ -43,7 +43,7 @@ async def finish(
         await db.execute(
             """UPDATE otto.inbox SET payload=%s WHERE workspace_id=%s AND case_id=%s
                AND batch_id=%s AND source='refund-desk' AND event_type='peer.status_requested'""",
-            (Jsonb({"scan": peer_status}), *batch.ids),
+            (Jsonb(peer_status), *batch.ids),
         )
     if outcome == "stale":
         await db.execute(
@@ -54,6 +54,34 @@ async def finish(
         await db.execute(
             "UPDATE otto.batches SET receipt=%s WHERE workspace_id=%s AND case_id=%s AND id=%s",
             (Jsonb(receipt.model_dump(mode="json")), *batch.ids),
+        )
+    if receipt and outcome == "committed":
+        if receipt.commitment_id is not None:
+            await db.execute(
+                """INSERT INTO otto.private_checks
+                (workspace_id,case_id,commitment_id,generation,assignment,due_at)
+                VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+                (
+                    *batch.ids[:2],
+                    receipt.commitment_id,
+                    receipt.generation,
+                    receipt.assignment,
+                    receipt.due_at,
+                ),
+            )
+        # A compact case observation has its own lifetime, independent of graph scratch.
+        await db.execute(
+            """INSERT INTO otto.case_notes(workspace_id,case_id,assignment,id,author,body,evidence_id,verified,created_at,expires_at)
+            SELECT workspace_id,case_id,%s,id,'Otto',command->>'body',%s,false,%s,%s + interval '24 hours'
+            FROM otto.batches WHERE workspace_id=%s AND case_id=%s AND id=%s
+             AND command->>'action'='review' AND command->>'body' IS NOT NULL ON CONFLICT DO NOTHING""",
+            (
+                batch.events[0]["assignment"],
+                batch.events[0]["id"],
+                batch.events[0]["occurred_at"],
+                batch.events[0]["occurred_at"],
+                *batch.ids,
+            ),
         )
     retry = outcome in ("stale", "retry")
     await db.execute(

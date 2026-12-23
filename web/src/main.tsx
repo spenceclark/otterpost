@@ -73,11 +73,11 @@ function Workspace({ session, reference, select, filter, setFilter }: Props) {
           <select value={reference} aria-label="Parcel" onChange={e => select(e.target.value)}>
             {session.references.map(ref => <option key={ref}>{ref}</option>)}
           </select>}
-        <span><Clock3 size={15} />Demo time · {stamp(props.parcel.clock_at)} London</span>
+        <span><Clock3 size={15} />{session.demo_controls ? "Demo time" : "Case time"} · {stamp(props.parcel.clock_at)} London</span>
       </div>
       {!dispatch && props.parcel.sms_clarification &&
         <SmsPicker {...props} references={session.references} select={select} />}
-      {dispatch ? <Dispatch {...props} queue={queue} select={select} filter={filter} setFilter={setFilter} /> :
+      {dispatch ? <Dispatch {...props} demoControls={session.demo_controls === true} queue={queue} select={select} filter={filter} setFilter={setFilter} /> :
         <Customer {...props} />}
     </>}
   </>;

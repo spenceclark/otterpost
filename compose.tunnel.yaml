@@ -1,0 +1,26 @@
+# Optional, temporary public ingress. Only nginx shares a network with the tunnel.
+services:
+  bff:
+    networks: [hooks]
+  hooks:
+    image: nginx@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+    networks: [hooks, edge]
+    volumes:
+      - ./carrier/nginx.conf:/etc/nginx/nginx.conf:ro
+    entrypoint: [nginx, -g, "daemon off;"]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /tmp
+    restart: "no"
+  tunnel:
+    image: cloudflare/cloudflared@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    networks: [edge]
+    command: ["tunnel", "--no-autoupdate", "--protocol", "http2", "--url", "http://hooks:8080"]
+    security_opt: [no-new-privileges:true]
+    restart: "no"
+networks:
+  edge:
+  hooks:
+    internal: true

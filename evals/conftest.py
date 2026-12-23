@@ -14,7 +14,7 @@ def client() -> Iterator[Actors]:
         pytest.skip("Requires a disposable *_check Compose project")
     project = os.environ["COMPOSE_PROJECT_NAME"]
     assert project.startswith("otterpost_") and project.endswith("_check")
-    address = compose("port", "backend", "8080")
+    address = compose("port", "bff", "8000")
     assert address.startswith("127.0.0.1:")
     compose("run", "--rm", "--no-deps", "migrate", "/db/reset-demo.sql")
     url = f"http://{address}"

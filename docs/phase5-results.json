@@ -1,0 +1,1139 @@
+{
+  "schema": 1,
+  "scripted": false,
+  "cells": {
+    "full/late": {
+      "trials": 5,
+      "passed": 5,
+      "missing_measurements": 0,
+      "reported_usd": "0.00097705",
+      "held_usd": "0",
+      "unsettled": 0,
+      "calls": 30,
+      "input_tokens": 23529,
+      "output_tokens": 847,
+      "receipts": 5,
+      "sends": 5,
+      "retries": 0,
+      "failures": 0,
+      "upstream_due": 5,
+      "paid_sms": 0,
+      "bookings": 0,
+      "admission": {
+        "platform": 4,
+        "scheduler": 1
+      },
+      "grace_minutes": {
+        "30.0": 5
+      },
+      "observations": 5,
+      "min_median_max_s": [
+        1.921,
+        2.379,
+        2.683
+      ]
+    },
+    "full/arrived": {
+      "trials": 5,
+      "passed": 5,
+      "missing_measurements": 0,
+      "reported_usd": "0.00059004",
+      "held_usd": "0",
+      "unsettled": 0,
+      "calls": 20,
+      "input_tokens": 16920,
+      "output_tokens": 625,
+      "receipts": 0,
+      "sends": 0,
+      "retries": 0,
+      "failures": 0,
+      "upstream_due": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "admission": {
+        "none": 5
+      },
+      "grace_minutes": {
+        "30.0": 5
+      },
+      "observations": 5,
+      "min_median_max_s": [
+        0.107,
+        0.132,
+        0.367
+      ]
+    },
+    "restricted/late": {
+      "trials": 5,
+      "passed": 5,
+      "missing_measurements": 0,
+      "reported_usd": "0.000963698",
+      "held_usd": "0",
+      "unsettled": 0,
+      "calls": 30,
+      "input_tokens": 23535,
+      "output_tokens": 855,
+      "receipts": 5,
+      "sends": 5,
+      "retries": 0,
+      "failures": 0,
+      "upstream_due": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "admission": {
+        "scheduler": 5
+      },
+      "grace_minutes": {
+        "30.0": 5
+      },
+      "observations": 5,
+      "min_median_max_s": [
+        2.058,
+        2.748,
+        5.08
+      ]
+    },
+    "restricted/arrived": {
+      "trials": 5,
+      "passed": 5,
+      "missing_measurements": 0,
+      "reported_usd": "0.00049944",
+      "held_usd": "0",
+      "unsettled": 0,
+      "calls": 20,
+      "input_tokens": 16920,
+      "output_tokens": 625,
+      "receipts": 0,
+      "sends": 0,
+      "retries": 0,
+      "failures": 0,
+      "upstream_due": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "admission": {
+        "none": 5
+      },
+      "grace_minutes": {
+        "30.0": 5
+      },
+      "observations": 5,
+      "min_median_max_s": [
+        0.134,
+        0.16,
+        0.43
+      ]
+    }
+  },
+  "trials": [
+    {
+      "profile": "full",
+      "scene": "arrived",
+      "trial": 1,
+      "utc": "2026-12-23T13:05:31.717397+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.132,
+      "calls": 4,
+      "settled": 4,
+      "reported_usd": "0.00018412",
+      "held_usd": "0",
+      "input_tokens": 3384,
+      "output_tokens": 125,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 2,
+      "timer_status": "superseded",
+      "clock_lag_s": 0.0,
+      "duration_s": 12.713
+    },
+    {
+      "profile": "full",
+      "scene": "arrived",
+      "trial": 2,
+      "utc": "2026-12-23T13:05:48.961332+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.367,
+      "calls": 4,
+      "settled": 4,
+      "reported_usd": "0.00010540",
+      "held_usd": "0",
+      "input_tokens": 3384,
+      "output_tokens": 125,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 1,
+      "timer_status": "superseded",
+      "clock_lag_s": null,
+      "duration_s": 13.746
+    },
+    {
+      "profile": "full",
+      "scene": "arrived",
+      "trial": 3,
+      "utc": "2026-12-23T13:06:07.444072+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.107,
+      "calls": 4,
+      "settled": 4,
+      "reported_usd": "0.00009468",
+      "held_usd": "0",
+      "input_tokens": 3384,
+      "output_tokens": 125,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 1,
+      "timer_status": "superseded",
+      "clock_lag_s": 0.0,
+      "duration_s": 13.404
+    },
+    {
+      "profile": "full",
+      "scene": "arrived",
+      "trial": 4,
+      "utc": "2026-12-23T13:06:30.814258+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.209,
+      "calls": 4,
+      "settled": 4,
+      "reported_usd": "0.00011116",
+      "held_usd": "0",
+      "input_tokens": 3384,
+      "output_tokens": 125,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 2,
+      "timer_status": "superseded",
+      "clock_lag_s": null,
+      "duration_s": 13.571
+    },
+    {
+      "profile": "full",
+      "scene": "arrived",
+      "trial": 5,
+      "utc": "2026-12-23T13:06:50.313127+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.116,
+      "calls": 4,
+      "settled": 4,
+      "reported_usd": "0.00009468",
+      "held_usd": "0",
+      "input_tokens": 3384,
+      "output_tokens": 125,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 2,
+      "timer_status": "superseded",
+      "clock_lag_s": 0.0,
+      "duration_s": 13.972
+    },
+    {
+      "profile": "full",
+      "scene": "late",
+      "trial": 1,
+      "utc": "2026-12-23T13:03:59.364772+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 2.24,
+      "calls": 6,
+      "settled": 6,
+      "reported_usd": "0.00036935",
+      "held_usd": "0",
+      "input_tokens": 4705,
+      "output_tokens": 171,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 1,
+      "admitted_due": 1,
+      "winner": "platform",
+      "timer_reads": 3,
+      "timer_status": "superseded",
+      "clock_lag_s": 0.0,
+      "duration_s": 15.82
+    },
+    {
+      "profile": "full",
+      "scene": "late",
+      "trial": 2,
+      "utc": "2026-12-23T13:04:19.903171+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 2.379,
+      "calls": 6,
+      "settled": 6,
+      "reported_usd": "0.00014605",
+      "held_usd": "0",
+      "input_tokens": 4705,
+      "output_tokens": 171,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 1,
+      "admitted_due": 1,
+      "winner": "platform",
+      "timer_reads": 3,
+      "timer_status": "superseded",
+      "clock_lag_s": 0.0,
+      "duration_s": 13.321
+    },
+    {
+      "profile": "full",
+      "scene": "late",
+      "trial": 3,
+      "utc": "2026-12-23T13:04:37.598075+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 2.482,
+      "calls": 6,
+      "settled": 6,
+      "reported_usd": "0.00015937",
+      "held_usd": "0",
+      "input_tokens": 4709,
+      "output_tokens": 163,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 1,
+      "admitted_due": 1,
+      "winner": "platform",
+      "timer_reads": 3,
+      "timer_status": "superseded",
+      "clock_lag_s": 0.0,
+      "duration_s": 13.766
+    },
+    {
+      "profile": "full",
+      "scene": "late",
+      "trial": 4,
+      "utc": "2026-12-23T13:04:55.160798+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 1.921,
+      "calls": 6,
+      "settled": 6,
+      "reported_usd": "0.00015623",
+      "held_usd": "0",
+      "input_tokens": 4705,
+      "output_tokens": 171,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 1,
+      "admitted_due": 1,
+      "winner": "scheduler",
+      "timer_reads": 2,
+      "timer_status": "admitted",
+      "clock_lag_s": 0.0,
+      "duration_s": 12.969
+    },
+    {
+      "profile": "full",
+      "scene": "late",
+      "trial": 5,
+      "utc": "2026-12-23T13:05:12.716506+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 2.683,
+      "calls": 6,
+      "settled": 6,
+      "reported_usd": "0.00014605",
+      "held_usd": "0",
+      "input_tokens": 4705,
+      "output_tokens": 171,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 1,
+      "admitted_due": 1,
+      "winner": "platform",
+      "timer_reads": 3,
+      "timer_status": "superseded",
+      "clock_lag_s": 0.0,
+      "duration_s": 13.891
+    },
+    {
+      "profile": "restricted",
+      "scene": "arrived",
+      "trial": 1,
+      "utc": "2026-12-23T13:05:38.274111+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.134,
+      "calls": 4,
+      "settled": 4,
+      "reported_usd": "0.00009468",
+      "held_usd": "0",
+      "input_tokens": 3384,
+      "output_tokens": 125,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 2,
+      "timer_status": "superseded",
+      "clock_lag_s": null,
+      "duration_s": 11.597
+    },
+    {
+      "profile": "restricted",
+      "scene": "arrived",
+      "trial": 2,
+      "utc": "2026-12-23T13:05:54.544595+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.43,
+      "calls": 4,
+      "settled": 4,
+      "reported_usd": "0.00011116",
+      "held_usd": "0",
+      "input_tokens": 3384,
+      "output_tokens": 125,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 1,
+      "timer_status": "superseded",
+      "clock_lag_s": null,
+      "duration_s": 13.679
+    },
+    {
+      "profile": "restricted",
+      "scene": "arrived",
+      "trial": 3,
+      "utc": "2026-12-23T13:06:12.921063+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.153,
+      "calls": 4,
+      "settled": 4,
+      "reported_usd": "0.00009468",
+      "held_usd": "0",
+      "input_tokens": 3384,
+      "output_tokens": 125,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 1,
+      "timer_status": "superseded",
+      "clock_lag_s": 0.0,
+      "duration_s": 20.142
+    },
+    {
+      "profile": "restricted",
+      "scene": "arrived",
+      "trial": 4,
+      "utc": "2026-12-23T13:06:39.315463+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.421,
+      "calls": 4,
+      "settled": 4,
+      "reported_usd": "0.00009468",
+      "held_usd": "0",
+      "input_tokens": 3384,
+      "output_tokens": 125,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 2,
+      "timer_status": "superseded",
+      "clock_lag_s": null,
+      "duration_s": 13.454
+    },
+    {
+      "profile": "restricted",
+      "scene": "arrived",
+      "trial": 5,
+      "utc": "2026-12-23T13:06:57.794271+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.16,
+      "calls": 4,
+      "settled": 4,
+      "reported_usd": "0.00010424",
+      "held_usd": "0",
+      "input_tokens": 3384,
+      "output_tokens": 125,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 2,
+      "timer_status": "superseded",
+      "clock_lag_s": null,
+      "duration_s": 13.505
+    },
+    {
+      "profile": "restricted",
+      "scene": "late",
+      "trial": 1,
+      "utc": "2026-12-23T13:03:59.384715+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 5.08,
+      "calls": 6,
+      "settled": 6,
+      "reported_usd": "0.00032283",
+      "held_usd": "0",
+      "input_tokens": 4705,
+      "output_tokens": 171,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 1,
+      "winner": "scheduler",
+      "timer_reads": 3,
+      "timer_status": "admitted",
+      "clock_lag_s": 0.0,
+      "duration_s": 17.896
+    },
+    {
+      "profile": "restricted",
+      "scene": "late",
+      "trial": 2,
+      "utc": "2026-12-23T13:04:22.436008+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 2.748,
+      "calls": 6,
+      "settled": 6,
+      "reported_usd": "0.000145876",
+      "held_usd": "0",
+      "input_tokens": 4705,
+      "output_tokens": 171,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 1,
+      "winner": "scheduler",
+      "timer_reads": 2,
+      "timer_status": "admitted",
+      "clock_lag_s": 0.0,
+      "duration_s": 14.147
+    },
+    {
+      "profile": "restricted",
+      "scene": "late",
+      "trial": 3,
+      "utc": "2026-12-23T13:04:41.541289+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 2.513,
+      "calls": 6,
+      "settled": 6,
+      "reported_usd": "0.000145876",
+      "held_usd": "0",
+      "input_tokens": 4705,
+      "output_tokens": 171,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 1,
+      "winner": "scheduler",
+      "timer_reads": 1,
+      "timer_status": "admitted",
+      "clock_lag_s": 0.0,
+      "duration_s": 13.665
+    },
+    {
+      "profile": "restricted",
+      "scene": "late",
+      "trial": 4,
+      "utc": "2026-12-23T13:04:59.736466+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 2.058,
+      "calls": 6,
+      "settled": 6,
+      "reported_usd": "0.000196466",
+      "held_usd": "0",
+      "input_tokens": 4715,
+      "output_tokens": 171,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 1,
+      "winner": "scheduler",
+      "timer_reads": 2,
+      "timer_status": "admitted",
+      "clock_lag_s": 0.0,
+      "duration_s": 13.001
+    },
+    {
+      "profile": "restricted",
+      "scene": "late",
+      "trial": 5,
+      "utc": "2026-12-23T13:05:17.425375+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 2.754,
+      "calls": 6,
+      "settled": 6,
+      "reported_usd": "0.00015265",
+      "held_usd": "0",
+      "input_tokens": 4705,
+      "output_tokens": 171,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        "deepseek/deepseek-v4.1-flash-1214"
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "deepseek/deepseek-v4.1-flash-1214",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 1,
+      "winner": "scheduler",
+      "timer_reads": 1,
+      "timer_status": "admitted",
+      "clock_lag_s": 0.0,
+      "duration_s": 16.415
+    }
+  ]
+}

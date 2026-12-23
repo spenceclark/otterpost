@@ -134,7 +134,7 @@ public sealed partial class Desk
             var cancelling = item.Status is "scheduled" or "queued" || item.SmsConsent && item.Status != "sent";
             if (cancelling) await Bump(item);
             await Cancel(item, notice);
-            if (!cancelling) await Record(item, "OtterPost", notice);
+            if (!cancelling) await Record(item, "Delivery service", notice);
         }
     }
 }

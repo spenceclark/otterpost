@@ -32,6 +32,7 @@ class AgentSettings(BaseSettings):
     model_timeout_seconds: int = Field(default=25, ge=1, le=90)
     model_output_tokens: int = Field(default=384, ge=64, le=2048)
     langsmith_tracing: bool = False
+    langsmith_trace_mode: Literal["metadata", "redacted", "synthetic"] = "redacted"
     langsmith_project: str = "otterpost-dev"
     langsmith_endpoint: Literal[
         "https://eu.api.smith.langchain.com",

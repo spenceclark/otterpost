@@ -1,147 +1,170 @@
 using static Problem;
-using System.Net.Http.Headers;
-
-public record Eligible(Guid WorkspaceId, Guid CaseId, string Reference, long Assignment, long CaseVersion, DateTime ClockAt, DateTime OpenedAt);
-public record Assigned(Guid WorkspaceId, Guid CaseId, long Assignment, Parcel Parcel, Guid? RequestEvent, string? Finding, string[] Actions, string[] DeliveryOptions);
 
 public sealed partial class Desk
 {
-    static Actor Otto => new(Workspace, null, "Otto", "otto");
-    static readonly ActivitySource Tracer = new("OtterPost");
-    static void Authenticate(HttpContext ctx)
+    public static bool Allowed(Actor actor, string action) => actor.Role switch
     {
-        Require(Wire.Equal(ctx.Request.Headers.Authorization.ToString(), "Bearer " + Wire.Key("service")), "Service credentials required.", 401);
-    }
+        "customer" => action is "customer.message" or "subscribe" or "cancel" or "sms_reply" or "sms_stop" or "sms_select",
+        "service" => actor.Permissions!.Contains(action == "note" ? "notes" : action) &&
+            action is "reply" or "schedule" or "send" or "assist" or "book" or "premium" or "note" or "cancel",
+        "operator" => action is "reply" or "schedule" or "cancel" or "send" or "release_sms" or "takeover" or "assign"
+            or "suspend" or "resume" or "claim" or "complete" or "book" or "premium" or "approve" or "reject" or "note"
+            or "assist" or "late_finding" or "reconcile" or "reopen_dispute" or "resolve_dispute",
+        _ => false
+    };
+
     static void Integration(WebApplication app)
     {
-        app.MapGet("/api/v1/cases", async (HttpContext ctx, Desk d) =>
+        app.MapGet("/api/v1/cases", async (HttpContext ctx, NpgsqlConnection db, int offset = 0, int limit = 50) =>
         {
-            Authenticate(ctx);
-            return await d.EligibleCases();
+            var a = await Principals.Identify(ctx, db);
+            Require(a.Role == "operator" || a.Role == "service" && a.Permissions!.Contains("read"), "Access denied.", 403);
+            Require(offset >= 0 && limit is > 0 and <= 100, "Invalid page.", 422);
+            return await db.QueryAsync("""
+                SELECT c.workspace_id,c.id AS case_id,s.reference,c.assignment,c.control_version AS case_version,
+                  w.clock_at,o.occurred_at AS opened_at,t.next_poll_at>w.clock_at AS polled
+                FROM cases c JOIN shipments s ON (s.workspace_id,s.id)=(c.workspace_id,c.shipment_id)
+                JOIN workspaces w ON w.id=c.workspace_id
+                JOIN timeline o ON o.workspace_id=c.workspace_id AND o.case_id=c.id AND o.sequence=1
+                JOIN tracking t ON t.workspace_id=c.workspace_id AND t.shipment_id=c.shipment_id
+                WHERE c.workspace_id=@Workspace AND (@Role='operator' OR (c.owner=@Id::text AND c.resolved_at IS NULL))
+                ORDER BY c.id OFFSET @offset LIMIT @limit
+                """, new { a.Workspace, a.Role, a.Id, offset, limit });
         });
-        app.MapGet("/api/v1/cases/{reference}", async (string reference, HttpContext ctx, Desk d) =>
+        app.MapGet("/api/v1/cases/{reference}", async (string reference, HttpContext ctx, Desk d, NpgsqlConnection db) =>
         {
-            Authenticate(ctx);
-            return await d.AssignedCase(reference);
+            var a = await Principals.Identify(ctx, db);
+            var p = await d.Snapshot(a, reference);
+            if (a.Role == "customer") return Results.Json(new { parcel = p });
+            return Results.Json(new
+            {
+                p.Workspace,
+                case_id = p.Id,
+                p.Assignment,
+                parcel = p,
+                p.ConsentId,
+                p.CommitmentId,
+                p.Finding,
+                delivery_id = p.Shipment,
+                p.CustomerId,
+                p.PromiseOperation,
+                slots = Policy.DeliveryOptions(p, a.Role == "service"),
+                can_assist = Policy.CanAssist(p),
+                consent_current = p.SmsEnrolled && p.SmsEnrollment == d.Sms.EnrollmentId,
+                permissions = a.Permissions
+            });
         });
-        app.MapGet("/api/dispatch/parcels/{reference}/traces/{trace_id:guid}", async (string reference, Guid trace_id, HttpContext ctx, Desk d, NpgsqlConnection conn) =>
+        app.MapGet("/api/v1/services/{id:guid}", async (Guid id, HttpContext ctx, NpgsqlConnection db) =>
         {
-            var actor = await Sessions.Identify(ctx, conn, "operator");
-            var p = await d.Snapshot(actor, reference);
-            Require(p.Timeline.Any(t => t.TraceId == trace_id), "Trace not found.", 404);
-            var url = await d.Agent().GetStringAsync($"traces/{trace_id}");
-            Require(url.StartsWith("https://") && url.Contains(trace_id.ToString()), "Trace unavailable.", 503);
-            ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
-            return Results.Redirect(url, preserveMethod: true);
+            var a = await Principals.Identify(ctx, db, "operator");
+            return await db.QuerySingleOrDefaultAsync("SELECT id,display_name,suspended FROM accounts WHERE workspace_id=@Workspace AND role='service' AND id=@id",
+                new { a.Workspace, id }) ?? throw new Problem(404, "Unknown principal.");
         });
-    }
-    async Task<Eligible[]> EligibleCases()
-    {
-        if (!Enabled) return [];
-        return (await db.QueryAsync<Eligible>("""
-            SELECT c.workspace_id,c.id AS case_id,s.reference,c.assignment,c.control_version AS case_version,
-            w.clock_at,o.occurred_at AS opened_at FROM cases c
-            JOIN shipments s ON s.workspace_id=c.workspace_id AND s.id=c.shipment_id
-            JOIN workspaces w ON w.id=c.workspace_id
-            JOIN timeline o ON o.workspace_id=c.workspace_id AND o.case_id=c.id AND o.sequence=1
-            JOIN tracking t ON t.workspace_id=c.workspace_id AND t.shipment_id=c.shipment_id
-            WHERE c.workspace_id=@Workspace AND c.owner='otto' AND c.resolved_at IS NULL
-            AND NOT w.paused AND t.next_poll_at>w.clock_at
-            """, Otto)).ToArray();
-    }
-    async Task<Assigned> AssignedCase(string reference)
-    {
-        await db.OpenAsync();
-        await using var tx = await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
-        var p = await Get(Otto, reference);
-        Require(p.AutomationEnabled && p.Owner == "otto" && p.DeliveredAt == null, "No active assignment.", 404);
-        p.CustomerName = "Customer";
-        p.Timeline = (await db.QueryAsync<Entry>("""
-            SELECT sequence,occurred_at,CASE WHEN source IN ('Otto','Depot','Courier','Simulated SMS','Twilio SMS','SMS status') THEN source ELSE 'Participant' END AS source,body
-            FROM timeline WHERE workspace_id=@Workspace AND case_id=@Id AND audience='shared'
-            ORDER BY sequence DESC LIMIT 12
-            """, p)).Reverse().ToList();
-        List<string> actions = ["reply", "review"];
-        if (p.SmsConsent && p.SmsEnrolled && !p.SmsOptedOut && p.SmsMode != "disabled" && p.SmsEnrollment == Sms.EnrollmentId)
+        app.MapPost("/api/v1/cases/{reference}/actions", async (string reference, HttpContext ctx, Desk d, NpgsqlConnection db, Input x) =>
         {
-            if (p.CanPlan) actions.Add("schedule");
-            if (p.Status == "scheduled" && p.FiredAt != null) actions.Add("send");
-        }
-        var options = Policy.DeliveryOptions(p, automated: true);
-        if (Policy.CanAssist(p)) actions.Add("assist");
-        if (options.Length > 0) actions.Add("book");
-        return new(p.Workspace, p.Id, p.Assignment, p, p.RequestEvent, p.Finding, actions.ToArray(), options);
+            var a = await Principals.Identify(ctx, db);
+            Require(Allowed(a, x.Action ?? ""), "Action denied.", 403);
+            return Results.Json(await d.Execute(a, reference, x), statusCode: x.Action == "book" ? 202 : 200);
+        }).Produces<Receipt>().Produces<Receipt>(202);
+        app.MapGet("/api/v1/cases/{reference}/notes", async (string reference, HttpContext ctx, Desk d, NpgsqlConnection db) =>
+        {
+            var a = await Principals.Identify(ctx, db);
+            Require(Allowed(a, "note"), "Notes denied.", 403);
+            await db.OpenAsync();
+            await using var tx = await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+            return await d.Notes(await d.Get(a, reference), a.Role == "operator");
+        });
+        // Only the local simulation host enables this private fixture surface.
+        if (app.Configuration["FIXTURES"] == "true" && app.Configuration["APP_ENV"] == "local")
+            app.MapPost("/fixtures/{reference}", async (string reference, HttpContext ctx, Desk d, NpgsqlConnection db, Input x) =>
+            {
+                var a = await Principals.Identify(ctx, db, "operator");
+                Require(x.Action is "depot_failed" or "depot_delivered" or "partner_delivered" or "advance" or "advance_and_deliver" or "replay", "Unknown fixture.", 403);
+                return await d.Execute(a, reference, x);
+            }).ExcludeFromDescription();
     }
-    HttpClient Agent()
+
+    const string LinkedNotes = """
+        FROM notes n JOIN accounts a ON a.workspace_id=n.workspace_id AND a.id=n.author
+        WHERE n.workspace_id=@Workspace AND (n.visibility='internal' OR @staff)
+          AND (n.scope='case' AND n.subject=@Id OR n.scope='customer' AND n.subject=@CustomerId
+               OR n.scope='delivery' AND n.subject=@Shipment)
+        """;
+    async Task<IEnumerable<dynamic>> Notes(Parcel p, bool staff) =>
+        await db.QueryAsync("""
+            SELECT n.*,a.display_name AS author_name, (n.expires_at IS NULL OR n.expires_at>@ClockAt)
+              AND NOT EXISTS(SELECT FROM notes c WHERE c.supersedes=n.id) AS current
+            """ + " " + LinkedNotes + " ORDER BY n.created_at,n.id", new { p.Workspace, p.Id, p.CustomerId, p.Shipment, p.ClockAt, staff });
+
+    async Task AppendNote(Parcel p, Actor actor, Input x, Guid r, string body)
     {
-        var http = clients.CreateClient("internal");
-        http.BaseAddress = new Uri("http://otto:8000/");
-        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Wire.Key("events"));
-        return http;
+        var staff = actor.Role == "operator";
+        var scope = x.Scope ?? "case";
+        var visibility = x.Visibility ?? "staff";
+        Guid subject = scope switch
+        {
+            "case" => p.Id,
+            "customer" => p.CustomerId,
+            "delivery" => p.Shipment,
+            _ => throw new Problem(422, "Invalid subject.")
+        };
+        Require((scope == "case" && x.Subject == null || x.Subject == subject)
+            && (visibility == "internal" || visibility == "staff" && staff), "Note access denied.", 403);
+        Require(x.ExpiresAt == null || x.ExpiresAt > p.ClockAt, "Invalid expiry.", 422);
+        if (x.EvidenceId != null) Require(x.EvidenceId == p.EvidenceId || x.EvidenceId == p.ConsentId, "Evidence changed.");
+        if (x.Supersedes != null)
+            Require(await db.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT 1 " + LinkedNotes + " " + """
+                  AND n.scope=@scope AND n.visibility=@visibility AND n.id=@Supersedes
+                  AND NOT EXISTS(SELECT FROM notes c WHERE c.supersedes=n.id))
+                """, new { p.Workspace, p.Id, p.CustomerId, p.Shipment, staff, scope, visibility, x.Supersedes }));
+        await db.ExecuteAsync("""
+            INSERT INTO notes(id,workspace_id,case_id,author,subject,scope,visibility,body,verified,evidence_id,created_at,expires_at,supersedes)
+            VALUES(@r,@Workspace,@Id,@author,@subject,@scope,@visibility,@body,@Verified,@EvidenceId,@ClockAt,@ExpiresAt,@Supersedes)
+            """, new { r, p.Workspace, p.Id, author = actor.Id, subject, scope, visibility, body, x.Verified, x.EvidenceId, p.ClockAt, x.ExpiresAt, x.Supersedes });
+        await Record(p, (visibility == "staff" ? "Private note · " : "Internal note · ") + actor.Name, body, true, r);
     }
+
     public async Task Publish()
     {
-        if (!Enabled) return;
-        // A renewable sender is unnecessary. Claim for longer than the HTTP
-        // deadline, then let a missed acknowledgement produce an identical retry.
         var ev = await db.QueryFirstOrDefaultAsync("""
             WITH due AS (
-              SELECT e.id, (c.owner='otto' AND c.assignment=e.assignment AND c.resolved_at IS NULL) AS assigned FROM events e JOIN cases c ON (c.workspace_id,c.id)=(e.workspace_id,e.case_id) JOIN workspaces w ON w.id=e.workspace_id
-              WHERE e.acknowledged_at IS NULL AND e.retry_at<=now() AND NOT w.paused
-              AND NOT EXISTS(SELECT FROM events older WHERE older.workspace_id=e.workspace_id
-                AND older.case_id=e.case_id AND older.sequence<e.sequence AND older.acknowledged_at IS NULL)
-              ORDER BY e.retry_at LIMIT 1 FOR UPDATE OF e SKIP LOCKED)
-            UPDATE events e SET attempts=attempts+1,retry_at=now()+interval '8 seconds' FROM due WHERE due.id=e.id
-            RETURNING e.id AS event_id,e.workspace_id,e.case_id,e.reference,e.case_version,e.assignment,e.event_type,e.sequence,
-              e.actor_kind,e.actor_id,e.causation_id,e.occurred_at,
-              CASE WHEN due.assigned OR e.event_type IN ('sms.receipt','operator.feedback') THEN e.payload::text ELSE '{}' END AS data,e.attempts
+              SELECT d.subscriber,d.event_id FROM deliveries d JOIN events e ON e.id=d.event_id
+              WHERE d.acknowledged_at IS NULL AND d.retry_at<=now() AND NOT EXISTS(
+                SELECT FROM deliveries old JOIN events prev ON prev.id=old.event_id
+                WHERE old.subscriber=d.subscriber AND old.acknowledged_at IS NULL
+                AND prev.case_id=e.case_id AND prev.sequence<e.sequence)
+              ORDER BY d.retry_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED)
+            UPDATE deliveries d SET attempts=attempts+1,retry_at=now()+interval '8 seconds'
+            FROM due JOIN subscriptions s ON s.id=due.subscriber JOIN events e ON e.id=due.event_id
+            JOIN cases c ON c.workspace_id=e.workspace_id AND c.id=e.case_id
+            JOIN accounts a ON a.workspace_id=s.workspace_id AND a.id=s.principal
+            WHERE d.event_id=due.event_id AND d.subscriber=due.subscriber
+            RETURNING s.id AS subscriber,s.endpoint,s.signing_key,e.id AS event_id,
+              NOT a.suspended AND (a.role='operator' OR (c.owner=a.id::text AND c.assignment=e.assignment AND 'read'=ANY(a.permissions))) AS allowed,
+              (to_jsonb(e)-'id'||jsonb_build_object('event_id',e.id,'schema_version',1))::text AS envelope
             """);
         if (ev == null) return;
-        Guid id = ev.event_id;
-        using var span = Tracer.StartActivity("deliver event");
-        span?.SetTag("event.id", id.ToString());
-        span?.SetTag("case.id", ((Guid)ev.case_id).ToString());
-        var envelope = new
+        bool ack = !ev.allowed;
+        if (!ack)
         {
-            schema_version = 1,
-            source = "platform",
-            event_id = id,
-            ev.workspace_id,
-            ev.case_id,
-            ev.reference,
-            ev.case_version,
-            ev.assignment,
-            ev.event_type,
-            ev.sequence,
-            ev.actor_kind,
-            ev.actor_id,
-            ev.causation_id,
-            ev.occurred_at,
-            correlation_id = ev.case_id,
-            payload = JsonSerializer.Deserialize<JsonElement>((string)ev.data)
-        };
-        var ack = false;
-        try
-        {
-            using var http = Agent();
-            using var response = await http.PostAsJsonAsync("events", envelope, Wire.Json);
-            ack = response.IsSuccessStatusCode;
-        }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }
-        // Publish a private stream entry on the transition, never on every retry.
-        if ((ev.attempts == 3 && !ack) || (ev.attempts > 3 && ack))
-        {
-            await db.OpenAsync();
-            await using var tx = await db.BeginTransactionAsync();
-            await Lock();
-            var parcel = await Get(SystemActor, (string)ev.reference, true);
-            if (parcel.Id == ev.case_id && parcel.Assignment == ev.assignment)
-                await Record(parcel, "Event delivery", ack ? "Otto acknowledged the delayed event." : "Otto has not acknowledged the event. Retrying.", true);
-            await tx.CommitAsync();
+            var bytes = Encoding.UTF8.GetBytes((string)ev.envelope);
+            var stamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+            using var req = new HttpRequestMessage(HttpMethod.Post, (string)ev.endpoint) { Content = new ByteArrayContent(bytes) };
+            req.Content.Headers.ContentType = new("application/json");
+            req.Headers.Add("X-Timestamp", stamp);
+            req.Headers.Add("X-Signature", Convert.ToHexStringLower(HMACSHA256.HashData(
+                Encoding.UTF8.GetBytes((string)ev.signing_key), (byte[])[.. Encoding.ASCII.GetBytes(stamp + "."), .. bytes])));
+            try
+            {
+                using var response = await clients.CreateClient("internal").SendAsync(req);
+                ack = response.IsSuccessStatusCode;
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }
         }
         await db.ExecuteAsync("""
-            UPDATE events SET acknowledged_at=CASE WHEN @ack THEN now() END,
-            retry_at=now()+least(10,power(2,least(attempts-1,4)))*interval '1 second' WHERE id=@id AND acknowledged_at IS NULL
-            """, new { id, ack });
+            UPDATE deliveries SET acknowledged_at=CASE WHEN @ack THEN now() END,
+            retry_at=now()+least(30,power(2,least(attempts-1,5)))*interval '1 second'
+            WHERE subscriber=@subscriber AND event_id=@id AND acknowledged_at IS NULL
+            """, new { ack, subscriber = (Guid)ev.subscriber, id = (Guid)ev.event_id });
     }
 }

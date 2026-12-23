@@ -1,0 +1,22 @@
+services:
+  migrate:
+    volumes: !override
+      - ./db:/db:ro
+      - ./evals/vendor.sql:/vendor-test.sql:ro
+    environment: !override
+      PGPASSWORD: local-migrations
+    command: ["/vendor-test.sql"]
+  backend:
+    environment:
+      FIXTURES: "false"
+      COURIER_WEBHOOK_SECRET: synthetic-independent-vendor-scans-only
+  subscriber:
+    build:
+      context: .
+      target: runtime
+    volumes:
+      - ./evals/vendor_probe.py:/probe.py:ro
+    entrypoint: ["python", "/probe.py"]
+    depends_on:
+      backend:
+        condition: service_healthy

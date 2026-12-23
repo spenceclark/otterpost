@@ -1,0 +1,9 @@
+# Pin both processes to one prebuilt image. No vendor build context during integration.
+services:
+  backend:
+    build: !reset null
+    image: otterpost-logistics:12-a1
+    pull_policy: never
+  partner:
+    image: otterpost-logistics:12-a1
+    pull_policy: never

@@ -1,9 +1,9 @@
-"""Optional LangSmith export. Never hand the tracing client a graph or message."""
+"""Optional LangSmith export. Only explicit projections reach the SDK."""
 
 import asyncio
 import logging
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -11,6 +11,8 @@ from langsmith import Client
 
 from otterpost.agent.harness import RunContext
 from otterpost.agent.langchain.models import AgentSettings
+from otterpost.agent.langchain.skills import select
+from otterpost.agent.langchain.trace_steps import Capture, Mode
 from otterpost.domain.contracts import Execution, OperatorFeedback
 
 logger = logging.getLogger(__name__)
@@ -25,23 +27,31 @@ async def resolve_project_id(client: Client, name: str) -> UUID:
     return UUID(page.items[0].id)
 
 
-def metadata(context: RunContext, result: Execution) -> dict[str, object]:
+def identity(context: RunContext) -> dict[str, Any]:
     """Build an allowlist from opaque IDs, counters and locally configured values."""
     return {
         "thread_id": str(context.thread_id),
-        "checkpoint_thread_id": str(result.thread_id),
         "case_id": str(context.messages[0].scope.case_id),
         "batch_id": str(context.batch_id),
         "event_ids": [str(m.event_id) for m in context.messages],
         "trigger": context.messages[0].event_type,
         "policy": "missed-delivery-v1",
-        "prompt": "otto-v2",
+        "prompt": "otto-v4",
+        "skill": select(context).name,
+        "environment": "local",
+    }
+
+
+def metadata(context: RunContext, result: Execution) -> dict[str, Any]:
+    return {
+        **identity(context),
+        "checkpoint_thread_id": str(result.thread_id),
+        "checkpoint_id": result.checkpoint_id,
         "model": result.requested_model,
         # Do not forward arbitrary provider strings or raw usage dictionaries.
         "returned_model": result.returned_model
         if result.returned_model == result.requested_model
         else None,
-        "environment": "local",
         "cost_usd": str(result.cost_usd) if result.cost_usd is not None else None,
         "input_tokens": result.input_tokens,
         "output_tokens": result.output_tokens,
@@ -53,11 +63,20 @@ def metadata(context: RunContext, result: Execution) -> dict[str, object]:
     }
 
 
+def order(start: datetime, identifier: UUID) -> str:
+    return start.strftime("%Y%m%dT%H%M%S%fZ") + str(identifier)
+
+
 class Traces:
-    """Post completed root runs off the worker's critical path."""
+    """Export decision traces and feedback off the worker's critical path."""
 
     def __init__(self, settings: AgentSettings):
         self.project = settings.langsmith_project
+        self.mode: Mode = "metadata"
+        self.model = (
+            settings.model_id if settings.model_provider == "openrouter" else "otto-fixture"
+        )
+        self.adapter = settings.model_provider
         self._project_id: UUID | None = None
         self._project_lock = asyncio.Lock()
         self.host = urlsplit(settings.langsmith_endpoint.replace("api.", "")).netloc
@@ -74,39 +93,138 @@ class Traces:
                     omit_traced_runtime_info=True,
                     timeout_ms=3000,
                 )
+                self.mode = settings.langsmith_trace_mode
             except Exception as exc:  # noqa: BLE001 - exporting is optional even at startup
                 logger.warning("Tracing unavailable (%s)", type(exc).__name__)
 
-    def submit(self, context: RunContext, result: Execution, started: datetime) -> UUID | None:
-        if self.client is None or len(self.tasks) >= 8:
+    def submit(
+        self,
+        context: RunContext,
+        result: Execution,
+        started: datetime,
+        capture: Capture,
+        *,
+        fence: int,
+    ) -> UUID | None:
+        fields = metadata(context, result)
+        fields["lease_generation"] = fence
+        return self._enqueue(started, fields, capture, "restored" if result.restored else "staged")
+
+    def other(self, context: RunContext, started: datetime, capture: Capture, outcome: str) -> None:
+        fields = identity(context)
+        fields["model"] = self.model
+        self._enqueue(started, fields, capture, outcome)
+
+    def _enqueue(
+        self, started: datetime, fields: dict[str, Any], capture: Capture, outcome: str
+    ) -> UUID | None:
+        if self.client is None:
+            return None
+        if len(self.tasks) >= 8:
+            logger.warning("Trace queue full")
             return None
         trace_id = uuid4()
-        # Only this allowlisted object crosses the export boundary. The graph
-        # itself runs with automatic tracing disabled, including nested calls.
-        task = asyncio.create_task(self._send(trace_id, started, metadata(context, result)))
+        fields.update(
+            trace_mode=capture.mode,
+            trace_incomplete=capture.incomplete,
+            adapter=self.adapter,
+            captured_steps=len(capture.steps),
+        )
+        task = asyncio.create_task(
+            self._send(trace_id, started, datetime.now(UTC), fields, capture, outcome)
+        )
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
         return trace_id
 
-    async def _send(self, trace_id: UUID, started: datetime, fields: dict[str, object]) -> None:
-        if self.client is None:
-            return
+    async def _send(
+        self,
+        trace_id: UUID,
+        started: datetime,
+        ended: datetime,
+        fields: dict[str, Any],
+        capture: Capture,
+        outcome: str,
+    ) -> None:
         try:
-            await asyncio.to_thread(
-                self.client.create_run,
-                "Otto decision",
-                {},
-                "chain",
-                id=trace_id,
-                project_name=self.project,
-                start_time=started,
-                end_time=datetime.now(UTC),
-                outputs={"result": "staged"},
-                extra={"metadata": fields},
-            )
-        except Exception as exc:  # noqa: BLE001 - optional telemetry must never fail a batch
-            # A telemetry outage must not repeat a model call or business action.
+            await asyncio.to_thread(self._write, trace_id, started, ended, fields, capture, outcome)
+        except Exception as exc:  # noqa: BLE001 - optional telemetry cannot repeat a business action
             logger.warning("Trace export skipped (%s)", type(exc).__name__)
+
+    def _write(
+        self,
+        trace_id: UUID,
+        started: datetime,
+        ended: datetime,
+        fields: dict[str, Any],
+        capture: Capture,
+        outcome: str,
+    ) -> None:
+        assert self.client
+        root = order(started, trace_id)
+        detailed = capture.mode != "metadata"
+        inputs = {}
+        outputs: dict[str, Any] = {"result": outcome}
+        if detailed:
+            inputs = {"trigger": fields["trigger"]}
+            first = next((s for s in capture.steps if s.kind == "llm"), None)
+            if first:
+                messages = first.inputs.get("messages", [])
+                inputs["messages"] = messages
+            if decision := fields.get("settings", {}).get("decision"):
+                outputs["decision"] = decision
+            if capture.steps and capture.steps[-1].kind == "tool":
+                outputs["proposal"] = capture.steps[-1].outputs
+        self.client.create_run(
+            "Otto decision",
+            inputs,
+            "chain",
+            id=trace_id,
+            trace_id=trace_id,
+            dotted_order=root,
+            project_name=self.project,
+            start_time=started,
+            end_time=ended,
+            outputs=outputs,
+            error="Decision failed"
+            if outcome in ("failed", "budget_exhausted", "cancelled")
+            else None,
+            extra={"metadata": fields},
+        )
+        for index, span in enumerate(capture.steps, 1):
+            child = uuid4()
+            tags = {
+                key: fields[key]
+                for key in (
+                    "thread_id",
+                    "case_id",
+                    "batch_id",
+                    "trigger",
+                    "prompt",
+                    "skill",
+                    "trace_mode",
+                )
+            }
+            tags["step"] = index
+            if span.kind == "llm":
+                tags.update(
+                    ls_provider=self.adapter, ls_model_name=self.model, ls_model_type="chat"
+                )
+            self.client.create_run(
+                span.name,
+                span.inputs,
+                span.kind,
+                id=child,
+                project_name=self.project,
+                trace_id=trace_id,
+                parent_run_id=trace_id,
+                dotted_order=root + "." + order(span.start, child),
+                start_time=span.start,
+                end_time=span.end,
+                outputs=span.outputs,
+                error=span.error,
+                extra={"metadata": tags},
+            )
 
     def receipt(self, trace_id: UUID, receipt_id: UUID, *, twilio: bool = False) -> None:
         """Link the first confirmed send to its promise without exporting a provider SID."""

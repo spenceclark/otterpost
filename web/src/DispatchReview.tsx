@@ -10,9 +10,16 @@ export function DecisionFeedback({ entry, business, busy }: Actions & { entry: E
   const [open, setOpen] = useState(false);
   const [rating, setRating] = useState<Rating>();
   const [comment, setComment] = useState("");
-  if (entry.rating) return <span className="rating">
-    <LockKeyhole size={13} /> Rated {entry.rating === "helpful" ? "helpful" : "needs review"}
-  </span>;
+  if (entry.rating) return <>
+    <span className="rating">
+      <LockKeyhole size={13} /> Rated {entry.rating === "helpful" ? "helpful" : "needs review"}
+    </span>
+    {entry.replay && <a
+      href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(entry.replay))}`}
+      download={`otto-${entry.replay.decision}.json`}
+      title="Selects a synthetic test. Excludes customer details and comments."
+    >Download synthetic replay</a>}
+  </>;
   if (!entry.can_rate) return null;
   return <div className="feedback">
     <button className="rate" aria-expanded={open} onClick={() => setOpen(!open)}>

@@ -1,18 +1,16 @@
 # OtterPost · Otto Pilot
 
-**Implementation specification · 22 December 2026 · v2**
+**Implementation specification · 23 December 2026 · v5**
 
-**Revision 2.** The [migration inventory](migration.md) records the Python prototype and the move to a separately operable .NET platform. This fictional business models integrating with established systems. We built and refactored the platform alongside Otto. There is no legacy customer or production deployment.
+**Revision 5 · 23 December 2026.** [Phase 5](phase5.md) records forced compaction and rollover, synthetic replay and the full versus restricted notification experiment. The [20 scored trials](phase5-results.json) form the first baseline.
 
-*Otterly dependable.* A fictional UK parcel company with a persistent delivery assistant called Otto.
-
-> “I'll check again at 18:30 and text you if it still hasn't arrived. You can close this window.”
-
-The demo succeeds when a customer closes the tab, the application is redeployed, and Otto keeps that promise. A second test is just as important. If the parcel arrives at 18:29, Otto should know when to leave the customer alone.
+**Revision 4 · 23 December 2026.** [Amendment 01](otterpost-amendment-01-before-4B.md) governs 4A.1. OtterPost licenses a logistics product in the fictional scenario. We built the simulation alongside Otto. Publish both the preparation diff and subsequent vendor exceptions against the tested freeze. Only the latter period counts as constrained integration.
 
 **Start here** · [Demo story](#2-the-story-to-record) · [Stack](#3-stack-and-hosting-decisions) · [Seven triggers](#4-runtime-at-a-glance) · [Agent](#5-building-otto-with-langchain) · [Persistence](#6-durable-execution-and-failure-handling) · [Interfaces](#7-human-intervention-and-channels) · [Memory](#8-memory-and-improvement-over-time) · [Evals](#9-langsmith-and-evaluation) · [Build plan](#10-build-plan-and-handover) · [Articles](#11-article-opportunities) · [References](#12-reading-map-and-deliberate-limits)
 
 ## 1. What to build
+
+Can Otto investigate a missing delivery, make a promise, involve a dispatcher and keep the customer informed through supported vendor interfaces? OtterPost owns the editable customer website, Dispatch, application API and Otto. The vendor owns the operational product. Reuse both React routes. No legacy walkthrough is needed.
 
 Dispatch runs the business with Otto switched off. A dispatcher can investigate, reply, record a conditional promise, see it fall due and act. Assign a case to Otto to delegate that work through the same business capabilities. With automation disabled, new work goes to staff. Switching it back on never reclaims a manually owned case.
 
@@ -27,7 +25,7 @@ One logical agent, many concurrent investigations, two web interfaces and a two-
 | Agent decisions, model calls, tools, persistence, timers, restart recovery and human tasks | Synthetic shop, customers, parcels, delivery scans and courier booking service |
 | Customer and operator web apps, durable event stream and LangSmith traces | Virtual clock and controlled fault injection in demo mode |
 | Twilio adapter with inbound SMS, outbound SMS and status callbacks | Local SMS simulator by default. Live demo restricted to the author's opted-in phone |
-| A2A endpoint and a separate client exercising it over HTTP | A scoped HTTP fixture already exercises the trigger. SDK discovery and connection to the existing refund agent are follow-ups |
+| A2A endpoint and a separate client exercising it over HTTP | The scripted refund desk uses SDK discovery and polling. Connecting the separate refund agent remains a follow-up |
 
 No real logistics, refunds, payment approvals, model-written code, autonomous browser use or unrestricted public messaging. This is a reproducible reference application. No existing cloud resources are assumed.
 
@@ -37,9 +35,9 @@ Alex wants to know where a parcel has got to. A dispatcher can check tracking, p
 
 Reset the synthetic workspace before each take. Keep the same portal views in frame. Label staff replies, simulated SMS and scripted inference accurately.
 
-1. **The desk before Otto.** Start without Python or model credentials. Alex reports the delay and opts in. Staff check the estimate, reply and record a conditional 18:30 follow-up. Advance time. Keep the customer promise, operator audit and due item.
-2. **Otto joins the team.** Assign the reset case. Close the tab after Otto promises the check. Replace Python and advance to the deadline. Show one simulated text, Alex’s reply, a failed attempt, the dispatcher’s depot call and returned finding. Show the standard slot only after confirmation. Keep the receipt and correlated trace.
-3. **Pull the plug.** Stop Otto after the promise. Record delivery at 18:29 or take over and arrange redelivery. Advance past the deadline, restart and replay twice. Keep the suppression, ownership and booking evidence. No stale text, duplicate booking or automatic handback.
+1. **Where’s my parcel?** Alex opts in. Close the page after the 18:30 promise, replace Otto and show one simulated text, reply, depot exception, finding and confirmed booking.
+2. **What happens when Otto goes away?** Keep Dispatch open. Stop the worker, take over, reply and restart. Verify ownership and one effect.
+3. **The webhook we didn’t get.** Withhold the due event by subscription. Show a durable private check and fresh read. Repeat with delivery at 18:29. Correct a shared internal Mill Lane instruction and contrast it with a staff-only note.
 
 ### Longer seven-trigger walkthrough
 
@@ -66,17 +64,18 @@ These times describe a seeded acceptance scenario. Provide the ETA, service poli
 
 | Layer | Reference choice | How to use it |
 | --- | --- | --- |
-| Platform | ASP.NET Core on .NET 10 LTS, EF Core 10 and Npgsql | Serve both portals, authenticate actors, enforce operations policy and publish events |
+| Platform | ASP.NET Core on .NET 10 LTS, EF Core 10 and Npgsql | Authenticate principals, enforce assignment and business policy, publish generic notifications |
+| Application | Python 3.14, FastAPI BFF | Serve both portals, exchange credentials, check CSRF, project cases and relay events |
 | Otto | Python 3.14, uv, FastAPI ingress and Pydantic v2 | Typed HTTP client, event workers and private schedules |
 | Agent | LangChain Python + Deep Agents | One `create_deep_agent` definition with selected tools, run context, skills, middleware, compaction and human approval |
 | Execution state | LangGraph through Deep Agents | PostgreSQL checkpointer, case thread identity, native interrupt and resume for a specific approval. Keep the business workflow in explicit domain code |
 | Observability | LangSmith | Trace each run, group by investigation, collect feedback and compare offline experiments. No dependency on LangSmith hosting for execution |
 | Inference | DeepSeek V4.1 Flash via OpenRouter | LangChain chat model adapter. Switch providers by configuration and run the same contract tests |
-| Storage | PostgreSQL, SQL migrations | Private operations and Otto schemas with distinct runtime logins. Checkpoints belong to Otto |
-| Web | React, TypeScript, Vite, SSE | Two routes in one app. ASP.NET Core serves the compiled bundle and a resumable event stream |
-| Packaging | Two independently deployable images | The platform runs alone. Add Otto for assigned cases |
+| Storage | PostgreSQL, SQL migrations | Private vendor, application and worker schemas with distinct runtime logins. Checkpoints belong to Otto |
+| Web | React, TypeScript, Vite, SSE | Two routes in one app. The BFF serves the compiled bundle and a resumable event stream |
+| Packaging | Three runtime images and a hosted migration image | The vendor and partner share a digest. The BFF serves both portals. Add Otto for assigned cases |
 | Local | Docker Compose, Postgres with a named volume | Start a reproducible demo without a cloud account. Local doubles for SMS, courier and peer client |
-| Hosted | DigitalOcean App Platform web service + Supabase Postgres | Each service has an always-running instance with HTTPS, minimum one replica, no scale-to-zero. Keep the container disposable |
+| Hosted | DigitalOcean App Platform web service + Supabase Postgres | HTTPS ingress to the BFF alone. One always-running instance per service. Containers are disposable |
 
 ### Why external Postgres
 
@@ -93,22 +92,21 @@ SQLite on a persistent volume would be reasonable for a single-host prototype. S
 
 ```mermaid
 flowchart TD
-    C[Customer] -->|session| P[OtterPost ASP.NET Core]
-    D[Dispatch] -->|session| P
-    P --> B[(Operations)]
-    P <--> X[Courier and SMS adapters]
-    P -->|Authenticated HTTP outbox| I[Otto inbox]
-    I --> O[Otto Python]
-    O -->|Scoped HTTP queries and commands| P
-    O --> A[(Agent state and checkpoints)]
-    O --> L[LangSmith]
+  C[Customer and Dispatch] <-->|cookie, CSRF, SSE| B[FastAPI BFF]
+  B --> A[(Application)]
+  B -->|per-user or scoped service bearer| V[Vendor ASP.NET Core]
+  V --> P[(Operations)]
+  V -->|poll, book and submit| X[Courier and SMS]
+  X -->|signed callbacks via BFF| B
+  V -->|signed subscription| B
+  B -->|durable relay| O[Otto]
+  O -->|internal reads and commands| B
+  O --> W[(Agent and checkpoints)]
+  O -->|optional metadata| L[LangSmith]
+  B -->|authorised staff redirect| L
 ```
 
-The browser and the service have separate identities. .NET owns cases, assignment, consent, operational evidence, findings, decisions, private notes, promises, due events, audit, adapters and receipts. Python owns one agent, private review dates, threads, attempts and proposed learning. Neither runtime can query the other's tables. Otto sees only assigned projections. Every effect is reauthorised on the platform. One Dispatch queue covers both modes.
-
-**Terms.** A case is a business investigation. A session is a conversation on a LangGraph thread. A run is one bounded attempt to process a batch of events. A commitment is a durable promise with a due time, condition and outcome. An operator task can outlive all of the above except the case.
-
-Use one active thread per case, shared across its authorised web and SMS messages. The operator contributes labelled, scoped information. Keep private notes out of the shared model history. Thread rollover creates a new generation linked to the same case when necessary. Background reviews fan out to individual cases. Never load all customers into one model prompt.
+Vendor timers, tracking polls, tasks, conditional promises, consent, audit, dispatch and provider receipts run independently. FastAPI owns browser sessions, delegation, ratings and trace links. Both sites must work without Otto or inference. Only Otto requires the planner, private timers, leases, journal, checkpoints and optional model credentials.
 
 ### Seven ways to wake Otto
 
@@ -116,7 +114,7 @@ Use one active thread per case, shared across its authorised web and SMS message
 | --- | --- | --- |
 | Customer | `customer.message` | Authenticated web request or verified inbound SMS. Persist first and acknowledge quickly |
 | Fixed schedule | `review.due` | `0 8 * * *` Europe/London. Query eligible open cases and enqueue at most one review per case and local date |
-| Otto-selected business deadline | `followup.due` | The platform alone stores and fires the chosen deadline, reason, expected evidence and supersession rule. Validate again on firing |
+| Otto-selected business deadline | `followup.due` | The vendor owns the public deadline. Otto journals a private check after confirmation. Both wake-ups converge on one obligation and generation after fresh reads |
 | Push | `courier.scan` | Authenticated depot webhook. Match known shipment, deduplicate source event ID and retain occurrence time |
 | Pull | `tracking.changed` | Poll active last-mile shipments every five minutes. Compare cursor and material status. Unchanged data makes zero model calls |
 | A2A | `peer.status_requested` | Authorised refund desk request maps to one shipment, requester and peer task |
@@ -137,7 +135,7 @@ Pass `ChatOpenRouter` from `langchain-openrouter` to Deep Agents. Default to **`
 
 ### Harness and context
 
-Use a typed `RunContext` for the authenticated principal, case, customer, channel, event IDs, policy version, current clock, capabilities and a typed platform client. Supply it at invocation. Reject model-supplied substitutes for identity, ownership or destination. A tool reads its context afresh on resume.
+Use a typed `RunContext` for the authenticated principal, case, customer, channel, event IDs, policy version, current clock, capabilities and a typed BFF client. Supply it at invocation. Reject model-supplied substitutes for identity, ownership or destination. A tool reads its context afresh on resume.
 
 1. Load a short standing goal, current policy version and visible case snapshot. Include current ownership, live commitments, recent verified tracking facts, relevant preferences, last customer-facing update and the new events with actor and source labels.
 2. Bundle read-only Deep Agents skills for **missed deliveries**, **depot assistance** and **proof-of-delivery disputes**. Provide descriptions up front and load detailed instructions only when relevant. Test that Otto selects the right guidance. Enforce business permissions in .NET. Narrow the available tools in Python.
@@ -168,9 +166,9 @@ For related changes, tools stage intents against a versioned run plan. “Staged
 
 ### Data model
 
-Separate these records by authority. Operations owns customers, shipments, cases, business commitments, tasks, decisions, communications and receipts. Otto owns sessions, leases, batches, inbox, private reviews, checkpoints, spend and agent memory. Link by opaque identifiers over HTTP. Each owns its own outbox or command journal and migration history.
+The vendor owns customers, shipments, public commitments, tasks, approval outcomes, operational notes, provider outboxes and audit. FastAPI owns browser sessions, the signed relay, worker command mapping, private decision activity, ratings and trusted links. Otto owns the inbox, execution leases, case threads, journal, private checks, scoped observations and checkpoints. See the [store inventory](migration.md#ownership-at-4a1) and [supported operations](contract.md#capability-register).
 
-Keep ordinary typed columns for keys, times, decisions and statuses. Use versioned JSON payloads for event-specific detail. Every business row is scoped to a demo workspace. Use opaque IDs internally and friendly references in the UI.
+Use separate logins and migration histories. No runtime SQL or foreign keys between owners. The BFF commits each authentic notification and relay intent before acknowledging it and retries until inbox commit. Persist the upstream key before submission. Resolve uncertain HTTP outcomes by replaying that command under the same principal. Provider uncertainty requires vendor reconciliation. A private timer tracks the confirmed obligation and generation through replacement. Recheck assignment, tracking, consent and generation through the BFF before action. A missing read is unknown.
 
 | Storage | Essential fields and constraints |
 | --- | --- |
@@ -182,12 +180,12 @@ Keep ordinary typed columns for keys, times, decisions and statuses. Use version
 | Tasks and approvals | Assignee, task kind, status, structured findings, deadlines, version, proposed action hash, interruption reference and decision audit |
 | Commands, outbox and receipts | Business action key, channel, payload reference, status, availability, attempt count, provider ID, confirmation or uncertainty. Unique action key and provider receipt identity |
 | Timeline and messages | Monotonic sequence per case, actor, source, audience, evidence references, event correlation and redacted display text |
-| Memory and feedback | Scope, provenance, version, review state, expiry, superseded-by reference and linked outcome |
+| Notes and feedback | Business notes and corrections live in operations, ratings and trace mappings in application, and scoped private observations in Otto. Learning remains deferred |
 | Checkpoints | LangGraph-managed tables via `AsyncPostgresSaver`. Keep separate from business records and initialise with the library setup routine |
 
 ### Intake to completion
 
-1. **Accept.** The platform atomically persists each input and any event. Deliver asynchronously over authenticated HTTP. Include event ID, type, schema version, case ID and version, occurrence time, actor kind, correlation and causation IDs. Otto deduplicates by source and ID and acknowledges after inbox commit. Retries back off and stalled work is visible. No model call blocks a web request.
+1. **Accept.** The platform atomically persists each input and any event. Deliver to the BFF over signed HTTP. The BFF normalises a separate envelope for Otto. Include event ID, type, schema version, case ID and version, occurrence time, actor kind, correlation and causation IDs. Otto deduplicates by source and ID and acknowledges after inbox commit. Retries back off and stalled work is visible. No model call blocks a web request.
 2. **Claim.** Claim a ready case with a short transaction using row locks and `SKIP LOCKED`. Assign a renewable real-time lease and increasing fencing token. Select a stable ordered batch. Coalesce bursts of compatible messages for up to two seconds. Keep distinct actors and approval decisions separate. Never hold an open transaction during inference.
 3. **Run.** Persist the batch identity and invoke the case thread. Checkpoints carry intermediate progress. New ordinary messages queue behind the run and appear in the UI immediately. A takeover, cancellation, opt-out or decisive delivery scan updates a control version promptly. Check that version before further writes. Other cases can proceed while one is busy.
 4. **Commit locally.** Otto durably records each typed command, stable key and expected version under its lease. On the platform authenticate the actor, look up that actor’s key and compare a canonical fingerprint before checking version for new work. A matching retry returns the original receipt. Changed input conflicts. Recheck authority, version and policy and commit intent, audit and outbox together in .NET. On a lost response replay the stored command before further inference. On a version conflict reread and reconsider. Finish the local batch separately.
@@ -200,13 +198,17 @@ No transaction spans the runtimes. Graph checkpoints, agent work and platform ef
 
 ### Clock, scheduling and steering
 
-- Read the platform clock over the scoped API. Python alone schedules the private London review via eligible case references. Persist UTC instants and render Europe/London time. Compute recurring schedules in local time with one daily occurrence per local date. Test both UK daylight-saving transitions. Use actual monotonic time for leases, HTTP deadlines and rate limits.
-- A supervised scheduler scans due rows every few seconds. In one transaction insert the occurrence event and advance or finish the timer. Several competing ticks must produce one logical occurrence. Polling and recurring reviews perform cheap database checks first.
+- Read the platform clock over the scoped API. The worker alone schedules the private London review via eligible case references. Persist UTC instants and render Europe/London time. Compute recurring schedules in local time with one daily occurrence per local date. Test both UK daylight-saving transitions. Use actual monotonic time for leases, HTTP deadlines and rate limits.
+- The private scheduler uses the same workspace clock as London reviews. After a confirmed receipt it rechecks the exact case, assignment, obligation and generation through FastAPI. A conflict, delivery, takeover, dispute, missing consent or unapproved channel prevents automatic messaging. Four unsuccessful checks leave the public obligation for Dispatch. A supervised scheduler scans due rows every few seconds. In one transaction insert the occurrence event and advance or finish the timer. Several competing ticks must produce one logical occurrence. Polling and recurring reviews perform cheap database checks first.
 - On restart process overdue commitments promptly, logging lateness. Collapse missed recurring reviews to the latest eligible occurrence. A cancelled or superseded generation is harmless even if its wake-up was already queued.
-- Demo defaults allow two active follow-ups per case, a five-minute minimum gap, a seven-day horizon and six autonomous checks per case per day. A repeated no-progress condition goes to a person. An overdue human task escalates to Dispatch and grants no extra permissions.
+- This release supports a single conditional delay check per case generation. The broader two-follow-up limit, five-minute minimum gap, seven-day horizon and six autonomous checks per day are future policy targets. A repeated no-progress condition goes to a person. An overdue human task escalates to Dispatch and grants no extra permissions.
 - Offer **pause Otto**, **take ownership** and **return to Otto** controls. Stop autonomous writes on takeover, revoke outstanding approval scope, retain incoming facts and show pending work. On return, use the operator's handback note and current tracking to replan. Do not replay stale actions.
 
 ## 7. Human intervention and channels
+
+The public FastAPI origin enforces session scope. The worker has a distinct restricted API. Dispatch alone can release live SMS, rate a decision or navigate to a trace. Show availability and pending work. Suspension and takeover invalidate stale work at the vendor, with explicit handback. Operator activity includes private findings, overdue calls and decisions. Customers see only shared facts.
+
+Shared internal notes attach to a verified case, shipment or linked customer. Preserve author, provenance, reported or verified status, expiry and append-only corrections. Staff-only notes stay out of service reads, events and model calls. Private worker notes remain keyed to the exact case. No note grants consent.
 
 ### Three kinds of intervention
 
@@ -252,18 +254,19 @@ A desktop queue on the left, selected investigation in the centre and an activit
 
 **Courier.** Build a deterministic HTTP stub for tracking, available slots and booking confirmation. The depot has signed push events. The last-mile feed only changes when polled. Allow delayed, duplicate and conflicting scans, outages and a committed booking whose response times out. Store both source time and receive time. A stale scan cannot undo newer evidence. Route conflicting proof to a person.
 
-**A2A.** Implement a narrow [Agent2Agent](https://a2a-protocol.org/latest/specification/agent-card/) skill for shipment status. Publish an Agent Card and use a pinned compatible SDK and binding. A separate scripted refund desk client discovers the skill, authenticates, sends a non-blocking request and polls its task. Persist the mapping from peer identity, message and task to case. Return a structured, minimal status or a denied result. Test interoperability through the SDK. Label the caller as a fixture until the separate refund agent is connected. Otto has no authority to refund.
+**A2A · 4B.** The [scripted refund desk](contract.md#refund-desk-fixture) discovers the private shipment-status skill with `a2a-sdk==1.4.1` over HTTP+JSON 1.0. It authenticates, submits a non-blocking request and polls for a minimal dated result. The existing inbox binds the peer, message and task to one assignment. Retry returns the current task. Takeover revokes access. The caller is a fixture until the separate refund agent is connected. Otto has no authority to refund.
 
 ### API outline
 
 | Boundary | Operations |
 | --- | --- |
-| `/api/me` | List own parcels, open a case, read its authorised timeline, send messages and manage notification preferences |
-| `/api/dispatch` | Queue and case detail, task claim and completion, approval decisions, takeover, handback and feedback |
-| `/api/v1` | Authenticated assigned-case projections, commands and safe retry. No service approval or takeover |
+| `/api/me` | Read an assigned customer parcel and its authorised timeline, send messages and manage notification preferences |
+| `/api/dispatch` | Staff queue and detail, private and shared notes, trace navigation. Business mutations and feedback use the BFF action endpoint |
+| `/api/v1` | Staff actions at the BFF. Separate vendor origin for scoped business operations |
 | `/api/events` | Authenticated SSE with a durable cursor, scoped replay and snapshot fallback after gaps. Reconnect never starts inference |
 | `/hooks` | Separate Twilio inbound, Twilio status and courier routes. Authenticate before persistence |
-| A2A binding | SDK-managed discovery, send and task retrieval with caller-specific access |
+| Peer fixture | Dedicated token and bounded status task on Otto. Revalidate assignment on submission and retrieval |
+| Private A2A binding | `GET /.well-known/agent-card.json`, `POST /a2a/message:send` and `GET /a2a/tasks/{id}` on Otto |
 | `/api/demo` | Authenticated simulator and fault controls, disabled unless explicitly enabled |
 | `/health/live` and `/health/ready` | Process health, database readiness, migrations and loop heartbeat age. No secrets or provider calls |
 
@@ -271,17 +274,7 @@ Seed separate customer and operator logins. Use server-side authorisation on eve
 
 ## 8. Memory and improvement over time
 
-Carry forward the minimum useful information. Look up current tracking and booking facts from their source. Preserve explicit customer preferences, commitments and decisions even if every message in the thread is compacted.
-
-| Scope | Example | Update policy |
-| --- | --- | --- |
-| Organisation | Service rules, allowed remedies and referral criteria | Reviewed, read-only instructions and versioned skills |
-| Agent | “For this depot, ask for the entrance name before booking a second attempt.” | Derived from outcomes across synthetic cases. Publish only after operator review |
-| Customer | “Use the web for routine updates. Text me only about delays.” | Explicit, editable and revocable preference. Consent remains a separate enforced setting |
-| Case | Last customer update, outstanding question, promises, task state, evidence pointers | Facts from committed actions. Short summary with references. Refresh on every run |
-| Session | Recent messages, tool results, temporary notes and plans | Checkpointed, bounded, summarised and disposable after rollover |
-
-**Learning experiment.** Seed one imperfect depot guide. Capture an operator correction, subsequent delivery outcome and other instances of the same problem. A weekly scheduled review of changed, sanitised examples proposes a small cited amendment. Dispatch can inspect, edit, reject, expire or publish it. Record the old and new versions. Replay unseen related and unrelated cases before promotion. Report whether unnecessary referrals or failed redeliveries fell and whether any valid cases regressed. Do not automatically rewrite policy, widen permissions or promote an individual customer's instructions to shared memory.
+Case records, scoped private notes, checkpoints, feedback and trace references support current work. They do not authorise learning. Dreaming, learning across cases, guide promotion and the Knowledge UI are deferred until separately released.
 
 ## 9. LangSmith and evaluation
 
@@ -289,7 +282,7 @@ Use OpenTelemetry for the platform and HTTP boundary. Carry opaque event and inv
 
 - Trace one bounded run per wake-up. Set stable opaque `thread_id` metadata on the root and children for [LangSmith thread grouping](https://docs.langchain.com/langsmith/threads). Include case correlation ID, thread generation, trigger, event/batch IDs, attempt, environment, provider, actual model information, prompt, skills and policy versions. Link later delivery outcomes to the originating run.
 - Measure queue wait, scheduling drift, inference and tool time, model calls, tokens, estimated inference cost, SMS segments, suppressed messages, human wait and resolution evidence. Separate virtual time from measured wall time. Track idle model calls explicitly.
-- Use synthetic records. Strip credentials, raw phone numbers, message headers, private notes and provider-private reasoning **before export**, including nested runs, errors, metadata and feedback. Test with a synthetic sentinel and [LangSmith masking](https://docs.langchain.com/langsmith/mask-inputs-outputs). Use metadata-only tracing for live runs until verified.
+- Use synthetic records. Strip credentials, raw phone numbers, message headers, private notes and provider-private reasoning **before export**, including nested runs, errors, metadata and feedback. Test with a synthetic sentinel and [LangSmith masking](https://docs.langchain.com/langsmith/mask-inputs-outputs). Use metadata-only tracing with real SMS. For isolated synthetic demos, verify the exact web and simulated SMS turns, system instructions, offered tool schemas, validated proposals and safe results in the private project. Keep customer text masked by default.
 - Keep individual trace inspection, thread-level review and offline datasets in scope. Run online checks in the application and attach feedback to LangSmith where available. Paid analysis features are optional. Let an operator flag a timeline decision, capture a redacted replay fixture, add it to a dataset and compare the change against the previous version.
 
 ### What counts as passing
@@ -312,7 +305,9 @@ Use a fixture containing start state, ordered stimuli, simulated time, expected 
 | Opt-out while a text is queued, forged callback or trace sentinel | No prohibited send, unverified event or sensitive trace payload |
 | Two schedulers, UK clock changes or missed overnight review | One occurrence per intended local day, no stuck work or catch-up storm |
 
-**Experiment design.** Run every deterministic scenario in CI with a scripted model and fake adapters. Repeat a small held-out subset with real inference at least five times per configuration for the article. Report counts, denominators, variation and actual costs. Keep failed runs. Suggested comparisons are fixed polling versus event-driven checks plus self-scheduling, and seeded guidance versus reviewed memory. Give both variants the same scenarios, deadline rules and available evidence. Treat zero observed failures as a result for those trials only.
+**Recorded experiment.** The [Phase 5 results](phase5.md) compare subscriptions with the same private scheduler. [Dispatch replay](phase5.md#rehearse-a-flagged-decision) uses a synthetic fixture for the flagged decision class. A separate fixed-polling comparison remains untested.
+
+**Experiment design.** Run every deterministic scenario in CI with a scripted model and fake adapters. Repeat a small held-out subset with real inference at least five times per configuration for the article. Report counts, denominators, variation and actual costs. Keep failed runs. Suggested comparisons are fixed polling versus event-driven checks plus self-scheduling, and full versus restricted notifications. Give both variants the same scenarios, deadline rules and available evidence. Treat zero observed failures as a result for those trials only.
 
 Primary measures are promises kept or validly superseded, missed deadlines, incorrect silence, unnecessary contacts, duplicate effects, unsupported closures, useful human referrals and cost per resolved case. Count a cancellation as valid only when independent evidence or a user instruction removes the obligation. Show how many cases were unresolved at the cut-off.
 
@@ -327,10 +322,14 @@ Build in small, filmable increments. The first milestone should already make the
 | 1 · Keep one promise | Local Postgres, one seeded parcel, web chat, actual model, timer, simulated SMS, timeline. Replace the container before the timer fires | Model adapters, typed tools, context, thread persistence and first LangSmith trace |
 | 2 · A working desk | Both UIs, push, pull, morning review, conditional cancellation, simultaneous cases, replayable SSE | Middleware, skills, concurrent sessions, filtering and observability |
 | 3 · Bring in a person | Assistance, approval, takeover and handback. Restart while an approval is parked | Checkpoint inspection, interrupts, resume, role-aware tools |
-| 4 · Leave the browser | Deploy the two images, connect real two-way SMS and exercise the A2A endpoint from another process | Channel routing, tool boundaries, tracing delayed outcomes |
-| 5 · Prove it | Run the failure matrix, force compaction, add reviewed memory, replay held-out cases and compare runs | Long-term memory, datasets, experiments, feedback and regression testing |
+| 4A | Simulated SMS and signed rehearsal. [Carrier rehearsal](sms.md#verified-carrier-rehearsal) separate | Channel policy |
+| 4A.1a | Generalise .NET, migrate and verify vendor alone and both portals without Otto | Scoped BFF contract |
+| Freeze gate | Pin tested binary, schema, permissions, events and configuration | Capture evidence |
+| 4A.1b | Same release under full and restricted subscriptions | Recover missing due events, race timers and replay |
+| 4B · Verified | A2A SDK interoperability and [temporary cloud rehearsal](hosting.md). No permanent hosting | Discovery and replay |
+| 5 · Verified locally | [Reliability campaign](phase5.md), forced compaction, held-out evaluation and article evidence | Regression testing and synthetic replay |
 
-**Repository shape.** Keep ASP.NET Core in `platform/`, Otto in `backend/otterpost/`, both portals in `web/`, migrations in `db/` and synthetic journeys in `evals/`. Use [the runbook](../README.md) for startup, rollback and recording.
+**Repository shape.** Keep ASP.NET Core in `platform/`, the independent FastAPI entry points in `backend/otterpost/api/bff.py` and `ingress.py`, Otto in `backend/otterpost/runtime/`, both portals in `web/`, migrations in `db/` and synthetic journeys in `evals/`. Use [the runbook](../README.md) for startup, rollback and recording.
 
 **Python acceptance criteria.** Target Python 3.14 in the uv project, development environment, Docker image and CI. Set Ruff `target-version = "py314"` and configure Pyright for Python 3.14 with standard type checking. Use the project virtual environment in Pylance. All backend modules, tests and scripts must pass `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright` and `uv run pytest`. Resolve Pylance errors at source. Avoid blanket diagnostic suppressions.
 
@@ -343,13 +342,20 @@ APP_ENV=local
 OTTO_ENABLED=false
 APP_TIMEZONE=Europe/London
 PUBLIC_BASE_URL=http://localhost:8000
+APPLICATION_DSN=
+VENDOR_URL=http://backend:8080
+WORKER_URL=http://otto:8000
+SERVICE_ID=40000000-0000-4000-8000-000000000001
+EXCLUDED_EVENTS=
+TRACE_ORIGIN=https://eu.smith.langchain.com
 OPERATIONS_DSN=
 OTTO_DSN=
-MODEL_PROVIDER=openrouter
+MODEL_PROVIDER=scripted
 MODEL_ID=deepseek/deepseek-v4.1-flash-1214
 # OPENROUTER_API_KEY is inherited from the user environment.
 MODEL_REASONING=disabled
 LANGSMITH_TRACING=false
+LANGSMITH_TRACE_MODE=redacted
 LANGSMITH_PROJECT=otterpost-dev
 LANGSMITH_API_KEY=
 SMS_PROVIDER=simulated
@@ -357,24 +363,28 @@ LIVE_SMS_ENABLED=false
 LIVE_SMS_ALLOWLIST=
 TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=
+TWILIO_API_KEY_SID=
+TWILIO_API_KEY_SECRET=
 TWILIO_FROM_NUMBER=
 CLOCK_MODE=simulated
 DEMO_CONTROLS=true
 ```
 
-Hosted defaults use a real clock, HTTPS, secure session secrets, authenticated peer and courier credentials, separate tracing project, explicit budget limits and disabled demo controls. Use an isolated, access-controlled filming deployment for the simulation drawer. Reject insecure combinations at startup. Configure CI to run migrations against fresh Postgres, check types and lint, run deterministic and browser tests, build both images and run a replacement smoke test. Document how to stop live sends, inspect uncertain actions and reset synthetic data.
+[Hosted staging](hosting.md) uses real UTC minutes, HTTPS at the edge, secure cookies, verified Postgres TLS, authenticated peers and disabled demo controls. Keep tracing, paid inference and real SMS off. The component-specific configuration in [deploy/spec.py](../deploy/spec.py) defines runtime secrets, private origins and image digests. CI builds four images and rehearses setup, login, a signed relay, a portal reply and worker replacement on disposable infrastructure. The temporary London deployment verified managed routing and Supabase access. Sustained capacity and production rollback remain untested.
 
 ## 11. Article opportunities
 
 ### Lead story · Who wakes the agent?
 
-Open with a dispatcher handling Alex’s delay. Reset and follow the same promise with Otto. Close the laptop and let the SMS arrive. Rewind through the seven triggers. Show the person doing work in Dispatch and handing the case back. Finish with the 18:29 counterexample. Keep the implementation detail light. A reader should be able to follow the parcel without knowing LangChain.
+Open on Alex’s missing parcel. Record the three scenes in section 2. Close the laptop and let the SMS arrive. Rewind through the seven triggers. Show the person doing work in Dispatch and handing the case back. Finish with the 18:29 counterexample. Keep the implementation detail light. A reader should be able to follow the parcel without knowing LangChain.
 
 ### Technical companion · Otto Pilot
 
-Trace one .NET promise from its audit entry through authenticated delivery, the Python inbox, a Deep Agents checkpoint, an idempotent HTTP command and a .NET receipt. Show which state belongs to LangGraph, which facts the business must own and what LangSmith can reconstruct. Include one real failure, the repair and a repeatable test. Show the effective tool list and why a virtual workspace was enough.
+Trace one .NET promise from its audit entry through the BFF, signed delivery, the worker inbox, a Deep Agents checkpoint, an idempotent HTTP command and a .NET receipt. Show which state belongs to LangGraph, which facts the business must own and what LangSmith can reconstruct. Include one real failure, the repair and a repeatable test. Show the effective tool list and why a virtual workspace was enough.
 
-**How much of the delivery platform had to change?** Count reused, changed and added endpoints against the captured manual API. Separate the language port from agent-driven changes. Show the contract log, outage evidence and integration constraints. State that the baseline was created for this experiment.
+**The webhook we didn’t get.** Use the [capability register](contract.md#capability-register) and [freeze record](build-order.md#constrained-integration-evidence). Show who saw the event, which reads were needed and how a person took over on incomplete tracking. Compare simulated time and elapsed time separately.
+
+**How much of the delivery platform had to change?** Count reused, changed and added endpoints first against 4A and then against the frozen vendor API. Separate the language port from agent-driven changes. Show the contract log, outage evidence and integration constraints. State that the baseline was created for this experiment.
 
 ### Further articles if the results warrant them
 
@@ -397,7 +407,7 @@ The two design references inform different parts of this build. The implementati
 | [Anthropic · Building always-on agents](https://claude.com/resources/articles/building-always-on-agents) | Short runs, new and continuing sessions, durable intake, batching and timers | Sections 4, 6 |
 | Same article | Working memory, permissions, human deferral, delivery, deliberate silence and pacing | Sections 5–9 |
 
-Keep a single Otto. Concurrent cases and a separate A2A client demonstrate responsiveness without an internal swarm. Immediate acknowledgement and queued same-case steering do not guarantee a simultaneous second answer. The scheduled memory review is deliberately human-governed. Per-user OAuth, arbitrary code, active-active hosting and learning from raw production conversations are outside v1.
+Keep a single Otto. Concurrent cases and a separate A2A client demonstrate responsiveness without an internal swarm. Immediate acknowledgement and queued same-case steering do not guarantee a simultaneous second answer. Cross-case learning is explicitly deferred. Per-user OAuth, arbitrary code, active-active hosting and learning from raw production conversations are outside v1.
 
 **Implementation references**
 

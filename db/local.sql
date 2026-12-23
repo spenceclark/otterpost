@@ -94,10 +94,4 @@ REVOKE ALL ON otterpost.courier_receipts FROM otterpost_app;
 REVOKE INSERT, UPDATE ON otterpost.migrations, otterpost.accounts FROM otterpost_app;
 GRANT DELETE ON otterpost.web_sessions TO otterpost_app;
 \ir seed.sql
-\getenv enabled OTTO_ENABLED
-\if :enabled
-\else
-    UPDATE otterpost.cases SET owner='operator',assignment=assignment+1,control_version=control_version+1
-    WHERE owner='otto' AND resolved_at IS NULL;
-\endif
 COMMIT;

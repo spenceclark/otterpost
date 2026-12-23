@@ -12,7 +12,7 @@ public static class Courier
     public static HttpRequestMessage BookingOperation(string partner, Guid id, string slot, string prior) => prior switch
     {
         "pending" => new(HttpMethod.Post, partner + "/bookings")
-            { Content = JsonContent.Create(new BookingRequest(id, slot), options: Wire.Json) },
+        { Content = JsonContent.Create(new BookingRequest(id, slot), options: Wire.Json) },
         "submitting" => new(HttpMethod.Get, $"{partner}/bookings/{id}"),
         _ => throw new InvalidOperationException("Invalid booking state.")
     };
@@ -54,8 +54,8 @@ public sealed partial class Desk
         int length = await ctx.Request.Body.ReadAtLeastAsync(bytes, bytes.Length, false);
         Require(length <= 4096, "Scan too large.", 413);
         var body = bytes[..length];
-        Require(Courier.Verified(key!, ctx.Request.Headers["X-OtterPost-Timestamp"].ToString(),
-            ctx.Request.Headers["X-OtterPost-Signature"].ToString(), body, DateTimeOffset.UtcNow.ToUnixTimeSeconds()), "Invalid signature.", 401);
+        Require(Courier.Verified(key!, ctx.Request.Headers["X-Courier-Timestamp"].ToString(),
+            ctx.Request.Headers["X-Courier-Signature"].ToString(), body, DateTimeOffset.UtcNow.ToUnixTimeSeconds()), "Invalid signature.", 401);
         Scan scan;
         try { scan = JsonSerializer.Deserialize<Scan>(body, Wire.Json) ?? throw new JsonException(); }
         catch (JsonException) { throw new Problem(422, "Invalid scan."); }
@@ -102,7 +102,7 @@ public sealed partial class Desk
             WHERE workspace_id=@Workspace AND id=@Id;
             UPDATE tasks SET status='superseded' WHERE workspace_id=@Workspace AND case_id=@Id AND status IN ('open','claimed','approved','completed');
             UPDATE bookings SET status='suppressed' WHERE workspace_id=@Workspace AND case_id=@Id AND status='pending';
-            UPDATE events SET handled=true WHERE workspace_id=@Workspace AND case_id=@Id AND @resolve
+
             """, new { p.Workspace, p.Id, reason = outcome == "conflict" ? "conflict" : failed ? "access" : null, resolve = outcome == "applied" && delivered, scan.OccurredAt });
         if (outcome == "conflict")
         {

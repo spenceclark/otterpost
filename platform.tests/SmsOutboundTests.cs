@@ -50,8 +50,8 @@ public class SmsOutboundTests
         {
             SmsStatus = "pending", SmsChannel = "twilio", SmsEnrollment = sms.EnrollmentId,
             CustomerId = sms.CustomerId, Status = "queued", SmsConsent = true, ScanStatus = "out_for_delivery",
-            Assignment = 2, Owner = "otto", Fresh = true, FiredAt = now, ClockAt = now,
-            DueAt = now, AutomationEnabled = true
+            Assignment = 2, Owner = "service-a", Fresh = true, FiredAt = now, ClockAt = now,
+            DueAt = now, GrantActive = true, CanDispatch = true
         };
         bool Allowed() => SmsPolicy.CanRelease(p, sms, true, 2);
         Assert.True(Allowed());
@@ -68,7 +68,7 @@ public class SmsOutboundTests
         p.SmsChannel = "twilio"; p.ScanStatus = "attempt_failed"; Assert.False(Allowed());
         p.ScanStatus = "out_for_delivery"; p.Fresh = false; Assert.False(Allowed());
         p.Fresh = true; p.Owner = "operator"; Assert.False(Allowed());
-        p.Owner = "otto"; p.Status = "cancelled"; Assert.False(Allowed());
+        p.Owner = "service-a"; p.Status = "cancelled"; Assert.False(Allowed());
         p.Status = "queued"; Assert.True(Allowed());
         foreach (var state in new[] { "sent", "suppressed", "failed", "uncertain", "delivered", "queued" })
         {

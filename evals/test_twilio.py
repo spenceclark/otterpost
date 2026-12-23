@@ -36,12 +36,12 @@ def seed_outbox() -> str:
             UPDATE otterpost.cases SET sms_consent=true,sms_enrollment='{enrollment}'
             WHERE id='30000000-0000-4000-8000-000000000001' RETURNING *
         ), f AS (
-            INSERT INTO otterpost.commitments(workspace_id,case_id,due_at,purpose,status,fired_at,trace_id)
-            SELECT workspace_id,id,'2026-12-21 14:00+00','delay_sms','queued','2026-12-21 14:00+00',gen_random_uuid()
+            INSERT INTO otterpost.commitments(workspace_id,case_id,due_at,purpose,status,fired_at)
+            SELECT workspace_id,id,'2026-12-21 14:00+00','delay_sms','queued','2026-12-21 14:00+00'
             FROM c RETURNING *
         )
         INSERT INTO otterpost.sms_outbox(workspace_id,commitment_id,generation,body,status,channel,assignment)
-        SELECT workspace_id,id,generation,'OtterPost: Your parcel is still on its way. Is there anything the driver should know?',
+        SELECT workspace_id,id,generation,'Your parcel is still on its way. Is there anything the driver should know?',
             'pending','twilio',1 FROM f
         """)
     return sql("SELECT notification_id FROM otterpost.sms_outbox")
@@ -62,6 +62,8 @@ def test_signed_sms_lifecycle(client: Actors) -> None:
         "NumMedia": "0",
     }
     headers = signature(INBOUND, fields)
+    assert post(INBOUND + "?extra=x", data=fields, headers=headers).status_code == 403
+    assert post(INBOUND, data=fields, headers=list(headers.items()) * 2).status_code == 403
     assert post(INBOUND, data=fields | {"Body": "STOP"}, headers=headers).status_code == 403
     for wrong in ({"To": PHONE}, {"AccountSid": "AC" + "1" * 32}):
         bad = fields | wrong
@@ -72,7 +74,11 @@ def test_signed_sms_lifecycle(client: Actors) -> None:
     for _ in range(2):
         assert post(INBOUND, data=fields, headers=headers).text == "<Response/>"
     events = " FROM otterpost.events WHERE event_type='customer.message'"
-    expect_sql("SELECT count(*)" + events + " AND handled", "1")
+    expect_sql(
+        "SELECT count(*)"
+        + " FROM application.relay WHERE handled AND envelope->>'event_type'='customer.message'",
+        "1",
+    )
     assert json.loads(sql("SELECT payload" + events)) == {"body": fields["Body"], "channel": "sms"}
     assert sql("SELECT status FROM otterpost.sms_inbound WHERE body IS NULL") == "routed"
     timeline = state(client)["timeline"]
@@ -108,7 +114,7 @@ def test_signed_sms_lifecycle(client: Actors) -> None:
     assert sql("SELECT count(*) FROM otterpost.sms_status_events") == "4"
     assert sql("SELECT provider_sid FROM otterpost.sms_outbox") == sid
     expect_sql(
-        "SELECT payload->>'provider' FROM otterpost.events WHERE event_type='sms.receipt' AND acknowledged_at IS NOT NULL",
+        "SELECT payload->>'provider' FROM otterpost.events e JOIN otterpost.deliveries d ON d.event_id=e.id WHERE event_type='sms.receipt' AND acknowledged_at IS NOT NULL",
         "twilio",
     )
     parcel = state(client)

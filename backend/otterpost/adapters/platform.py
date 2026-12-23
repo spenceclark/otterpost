@@ -78,6 +78,7 @@ class Projection(Investigation):
 
 
 class Assigned(CaseKey):
+    commitment_id: UUID | None = None
     assignment: int
     parcel: Projection
     request_event: UUID | None
@@ -89,7 +90,9 @@ class Assigned(CaseKey):
 class Command(Contract):
     request_id: UUID
     expected_version: int
-    action: Literal["schedule", "reply", "send", "review", "assist", "book", "failure", "premium"]
+    action: Literal[
+        "schedule", "reply", "send", "review", "assist", "book", "failure", "premium", "note"
+    ]
     body: str | None = None
     due_at: datetime | None = None
     generation: int | None = None
@@ -102,6 +105,10 @@ class Command(Contract):
 
 
 class Receipt(Contract):
+    commitment_id: UUID | None = None
+    generation: int | None = None
+    assignment: int | None = None
+    due_at: AwareDatetime | None = None
     request_id: UUID
     receipt_id: UUID
     version: int
@@ -113,16 +120,16 @@ class Platform:
         self.http = http
 
     async def eligible(self) -> list[Eligible]:
-        response = await self.http.get("/api/v1/cases")
+        response = await self.http.get("/internal/cases")
         return [Eligible.model_validate(row) for row in response.raise_for_status().json()]
 
     async def read(self, ref: str) -> Assigned:
-        response = await self.http.get(f"/api/v1/cases/{ref}")
+        response = await self.http.get(f"/internal/cases/{ref}")
         return Assigned.model_validate_json(response.raise_for_status().content)
 
     async def submit(self, ref: str, command: Command, parent: str | None = None) -> Receipt:
         response = await self.http.post(
-            f"/api/v1/cases/{ref}/actions",
+            f"/internal/cases/{ref}/actions",
             headers={"traceparent": parent} if parent else {},
             json=command.model_dump(mode="json", exclude_none=True),
         )

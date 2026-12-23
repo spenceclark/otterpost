@@ -137,14 +137,14 @@ public class PolicyTests
     [Fact]
     public void DispatchRechecksOwnershipConsentEvidenceAndClock()
     {
-        var p = new Parcel { ClockAt = DateTime.UtcNow, Status = "queued", SmsConsent = true, Fresh = true, AutomationEnabled = true, Owner = "otto" };
+        var p = new Parcel { ClockAt = DateTime.UtcNow, Status = "queued", SmsConsent = true, Fresh = true, GrantActive = true, CanDispatch = true, Owner = "service-a" };
         p.DueAt = p.ClockAt;
         bool Allowed() => Policy.Sendable(p, true, 0);
         Assert.True(Allowed());
         Assert.False(Policy.Sendable(p, true, 1));
         p.Owner = "operator"; Assert.False(Allowed());
         Assert.True(Policy.Sendable(p, false, 0));
-        p.Owner = "otto"; p.Fresh = false; Assert.False(Allowed());
+        p.Owner = "service-a"; p.Fresh = false; Assert.False(Allowed());
         p.Fresh = true; p.SmsConsent = false; Assert.False(Allowed());
         p.SmsConsent = true; p.DeliveredAt = p.ClockAt; Assert.False(Allowed());
         p.DeliveredAt = null; p.DueAt = p.ClockAt.AddMinutes(1); Assert.False(Allowed());

@@ -17,6 +17,11 @@ def options_for(work: Work, current: Assigned) -> Options | None:
     conflict = p.tracking_uncertain or p.review_reason == "conflict"
     handback = None
     if kind == "followup.due":
+        obligation = event.get("commitment_id") or payload.get("commitment_id")
+        if current.commitment_id and str(current.commitment_id) != str(obligation):
+            return None
+        if event.get("source") == "scheduler" and not p.fresh:
+            return None
         if (event.get("generation") or payload.get("generation")) != p.generation:
             return None
     elif kind in ("courier.scan", "tracking.changed"):

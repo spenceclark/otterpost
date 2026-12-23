@@ -107,7 +107,7 @@ public sealed class TwilioGatewayTests
             """);
         var actor = new Actor(Desk.Workspace, Guid.Parse("20000000-0000-4000-8000-000000000003"), "Robin Lee", "operator");
         var transport = new Transport(0, SmsPolicy.DelayText);
-        var settings = Config(("OTTO_ENABLED", "true"), ("SMS_DAILY_SEGMENT_LIMIT", "1"));
+        var settings = Config(("SMS_DAILY_SEGMENT_LIMIT", "1"));
         async Task<Receipt> Release(Input input)
         {
             await using var connection = new NpgsqlConnection(dsn);

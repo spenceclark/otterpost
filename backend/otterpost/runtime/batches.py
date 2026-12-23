@@ -13,6 +13,7 @@ from otterpost.domain.promise import Investigation
 LEASE = timedelta(seconds=15)
 BURST = timedelta(seconds=2)
 MAX_MESSAGES = 16
+THREAD_TURNS = 12
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,7 @@ class Batch:
     previous_thread: UUID | None = None
     review_date: date | None = None
     options: Options | None = None
+    assignment: int = 1
 
     @property
     def ids(self) -> tuple[UUID, UUID, UUID]:
@@ -52,7 +54,18 @@ async def _session(db: Connection, key: CaseKey, *, rollover: bool) -> UUID:
     latest = await cursor.fetchone()
     if latest and latest["retired_at"] is None:
         if not rollover:
-            return latest["thread_id"]
+            # Count only journalled graph decisions for this generation. A
+            # parked approval has a separate thread, unaffected by rotation.
+            row = await (
+                await db.execute(
+                    """SELECT 1 FROM otto.runs WHERE workspace_id=%s AND case_id=%s
+                   AND thread_id=%s AND outcome='committed' AND execution IS NOT NULL
+                   OFFSET %s LIMIT 1""",
+                    (*ids, latest["thread_id"], THREAD_TURNS - 1),
+                )
+            ).fetchone()
+            if not row:
+                return latest["thread_id"]
         await db.execute(
             """UPDATE otto.case_sessions SET retired_at=clock_timestamp()
                WHERE workspace_id=%s AND case_id=%s AND retired_at IS NULL""",
@@ -115,6 +128,7 @@ class Work:
             None,
             self.previous_thread,
             options=options,
+            assignment=self.events[0]["assignment"],
         )
 
 

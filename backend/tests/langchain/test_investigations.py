@@ -19,6 +19,8 @@ from otterpost.domain.contracts import CaseKey
 from otterpost.domain.operations import REASONS
 from otterpost.domain.promise import Status
 from otterpost.runtime.batches import Work
+from otterpost.runtime.operations import options_for
+from otterpost.runtime.timers import disposition
 from otterpost.runtime.worker import Workers
 
 NOW = datetime(2026, 12, 21, 18, 30, tzinfo=UTC)
@@ -250,6 +252,7 @@ def test_handback_note_is_ephemeral_and_model_can_choose_clarification(monkeypat
         service = worker()
         work, current = case("ownership.returned")
         submit = Mock(return_value=uuid4())
+        service.planner.traces.mode = "synthetic"
         service.planner.traces.submit = submit
         review, execution = await service.decide(work, current, "test")
         assert review and review.body == REASONS["clarify_handback"]
@@ -257,7 +260,9 @@ def test_handback_note_is_ephemeral_and_model_can_choose_clarification(monkeypat
         assert len(visible) == 2 and all(NOTE in turn for turn in visible)
         state = await service.planner.graph.aget_state(config(work.thread_id))
         trace = metadata(submit.call_args.args[0], execution)
-        assert NOTE not in str((state.values, trace, review))
+        captured = submit.call_args.args[3]
+        assert len(captured.steps) == 4 and not captured.incomplete
+        assert NOTE not in str((state.values, trace, review, captured.steps))
         work.events[0].update(
             id=uuid4(), event_type="customer.message", payload={"body": "Status?"}
         )
@@ -303,7 +308,15 @@ def test_premium_is_a_separate_interrupt_after_replacement(approved):
         work, current = case("operator.completed")
         work.events[0]["payload"]["slot"] = "premium-am"
         saver = InMemorySaver()
-        proposal, _ = await worker(saver).decide(work, current, "test")
+        before = worker(saver)
+        before.planner.traces.mode = "synthetic"
+        before.planner.traces.other = Mock()
+        proposal, _ = await before.decide(work, current, "test")
+        *_, capture, status = before.planner.traces.other.call_args.args
+        assert status == "awaiting_approval"
+        assert len(capture.steps) == 4
+        assert capture.steps[-1].name == "request_premium"
+        assert capture.steps[-1].outputs == {"status": status}
         assert proposal and proposal.action == "premium" and proposal.interrupt_id
         task = uuid4()
         work.events[0].update(
@@ -318,9 +331,15 @@ def test_premium_is_a_separate_interrupt_after_replacement(approved):
         parcel = current.parcel.model_copy(
             update={"task_id": task, "task_status": "approved" if approved else "rejected"}
         )
-        result, _ = await worker(saver).decide(
+        after = worker(saver)
+        after.planner.traces.mode = "synthetic"
+        after.planner.traces.other = Mock()
+        result, _ = await after.decide(
             replace(work, batch_id=uuid4()), current.model_copy(update={"parcel": parcel}), "test"
         )
+        *_, resumed, outcome = after.planner.traces.other.call_args.args
+        assert outcome == ("approved" if approved else "rejected")
+        assert len(resumed.steps) == 1 and resumed.steps[0].outputs == {"approved": approved}
         if approved:
             assert result and result.action == "book" and result.slot == "premium-am"
             assert result.approval_id == task
@@ -328,3 +347,39 @@ def test_premium_is_a_separate_interrupt_after_replacement(approved):
             assert result is None
 
     asyncio.run(check())
+
+
+def test_recovery_checks_business_identity_and_authority():
+    work, current = case("followup.due")
+    key = uuid4()
+    current = current.model_copy(update={"commitment_id": key})
+    row = {
+        "workspace_id": current.workspace_id,
+        "case_id": current.case_id,
+        "commitment_id": key,
+        "generation": 4,
+        "assignment": current.assignment,
+        "due_at": NOW,
+    }
+    assert disposition(row, current) == "admitted"
+    for field in ("workspace_id", "case_id", "commitment_id", "assignment", "generation", "due_at"):
+        assert disposition({**row, field: None}, current) == "superseded"
+    for change in (
+        {"sms_consent": False},
+        {"tracking_uncertain": True},
+        {"dispute_open": True},
+        {"status": Status.CANCELLED},
+        {"delivered_at": NOW},
+        {"scan_status": "attempt_failed"},
+    ):
+        parcel = current.parcel.model_copy(update=change)
+        assert disposition(row, current.model_copy(update={"parcel": parcel})) == "superseded"
+    assert disposition(row, current.model_copy(update={"actions": []})) == "unresolved"
+    work.events[0].update(source="scheduler", commitment_id=uuid4())
+    assert options_for(work, current) is None
+    work.events[0]["commitment_id"] = key
+    assert options_for(work, current)
+    for change in ({"fresh": False}, {"fired_at": None}, {"clock_at": NOW - timedelta(seconds=1)}):
+        stale = current.model_copy(update={"parcel": current.parcel.model_copy(update=change)})
+        assert disposition(row, stale) == "waiting"
+        assert options_for(work, stale) is None

@@ -15,6 +15,9 @@ class Status(StrEnum):
 
 class Investigation(BaseModel):
     model_config = ConfigDict(frozen=True)
+    private_notes: tuple[str, ...] = ()
+    internal_notes: tuple[str, ...] = ()
+    verified_access: bool = False
     reference: str
     control_version: int
     owner: Literal["otto", "operator"]

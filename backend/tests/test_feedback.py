@@ -96,7 +96,7 @@ def test_feedback_commit_then_export_once_without_inference(subscriber, feedback
     assert committed == {receipt}
     for marker in markers:
         assert marker[3:6] == ("platform.feedback", receipt, None)
-        assert marker[9].obj == {} and marker[-1] == "processed"
+        assert marker[9].obj == {} and marker[-3:] == ("processed", None, None)
     planner.traces.operator_feedback.assert_called_once_with(
         OperatorFeedback.model_validate(feedback["payload"]), receipt
     )

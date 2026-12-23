@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Clock3, History, Inbox, LockKeyhole, Truck } from "lucide-react";
+import { InternalNotes } from "./InternalNotes";
 import { Composer } from "./Composer";
 import { Booking, DispatchTask } from "./DispatchTask";
 import { CustomerReply, DecisionFeedback, Dispute } from "./DispatchReview";
@@ -77,10 +78,13 @@ function Work({ parcel: p, business, busy }: CaseView) {
     <fieldset disabled={busy}>
       {manual && p.automation_enabled && <Handback business={business} />}
       <div>
-        {!manual && p.automation_enabled && <button onClick={() => business("takeover")}>Take ownership</button>}
+        {!manual && <button onClick={() => business("takeover")}>Take ownership</button>}
         {(p.automation_enabled || p.paused) && <button onClick={() => business(p.paused ? "resume" : "pause")}>
           {p.paused ? "Enable Otto" : "Pause Otto for all"}</button>}
       </div>
+      {p.automation_enabled && p.worker_available === false && <p role="status">
+        Otto is offline. Dispatch can take ownership and continue.
+      </p>}
       {p.stalled && <p>Otto is unreachable. Events are waiting for delivery.</p>}
       {p.fired_at && p.status === "scheduled" && p.sms_consent && !p.sms_opted_out &&
         <button onClick={() => business("send", { generation: p.generation })}>
@@ -120,7 +124,8 @@ function Activity({ parcel, business, busy }: CaseView) {
         <li key={entry.sequence}>
           <div className="byline">
             <strong>{entry.source}</strong>
-            {entry.audience === "dispatch" && <span className="private"><LockKeyhole size={12} />Private</span>}
+            {entry.audience === "dispatch" && <span className="private"><LockKeyhole size={12} />
+              {entry.source.startsWith("Internal note ·") ? "Shared internally" : "Private"}</span>}
             <time dateTime={entry.occurred_at}>{stamp(entry.occurred_at)}</time>
           </div>
           <p>{entry.body}</p>
@@ -140,13 +145,14 @@ const labels = {
 };
 
 type Props = CaseView & {
+  demoControls: boolean;
   queue: QueueItem[];
   select: (reference: string) => void;
   filter: string;
   setFilter: (filter: string) => void;
 };
 
-export function Dispatch({ queue, select, filter, setFilter, ...props }: Props) {
+export function Dispatch({ demoControls, queue, select, filter, setFilter, ...props }: Props) {
   const { parcel, submit, busy } = props;
   const selected = queue.find(item => item.reference === parcel.reference);
   const visible = queue.filter(item => filter === "all" || item.state === filter);
@@ -199,9 +205,12 @@ export function Dispatch({ queue, select, filter, setFilter, ...props }: Props) 
       {[parcel.task_id, parcel.superseded_task_id].map(id =>
         id && <DispatchTask key={id} id={id} {...props} />)}
       {!parcel.delivered_at && <Work {...props} />}
+      <InternalNotes key={parcel.reference} {...props} />
       <Composer privateNote busy={busy} submit={submit} />
-      <Controls {...props} />
-      {parcel.automation_enabled && <button className="link" disabled={busy} onClick={() => props.business("replay")}>Replay case events</button>}
+      {demoControls && parcel.sms_mode === "simulated" && <>
+        <Controls {...props} />
+        {parcel.automation_enabled && <button className="link" disabled={busy} onClick={() => props.business("replay")}>Replay case events</button>}
+      </>}
     </div>
     <Activity {...props} />
   </div>;

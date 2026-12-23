@@ -44,7 +44,11 @@ def test_inbox_never_guesses_a_case(client: Actors) -> None:
 
 def test_stop_cancels_scheduled_sms(client: Actors) -> None:
     assert state(client)["sms_mode"] == "simulated"
-    assert client.sam.post("/hooks/twilio/inbound").status_code == 404
+    inbound = "/hooks/twilio/inbound"
+    # The BFF checks the signed envelope before the vendor sees the request.
+    assert client.sam.post(inbound).status_code == 403
+    headers = {"X-Twilio-Signature": "synthetic"}
+    assert client.sam.post(inbound, headers=headers, data={"Body": "STOP"}).status_code == 404
     command(client, "subscribe").raise_for_status()
     assert staff(client, "release_sms", generation=1).status_code == 409
     stop = {

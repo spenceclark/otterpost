@@ -39,7 +39,7 @@ test("Alex requests a text, closes the tab and sees the saved promise", async ({
   await desk.getByRole("button", { name: "OP-1047" }).click();
   await expect(desk.getByText("Delay text at 18:30 · scheduled")).toBeVisible();
   await desk.getByRole("button", { name: "Advance to 18:20" }).click();
-  await expect(desk.getByText("Clock advanced to 18:20.")).toBeVisible();
+  await expect(desk.getByText("Clock advanced to 18:20 London.")).toBeVisible();
   await desk.screenshot({ path: "test-results/dispatch.png", fullPage: true });
   await desk.setViewportSize({ width: 390, height: 844 });
   expect(await desk.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -50,7 +50,7 @@ test("Alex requests a text, closes the tab and sees the saved promise", async ({
   await expect(reopened.getByText(/Thanks, I’ve received your message/)).toHaveCount(1, { timeout: 10000 });
   await expect(reopened.getByText("Internal reference 82")).toHaveCount(0);
   await expect(reopened.getByRole("heading", { name: "Otto will check at 18:30" })).toBeVisible();
-  await expect(reopened.getByText("Clock advanced to 18:20.")).toHaveCount(0);
+  await expect(reopened.getByText("Clock advanced to 18:20 London.")).toHaveCount(0);
   await reopened.getByRole("button", { name: "Cancel delay text" }).click();
   await expect(reopened.getByRole("heading", { name: "Delay text cancelled" })).toBeVisible();
   await reopened.getByRole("button", { name: "Turn delay text back on" }).click();

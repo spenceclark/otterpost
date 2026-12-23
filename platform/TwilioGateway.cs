@@ -150,9 +150,11 @@ public sealed class TwilioGateway : ISmsGateway
             $"https://api.twilio.com/2010-04-01/Accounts/{account}/Messages.json");
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic",
             Convert.ToBase64String(Encoding.ASCII.GetBytes($"{account}:{secret}")));
-        request.Content = new FormUrlEncodedContent(new Dictionary<string,string>
+        request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["From"] = from, ["To"] = recipient, ["Body"] = body,
+            ["From"] = from,
+            ["To"] = recipient,
+            ["Body"] = body,
             ["StatusCallback"] = origin + SmsChannels.Status + notificationId.ToString("D")
         });
         // The caller has committed its one-shot reservation. Never automatically

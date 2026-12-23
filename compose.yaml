@@ -1,5 +1,6 @@
 services:
   db:
+    networks: [default, agent]
     image: postgres:17
     environment:
       POSTGRES_USER: otterpost
@@ -8,7 +9,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U otterpost -d otterpost"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U otterpost -d otterpost"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -20,9 +21,14 @@ services:
     volumes:
       - ./db:/db:ro
       - keys:/keys
+      - worker:/worker
       - peer:/peer
     environment:
       OTTO_ENABLED: ${OTTO_ENABLED:-false}
+      SERVICE_ID: &principal "${SERVICE_ID:-40000000-0000-4000-8000-000000000001}"
+      SERVICE_NAME: Otto
+      SUBSCRIBER_URL: http://bff:8000/internal/notifications
+      EXCLUDED_EVENTS: "{${EXCLUDED_EVENTS:-}}"
       PGPASSWORD: local-migrations
     entrypoint: ["psql", "-X", "-h", "db", "-U", "otterpost", "-d", "otterpost", "-f"]
     command: ["/db/bootstrap.sql"]
@@ -38,37 +44,61 @@ services:
       - APP_ENV=local
       - LIVE_SMS_ENABLED=false
     healthcheck:
-      test: ["CMD", "dotnet", "OtterPost.dll", "probe", "live"]
+      test: ["CMD", "dotnet", "Logistics.dll", "probe", "live"]
       interval: 4s
       timeout: 4s
       retries: 20
   backend:
     build:
-      context: .
+      context: ./platform
       target: desk
     image: ${COMPOSE_PROJECT_NAME}-backend
     depends_on:
       partner:
         condition: service_healthy
-    volumes:
-      - keys:/keys:ro
-    ports:
-      - "127.0.0.1:${OTTERPOST_PORT:-8000}:8080"
     environment:
       - OPERATIONS_DSN=Host=db;Database=otterpost;Username=otterpost_app;Password=local-demo
-      - OTTO_ENABLED=${OTTO_ENABLED:-false}
+      - COURIER_URL=http://partner:8080
+      - FIXTURES=true
       - APP_ENV=local
       - SMS_PROVIDER=simulated
       - LIVE_SMS_ENABLED=false
-      - MODEL_PROVIDER=${MODEL_PROVIDER:-scripted}
       - COURIER_WEBHOOK_SECRET
       - AllowedHosts=localhost;127.0.0.1;backend
     healthcheck:
-      test: ["CMD", "dotnet", "OtterPost.dll", "probe", "ready"]
+      test: ["CMD", "dotnet", "Logistics.dll", "probe", "ready"]
       interval: 4s
       timeout: 4s
       retries: 20
+  bff:
+    networks: [default, agent]
+    build:
+      context: .
+      target: portal
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - keys:/keys:ro
+      - worker:/worker:ro
+    ports:
+      - "127.0.0.1:${OTTERPOST_PORT:-8000}:8000"
+    environment:
+      APPLICATION_DSN: postgresql://portal_app:local-portal@db/otterpost
+      SERVICE_ID: *principal
+      VENDOR_URL: http://backend:8080
+      WORKER_URL: http://otto:8000
+      OTTO_ENABLED: ${OTTO_ENABLED:-false}
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-scripted}
+      TRACE_ORIGIN: ${TRACE_ORIGIN:-https://eu.smith.langchain.com}
+      DEMO_CONTROLS: "true"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=3)"]
+      interval: 4s
+      timeout: 5s
+      retries: 25
   checkpoints:
+    networks: [agent]
     profiles: [otto]
     image: ${COMPOSE_PROJECT_NAME}-otto
     pull_policy: never
@@ -79,18 +109,19 @@ services:
       - OTTO_DSN=postgresql://otto_setup:local-checkpoints@db/otterpost
     command: ["python", "-m", "otterpost.agent.langchain.checkpoints"]
   otto:
+    networks: [agent]
     profiles: [otto]
     image: ${COMPOSE_PROJECT_NAME}-otto
     build:
       context: .
       target: runtime
     depends_on:
-      backend:
+      bff:
         condition: service_healthy
       checkpoints:
         condition: service_completed_successfully
     volumes:
-      - keys:/keys:ro
+      - worker:/keys:ro
       - peer:/peer:ro
     environment:
       - OTTO_DSN=postgresql://otto_app:local-otto@db/otterpost
@@ -101,6 +132,7 @@ services:
       - MODEL_TIMEOUT_SECONDS=${MODEL_TIMEOUT_SECONDS:-25}
       - MODEL_OUTPUT_TOKENS=${MODEL_OUTPUT_TOKENS:-384}
       - INFERENCE_DAILY_LIMIT_USD=${INFERENCE_DAILY_LIMIT_USD:-1.00}
+      - LANGSMITH_TRACE_MODE=${LANGSMITH_TRACE_MODE:-redacted}
       - LANGSMITH_TRACING=${LANGSMITH_TRACING:-false}
       - LANGSMITH_PROJECT=${LANGSMITH_PROJECT:-otterpost-dev}
       - LANGSMITH_ENDPOINT=${LANGSMITH_ENDPOINT:-https://eu.api.smith.langchain.com}
@@ -111,6 +143,7 @@ services:
       timeout: 4s
       retries: 25
   refund:
+    networks: [agent]
     profiles: [peer]
     image: ${COMPOSE_PROJECT_NAME}-otto
     pull_policy: never
@@ -121,4 +154,7 @@ services:
 volumes:
   pgdata:
   keys:
+  worker:
   peer:
+networks:
+  agent:

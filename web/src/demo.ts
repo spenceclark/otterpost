@@ -24,8 +24,24 @@ export type Entry = {
   trace_id?: string | null;
   can_rate?: boolean;
   rating?: Rating | null;
+  replay?: { schema: 1; decision: string } | null;
+};
+export type OperationalNote = {
+  id: string;
+  body: string;
+  subject: string;
+  scope: "case" | "delivery" | "customer";
+  visibility: "internal" | "staff";
+  verified: boolean;
+  current: boolean;
+  author_name: string;
 };
 export type Parcel = {
+  notes?: OperationalNote[];
+  delivery_id?: string;
+  case_id?: string;
+  customer_id?: string;
+  worker_available?: boolean;
   automation_enabled: boolean;
   paused: boolean;
   stalled: boolean;
@@ -79,6 +95,7 @@ export const stamp = (date: string) => day.format(new Date(date)) + " · " + tim
 export const dispatch = location.pathname === "/dispatch";
 
 export type Session = {
+  demo_controls?: boolean;
   sms_mode: SmsMode;
   model_provider: "scripted" | "openrouter";
   display_name: string;
@@ -116,7 +133,15 @@ const parcelPath = (reference: string) =>
   `/api/${dispatch ? "dispatch" : "me"}/parcels/${encodeURIComponent(reference)}`;
 export const readQueue = () => request<QueueItem[]>("/api/dispatch/queue");
 export const read = (reference: string) => request<Parcel>(parcelPath(reference));
-export type Submission = { request_id: string; body: string };
+export type Submission = {
+  request_id: string;
+  body: string;
+  scope?: OperationalNote["scope"];
+  subject?: string;
+  visibility?: OperationalNote["visibility"];
+  verified?: boolean;
+  supersedes?: string;
+};
 export type CaseView = {
   parcel: Parcel;
   busy: boolean;

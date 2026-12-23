@@ -29,10 +29,11 @@ async def accept(db: Connection, event: Event) -> bool:
         "tracking.changed",
         "approval.decided",
     )
+    due = event.event_type == "followup.due"
     saved = await db.execute(
         """INSERT INTO otto.inbox(workspace_id,id,case_id,source,external_id,actor_id,
-        event_type,sequence,occurred_at,payload_version,payload,assignment,case_version,status)
-        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,1,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+        event_type,sequence,occurred_at,payload_version,payload,assignment,case_version,status,commitment_id,generation)
+        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,1,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
         (
             event.workspace_id,
             event.event_id,
@@ -47,6 +48,8 @@ async def accept(db: Connection, event: Event) -> bool:
             event.assignment,
             event.case_version,
             "pending" if pending else "processed",
+            event.payload.get("commitment_id") if due else None,
+            event.payload.get("generation") if due else None,
         ),
     )
     return bool(saved.rowcount)

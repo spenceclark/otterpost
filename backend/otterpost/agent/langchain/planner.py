@@ -1,9 +1,11 @@
 """Translate OtterPost batches to LangGraph threads and return validated proposals."""
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from importlib.metadata import version
@@ -21,9 +23,11 @@ from otterpost.adapters.spend import SpendLedger
 from otterpost.agent.harness import BudgetExhausted, RunContext, RunFailure, render_reply
 from otterpost.agent.langchain.checkpoints import open_saver
 from otterpost.agent.langchain.graph import build_graph
+from otterpost.agent.langchain.history import compact, scope
 from otterpost.agent.langchain.models import AgentSettings, build_model
 from otterpost.agent.langchain.skills import select
 from otterpost.agent.langchain.tools import Reply, Schedule, terminals
+from otterpost.agent.langchain.trace_steps import collect
 from otterpost.agent.langchain.traces import Traces
 from otterpost.domain.contracts import (
     Assistance,
@@ -73,6 +77,7 @@ def completed(state: StateSnapshot, context: RunContext) -> bool:
         not state.next
         and last_input
         and last_input.id == marker(context)
+        and last_input.response_metadata.get("scope", scope(context)) == scope(context)
         and isinstance(messages[-1], ToolMessage)
         and messages[-1].status == "success"
         and messages[-1].name in terminals(context)
@@ -159,24 +164,35 @@ class OttoPlanner:
 
     async def __call__(self, batch: Batch) -> RunPlan:
         context = RunContext(
-            batch.batch_id, batch.thread_id, batch.case, batch.messages, batch.options
+            batch.batch_id,
+            batch.thread_id,
+            batch.case,
+            batch.messages,
+            batch.options,
+            batch.assignment,
         )
         if batch.key != context.messages[0].scope:
             raise RunFailure("Wrong case for batch")
         started = datetime.now(UTC)
-        try:
-            # Prevent implicit LangSmith callbacks from serialising graph state,
-            # including when the host has LANGSMITH_TRACING=true.
-            with tracing_context(enabled=False):
-                plan, execution = await self._run(context, batch.previous_thread)
-        except BudgetExhausted:
-            raise
-        except Exception as exc:  # noqa: BLE001 - sanitise third-party exceptions at the SDK boundary
-            # SDK exceptions can contain prompts or HTTP headers. The retrying
-            # worker needs only a safe failure classification.
-            logger.warning("Agent run rejected (%s)", type(exc).__name__)
-            raise RunFailure("Agent did not return a verified decision") from None
-        trace_id = self.traces.submit(context, execution, started)
+        with collect(self.traces.mode) as capture:
+            try:
+                # Prevent implicit LangSmith callbacks from serialising graph state,
+                # including when the host has LANGSMITH_TRACING=true.
+                with tracing_context(enabled=False):
+                    plan, execution = await self._run(context, batch.previous_thread)
+            except BudgetExhausted:
+                self.traces.other(context, started, capture, "budget_exhausted")
+                raise
+            except asyncio.CancelledError:
+                self.traces.other(context, started, capture, "cancelled")
+                raise
+            except Exception as exc:  # noqa: BLE001 - sanitise third-party exceptions at the SDK boundary
+                # SDK exceptions can contain prompts or HTTP headers. The retrying
+                # worker needs only a safe failure classification.
+                self.traces.other(context, started, capture, "failed")
+                logger.warning("Agent run rejected (%s)", type(exc).__name__)
+                raise RunFailure("Agent did not return a verified decision") from None
+        trace_id = self.traces.submit(context, execution, started, capture, fence=batch.fence)
         return plan.model_copy(
             update={"execution": execution.model_copy(update={"trace_id": trace_id})}
         )
@@ -191,11 +207,21 @@ class OttoPlanner:
         Never resume from user text or from a different approval's response.
         """
         cfg = config(context.thread_id)
-        try:
-            return await self._approval(context, decision, interrupt_id, cfg)
-        except Exception as exc:  # noqa: BLE001 - strip provider details at the SDK boundary
-            logger.warning("Approval turn failed (%s)", type(exc).__name__)
-            raise RunFailure("Approval could not be verified") from None
+        started = datetime.now(UTC)
+        with collect(self.traces.mode) as capture:
+            try:
+                outcome = await self._approval(context, decision, interrupt_id, cfg)
+                self.traces.other(
+                    context, started, capture, "awaiting_approval" if decision is None else outcome
+                )
+                return outcome
+            except asyncio.CancelledError:
+                self.traces.other(context, started, capture, "cancelled")
+                raise
+            except Exception as exc:  # noqa: BLE001 - strip provider details at the SDK boundary
+                self.traces.other(context, started, capture, "failed")
+                logger.warning("Approval turn failed (%s)", type(exc).__name__)
+                raise RunFailure("Approval could not be verified") from None
 
     async def _approval(
         self,
@@ -250,6 +276,13 @@ class OttoPlanner:
         restored = completed(state, context)
         if not restored:
             thread = context.thread_id
+            # An expired writer's state is read-only. Never copy a partial exchange.
+            history = compact([] if previous else state.values.get("messages", []), context)
+            context = replace(
+                context,
+                earlier_chats=history.earlier_chats,
+                earlier_delay_requests=history.earlier_delay_requests,
+            )
             # Stable message IDs prevent duplicate customer turns on replay.
             # No identity, ownership or private notes come from customer text.
             if context.options:
@@ -267,14 +300,18 @@ class OttoPlanner:
                 id=marker(context),
                 response_metadata={
                     **self.run_metadata,
+                    "scope": scope(context),
                     "operational": bool(context.options),
+                    "delay_request": context.scheduling,
+                    "earlier_chats": context.earlier_chats,
+                    "earlier_delay_requests": context.earlier_delay_requests,
                     "skill": select(context).name,
                 },
             )
             # Synchronous durability waits for each step's checkpoint before
             # the next node runs. The SQL commit still belongs to the worker.
             await self.graph.ainvoke(
-                {"messages": [user]}, current, context=context, durability="sync"
+                {"messages": [*history.messages, user]}, current, context=context, durability="sync"
             )
             state = await self.graph.aget_state(current)
         if not completed(state, context):
@@ -295,6 +332,9 @@ class OttoPlanner:
                 **run["model_settings"],
                 "skill": run.get("skill", "legacy"),
                 "decision": history[-1].name,
+                "compacted_turns": run.get("earlier_chats", 0)
+                + run.get("earlier_delay_requests", 0),
+                "active_turns": sum(isinstance(m, HumanMessage) for m in history),
             },
             versions=run["versions"],
             returned_model=latest.get("model_name"),

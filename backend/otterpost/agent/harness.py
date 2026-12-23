@@ -44,6 +44,9 @@ class RunContext:
     case: Investigation = field(repr=False)
     messages: tuple[CustomerMessage | OperationalEvent, ...] = field(repr=False)
     options: Options | None = None
+    assignment: int = 1
+    earlier_chats: int = 0
+    earlier_delay_requests: int = 0
 
     def __post_init__(self) -> None:
         if not self.case.otto_assigned:

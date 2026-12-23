@@ -12,7 +12,7 @@ def test_receipt_identity_is_checked():
     command = Command(action="send", request_id=uuid4(), expected_version=4, generation=3)
 
     def handle(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/api/v1/cases/OP-1047/actions"
+        assert request.url.path == "/internal/cases/OP-1047/actions"
         assert Command.model_validate_json(request.content) == command
         return httpx.Response(
             200,

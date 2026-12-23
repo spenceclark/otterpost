@@ -3,35 +3,18 @@ using Xunit;
 
 public class DispatchTests
 {
-    [Fact]
-    public void FeedbackRequiresALocalDecisionAndNeverAcceptsATraceOverride()
+    [Theory]
+    [InlineData("approve")]
+    [InlineData("release_sms")]
+    public void ServiceRightsCannotGrantStaffPowers(string action)
     {
-        var input = new Input(Guid.NewGuid(), "feedback", DecisionSequence: 4, Rating: "helpful");
-        Assert.True(DispatchPolicy.ValidFeedback(input));
-        Assert.True(DispatchPolicy.ValidFeedback(input with { Rating = "needs_review" }));
-        Assert.False(DispatchPolicy.ValidFeedback(input with { TraceId = Guid.NewGuid() }));
-        Assert.False(DispatchPolicy.ValidFeedback(input with { Rating = "free-form comment" }));
-        Assert.False(DispatchPolicy.ValidFeedback(input with { DecisionSequence = 0 }));
-        Assert.False(DispatchPolicy.ValidFeedback(input with { DecisionSequence = null }));
-    }
-
-    [Fact]
-    public void AddedFeedbackFieldsLeaveOldReceiptHashesStable()
-    {
-        var request = new Input(Guid.NewGuid(), "reply", 3, "I’m checking.");
-        var oldPayload = JsonSerializer.Serialize(new
-        {
-            request.RequestId, request.Action, request.ExpectedVersion, request.Body,
-            request.DueAt, request.EvidenceId, request.Slot, request.ApprovalId,
-            request.TraceId, request.Events, request.Generation, request.InterruptId
-        }, Wire.Json);
-        Assert.Equal(oldPayload, JsonSerializer.Serialize(request, Wire.Json));
+        Assert.False(Desk.Allowed(new Actor(Guid.NewGuid(), Guid.NewGuid(), "Depot", "service", [action]), action));
     }
 
     [Fact]
     public void DisputeRequiresResolvedDeliveryProofAndStaffOwnershipToClose()
     {
-        var p = new Parcel { Owner = "otto", ResolvedAt = DateTime.UtcNow };
+        var p = new Parcel { Owner = "service-a", ResolvedAt = DateTime.UtcNow };
         Assert.False(DispatchPolicy.CanChangeDispute(p, true));
         p.DeliveredAt = p.ResolvedAt;
         Assert.True(DispatchPolicy.CanChangeDispute(p, true));

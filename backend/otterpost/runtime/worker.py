@@ -21,6 +21,7 @@ from otterpost.runtime.batches import LEASE, Work, claim, renew
 from otterpost.runtime.commit import finish, stage
 from otterpost.runtime.operations import options_for
 from otterpost.runtime.reviews import decision, latest, schedule_review
+from otterpost.runtime.timers import check_due
 
 type Pool = AsyncConnectionPool[Connection]
 logger = logging.getLogger(__name__)
@@ -58,7 +59,9 @@ class Workers:
                 pass
 
     async def reviews(self, name: str) -> None:
-        for item in await self.platform.eligible():
+        items = await self.platform.eligible()
+        await check_due(self.pool, self.platform, items)
+        for item in items:
             async with self.pool.connection() as db:
                 await schedule_review(db, item)
 
@@ -101,7 +104,7 @@ class Workers:
                 or str(p.evidence_id) != e["payload"].get("evidence_id")
             ):
                 return None, None
-            # The platform carries the opaque proposal thread and interrupt
+            # The BFF carries the opaque proposal thread and interrupt
             # together. Never send ordinary chat into a parked proposal.
             handle = e["payload"].get("interrupt_id")
             thread = UUID(handle.split(":")[0]) if handle else work.batch_id
@@ -246,13 +249,38 @@ class Workers:
                         and work.key.case_id == current.case_id
                         and work.key.workspace_id == current.workspace_id
                     ):
-                        peer_status = (
-                            current.parcel.scan_status if current.parcel.fresh else "unknown"
-                        )
+                        parcel = current.parcel
+                        reliable = parcel.fresh and not parcel.tracking_uncertain
+                        peer_status = {
+                            "scan": parcel.scan_status if reliable else "unknown",
+                            "as_of": parcel.clock_at.isoformat(),
+                        }
+                        if reliable:
+                            if parcel.scan_at:
+                                peer_status["observed_at"] = parcel.scan_at.isoformat()
+                            if parcel.scan_status == "out_for_delivery":
+                                peer_status["estimated_delivery_at"] = parcel.eta.isoformat()
+                            if parcel.status == "scheduled" and parcel.due_at:
+                                peer_status["next_review_at"] = parcel.due_at.isoformat()
                         outcome = "committed"
                     async with self.pool.connection() as db:
                         await finish(db, work, outcome, peer_status=peer_status)
                     return
+                p = current.parcel
+                # Case-local observations survive thread rollover, never a new assignment.
+                async with self.pool.connection() as db:
+                    notes = await (
+                        await db.execute(
+                            """SELECT body FROM otto.case_notes n WHERE workspace_id=%s AND case_id=%s
+                       AND assignment=%s AND (expires_at IS NULL OR expires_at>%s)
+                       AND NOT EXISTS(SELECT FROM otto.case_notes c WHERE c.supersedes=n.id)
+                       ORDER BY created_at DESC LIMIT 3""",
+                            (*work.ids[:2], current.assignment, p.clock_at),
+                        )
+                    ).fetchall()
+                p = p.model_copy(update={"private_notes": tuple(n["body"] for n in notes)})
+
+                current = current.model_copy(update={"parcel": p})
                 cmd, execution = await self.decide(work, current, name)
                 if cmd:
                     async with self.pool.connection() as db:

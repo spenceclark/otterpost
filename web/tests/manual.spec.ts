@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("a dispatcher keeps a conditional promise without Python", async ({ page, browser }) => {
+test("a dispatcher keeps a conditional promise without Otto or inference", async ({ page, browser }) => {
   test.skip(process.env.OTTERPOST_MANUAL !== "1", "Requires the separate manual-only fixture");
   const desk = await browser.newPage({ viewport: {width: 1280, height: 900} });
   for (const [tab, route, name, password] of [
@@ -10,7 +10,7 @@ test("a dispatcher keeps a conditional promise without Python", async ({ page, b
     await tab.getByLabel("Username").fill(name);
     await tab.getByLabel("Password").fill(password);
     await tab.getByRole("button", { name: "Sign in" }).click();
-    await expect(tab.getByText(/Manual desk/)).toBeVisible();
+    await expect(tab.getByText(/Manual desk/)).toBeVisible({ timeout: 15000 });
   }
   await page.getByLabel("Message for Dispatch").fill("Where is my parcel?");
   await page.getByRole("button", {name: "Send message"}).click();

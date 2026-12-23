@@ -1,10 +1,8 @@
 """Private HTTP subscriber. A successful response means the inbox commit finished."""
 
 import asyncio
-import os
 import re
 from contextlib import asynccontextmanager
-from pathlib import Path
 from secrets import compare_digest
 from uuid import UUID
 
@@ -20,26 +18,35 @@ from otterpost.adapters.platform import Event, Platform
 from otterpost.adapters.postgres import Connection
 from otterpost.agent.langchain.models import AgentSettings
 from otterpost.agent.langchain.planner import open_planner
-from otterpost.api.peer import router
+from otterpost.api import a2a_status, peer
+from otterpost.hosting import database, secret, select_runtime_schema, validate_hosted
 from otterpost.runtime.reviews import accept
 from otterpost.runtime.worker import Workers
 
 
-def token(name: str, directory: str = "/keys") -> str:
-    return "Bearer " + (Path(directory) / name).read_text().strip()
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    dsn = os.environ["OTTO_DSN"]
+    validate_hosted()
+    dsn = database("OTTO_DSN", "otto_app")
+    worker = secret("WORKER_TOKEN", "/keys/service")
+    events = secret("EVENT_TOKEN", "/keys/events")
+    refund = secret("REFUND_TOKEN", "/peer/refund")
+    if len({worker, events, refund}) != 3:
+        raise ValueError("Overlapping worker credentials")
     async with (
         AsyncConnectionPool[Connection](
-            dsn, open=False, min_size=1, max_size=5, timeout=3, kwargs={"row_factory": dict_row}
+            dsn,
+            open=False,
+            min_size=1,
+            max_size=5,
+            timeout=3,
+            kwargs={"row_factory": dict_row},
+            configure=select_runtime_schema,
         ) as pool,
         open_planner(dsn, AgentSettings(), pool) as planner,
         httpx.AsyncClient(
-            base_url="http://backend:8080",
-            headers={"Authorization": token("service")},
+            base_url="http://bff:8000",
+            headers={"Authorization": "Bearer " + worker},
             trust_env=False,
             timeout=5,
         ) as http,
@@ -49,8 +56,8 @@ async def lifespan(app: FastAPI):
         app.state.planner = planner
         workers = Workers(pool, planner, Platform(http))
         app.state.workers = workers
-        app.state.auth = token("events")
-        app.state.refund_auth = await asyncio.to_thread(token, "refund", "/peer")
+        app.state.auth = "Bearer " + events
+        app.state.refund_auth = "Bearer " + refund
         tasks.create_task(workers.run())
         try:
             yield
@@ -59,7 +66,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-app.include_router(router)
+app.include_router(peer.router)
+app.include_router(a2a_status.router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -83,7 +91,8 @@ async def ready() -> dict[str, bool]:
     if not app.state.workers.ready():
         raise HTTPException(503)
     async with app.state.pool.connection() as db:
-        await db.execute("SELECT 1 FROM otto.inbox LIMIT 0")
+        if not await (await db.execute("SELECT 1 FROM otto.migrations WHERE version=3")).fetchone():
+            raise HTTPException(503)
     return {"ready": True}
 
 

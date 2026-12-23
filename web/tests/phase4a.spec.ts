@@ -109,7 +109,7 @@ test("Dispatch release and carrier receipts with intercepted API responses", asy
     if (path.endsWith("/parcels/OP-1047")) return route.fulfill({ json: {
       customer_name: "Alex", reference: "OP-1047", timeline: [], owner: "otto",
       clock_at: "2026-12-01T18:30:00Z", eta: "2026-12-01T18:00:00Z", scan_status: "out_for_delivery",
-      sms_mode: "live", sms_contact: "•••• 1047", sms_consent: true, sms_opted_out: false,
+      automation_enabled: true, sms_mode: "live", sms_contact: "•••• 1047", sms_consent: true, sms_opted_out: false,
       can_release_sms: allowed, generation: 4, control_version: 17, sms_status: status,
       status: status === "pending" ? "queued" : "sent",
     } });
@@ -117,6 +117,8 @@ test("Dispatch release and carrier receipts with intercepted API responses", asy
   });
   await page.goto("/dispatch");
   await expect(page.getByText("Delay text pending")).toBeVisible();
+  await expect(page.getByText("Demo controls")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Replay case events" })).toHaveCount(0);
   const review = page.getByRole("button", { name: "Review live SMS" });
   await expect(review).toHaveCount(0);
   allowed = true;

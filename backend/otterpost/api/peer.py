@@ -1,6 +1,8 @@
-"""One local refund-desk grant. This fixture exercises peer intake before SDK integration."""
+"""Durable grant, admission and retrieval shared by the peer and A2A bindings."""
 
+from datetime import datetime
 from secrets import compare_digest
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import httpx
@@ -19,13 +21,26 @@ class StatusRequest(Contract):
     message_id: UUID
 
 
-async def grant(request: Request, reference: str) -> Eligible:
+class StatusEvidence(Contract):
+    scan: Literal["out_for_delivery", "attempt_failed", "unknown"]
+    as_of: datetime
+    observed_at: datetime | None = None
+    estimated_delivery_at: datetime | None = None
+    next_review_at: datetime | None = None
+
+
+def authenticate(request: Request) -> None:
     # The authenticated fixture has a fixed grant. Never accept peer IDs, actor
     # claims or a list of requested fields from the caller.
-    if not compare_digest(
-        request.headers.get("authorization", "").encode(), request.app.state.refund_auth.encode()
+    credentials = request.headers.getlist("authorization")
+    if len(credentials) != 1 or not compare_digest(
+        credentials[0].encode(), request.app.state.refund_auth.encode()
     ):
-        raise HTTPException(401)
+        raise HTTPException(401, headers={"WWW-Authenticate": "Bearer"})
+
+
+async def grant(request: Request, reference: str) -> Eligible:
+    authenticate(request)
     if reference != REFERENCE:
         raise HTTPException(404)
     workers: Workers = request.app.state.workers
@@ -40,6 +55,13 @@ async def grant(request: Request, reference: str) -> Eligible:
 
 @router.post("", status_code=202)
 async def submit(request: Request, message: StatusRequest) -> dict[str, UUID]:
+    task_id, _, _ = await admit(request, message)
+    return {"task_id": task_id}
+
+
+async def admit(
+    request: Request, message: StatusRequest
+) -> tuple[UUID, str, StatusEvidence | None]:
     case = await grant(request, message.reference)
     workers: Workers = request.app.state.workers
     async with workers.pool.connection() as db:
@@ -66,24 +88,31 @@ async def submit(request: Request, message: StatusRequest) -> dict[str, UUID]:
         )
         row = await (
             await db.execute(
-                """SELECT id FROM otto.inbox WHERE workspace_id=%s AND case_id=%s
+                """SELECT id,status,payload,occurred_at FROM otto.inbox WHERE workspace_id=%s AND case_id=%s
                AND source='refund-desk' AND external_id=%s AND assignment=%s""",
                 (case.workspace_id, case.case_id, message.message_id, case.assignment),
             )
         ).fetchone()
         if not row:
             raise HTTPException(409)
-        return {"task_id": row["id"]}
+        return row["id"], *project(row)
 
 
 @router.get("/{task_id}")
 async def result(request: Request, task_id: UUID) -> dict[str, str]:
+    status, evidence = await lookup(request, task_id)
+    if evidence:
+        return {"status": status, "scan": evidence.scan}
+    return {"status": status}
+
+
+async def lookup(request: Request, task_id: UUID) -> tuple[str, StatusEvidence | None]:
     case = await grant(request, REFERENCE)
     workers: Workers = request.app.state.workers
     async with workers.pool.connection() as db:
         row = await (
             await db.execute(
-                """SELECT status,payload->>'scan' AS scan FROM otto.inbox
+                """SELECT status,payload,occurred_at FROM otto.inbox
                WHERE workspace_id=%s AND case_id=%s AND assignment=%s AND id=%s
                AND source='refund-desk' AND event_type='peer.status_requested'""",
                 (case.workspace_id, case.case_id, case.assignment, task_id),
@@ -91,6 +120,14 @@ async def result(request: Request, task_id: UUID) -> dict[str, str]:
         ).fetchone()
     if not row:
         raise HTTPException(404)
+    return project(row)
+
+
+def project(row: dict[str, Any]) -> tuple[str, StatusEvidence | None]:
     if row["status"] == "processed":
-        return {"status": "completed", "scan": row["scan"]}
-    return {"status": "pending" if row["status"] in ("pending", "claimed") else "unavailable"}
+        # Older fixture rows only have a scan and the admission instant.
+        payload = row["payload"]
+        if "as_of" not in payload:
+            return "completed", StatusEvidence(scan=payload["scan"], as_of=row["occurred_at"])
+        return "completed", StatusEvidence.model_validate(payload)
+    return ("pending" if row["status"] in ("pending", "claimed") else "unavailable"), None

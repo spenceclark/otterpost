@@ -65,6 +65,11 @@ def get_case(runtime: ToolRuntime[RunContext]) -> dict[str, object]:
         "skill": skill.name,
         "guidance": skill.guidance,
         "trigger": context.messages[0].event_type,
+        "earlier_chats": context.earlier_chats,
+        "earlier_delay_requests": context.earlier_delay_requests,
+        "sms_consent": context.case.sms_consent,
+        "commitment_status": context.case.status,
+        "verified_access": options.verified_access if options else context.case.verified_access,
         "eta": facts.eta.isoformat(),
         "now": facts.clock_at.isoformat(),
         "late": facts.clock_at >= facts.eta,
@@ -85,7 +90,6 @@ def get_case(runtime: ToolRuntime[RunContext]) -> dict[str, object]:
         **(
             {
                 "tracking_fresh": options.fresh,
-                "verified_access": options.verified_access,
                 "delivery_options": options.slots,
                 "allowed_reasons": options.reasons,
             }

@@ -13,14 +13,23 @@ from psycopg_pool import AsyncConnectionPool
 
 # The saver issues unqualified SQL. Neither connection may resolve names in
 # public or in the schema containing authoritative parcel records.
-OPTIONS = "-csearch_path=checkpoints"
+
+
+async def select_schema(db: AsyncConnection[DictRow]) -> None:
+    # Some session poolers silently discard startup options. Set the path on
+    # every physical connection, including the first migration connection.
+    await db.execute("SET search_path TO checkpoints")
+    row = await (await db.execute("SELECT current_schema() AS active")).fetchone()
+    if not row or row["active"] != "checkpoints":
+        raise RuntimeError("Checkpoint schema unavailable")
 
 
 async def setup() -> None:
     """Compose runs this entry point with the migration role before starting the API."""
     async with await AsyncConnection[DictRow].connect(
-        os.environ["OTTO_DSN"], autocommit=True, row_factory=dict_row, options=OPTIONS
+        os.environ["OTTO_DSN"], autocommit=True, row_factory=dict_row
     ) as db:
+        await select_schema(db)
         # Saver migrations include concurrent index builds, hence autocommit.
         # A session lock still serialises overlapping migration containers.
         await db.execute("SELECT pg_advisory_lock(1048)")
@@ -40,7 +49,8 @@ async def open_saver(dsn: str) -> AsyncIterator[AsyncPostgresSaver]:
         min_size=1,
         max_size=2,
         open=False,
-        kwargs={"options": OPTIONS, "autocommit": True, "row_factory": dict_row},
+        kwargs={"autocommit": True, "row_factory": dict_row},
+        configure=select_schema,
     ) as pool:
         async with pool.connection() as db:
             await db.execute("SELECT 1 FROM checkpoints LIMIT 0")

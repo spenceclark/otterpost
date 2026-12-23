@@ -65,18 +65,22 @@ def test_dispatch_feedback(client: Actors) -> None:
     [rated] = [item for item in updated["timeline"] if item.get("rating")]
     assert rated["sequence"] == decision["sequence"] and not rated["can_rate"]
     assert rated["rating"] == "needs_review"
+    assert rated["replay"] == {"schema": 1, "decision": "schedule"}
+    assert not any("replay" in row for row in snapshot["timeline"])
     assert sum(note in row["body"] for row in updated["timeline"]) == 1
     assert note not in str(snapshot)
 
     command(client, "replay").raise_for_status()
-    expect_sql("SELECT count(*) FROM otterpost.events WHERE acknowledged_at IS NULL", "0")
+    expect_sql("SELECT count(*) FROM otterpost.deliveries WHERE acknowledged_at IS NULL", "0")
     assert sql("SELECT count(*) FROM otto.runs WHERE execution IS NOT NULL") == "1"
     assert receipts() == 0
     if os.getenv("OTTERPOST_TRACE_CHECK") == "1":
         from agent.langchain.hosted import verify_operator_feedback
 
         assert LIVE and decision["trace_id"]
-        payload = sql("SELECT payload FROM otterpost.events WHERE event_type='operator.feedback'")
+        payload = sql(
+            "SELECT envelope->'payload' FROM application.relay WHERE envelope->>'event_type'='operator.feedback'"
+        )
         assert json.loads(payload) == {"trace_id": decision["trace_id"], "rating": "needs_review"}
         assert (
             sql("""SELECT external_id, status, payload FROM otto.inbox
@@ -189,7 +193,7 @@ def test_overdue_call_without_otto(client: Actors) -> None:
     finally:
         compose("up", "-d", "--no-deps", "--wait", "otto")
     command(client, "replay").raise_for_status()
-    expect_sql("SELECT count(*) FROM otterpost.events WHERE acknowledged_at IS NULL", "0")
+    expect_sql("SELECT count(*) FROM otterpost.deliveries WHERE acknowledged_at IS NULL", "0")
     after = client.dispatch.get(DESK).raise_for_status().json()
     assert after["task_escalated_at"] == overdue["task_escalated_at"]
     assert sum("escalated" in row["body"].casefold() for row in after["timeline"]) == 1

@@ -20,7 +20,7 @@ export function SignIn() {
       }
     }}>
       <h1>{dispatch ? "Dispatch" : "My parcel"}</h1>
-      <p>Sign in with your local demo account.</p>
+      <p>Sign in with your OtterPost account.</p>
       <label>Username<input name="username" autoComplete="username" required /></label>
       <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
       {error && <p role="alert">{error}</p>}

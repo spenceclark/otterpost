@@ -1,5 +1,63 @@
 # Migration inventory
 
+## Upgrade and rollback
+
+### Ownership at 4A.1
+
+| Store | History and runtime | Authority |
+| --- | --- | --- |
+| otterpost | 001–007 prototype, 008 first split, 009 Dispatch, 010–011 SMS, 012 generalisation. otterpost_app | Accounts and bearer grants, versioned work, operational notes, audit, signed deliveries, provider outboxes, receipts, STOP and spend. otterpost_partner is limited to tracking feed reads and courier acknowledgements |
+| application | application.sql versions 1–2, portal_app | Session tokens, activity and traces, private ratings, pending approvals, command bindings, relay and attempts |
+| otto and checkpoints | otto.sql and native checkpointer history. otto_setup performs DDL only on checkpoints. otto_app runs the worker | 008 transferred batches and spend. Version 1 journal and inbox, version 2 scoped case notes, version 3 private checks derived from confirmed schedule receipts. No vendor login or application tables |
+
+The standalone installer [vendor/install.sql](../db/vendor/install.sql) uses a PostgreSQL 17 snapshot of the effective vendor schema and records version 12. No agent schema, worker provisioning, subscription or client build is required. Use [service.sql](../db/vendor/service.sql) under the provisioning login for an ordinary service, scope and subscription. The independent [example](../evals/vendor.sql) uses different credentials and rights. The integrated bootstrap preserves the original migrations for upgrades, including the original v7 and v8 paths.
+
+### Fenced cutover from 4A
+
+1. Stop intake and old writers on the intended project. Keep provider callbacks recoverable. Reconcile pending, submitting and uncertain courier and SMS operations by ID with the original providers. Record counts of unacknowledged events, active assignments, deadlines, approval handles, receipts, STOP entries, arm reservations and segments. Disable live submission and retain enrolment. Do not reset the demo.
+2. With the old checkout and the existing Compose project selected, stop otto, backend and partner. Leave db running. Take a private archive using pg_dump -Fc inside db and docker compose cp to a new protected file. Verify the archive in a new database and preserve the original volumes and credentials. Save the old revision and image IDs.
+3. Switch to the matched checkout. Use the same project and worker profile. Prepare a dry run on the **restored copy**. The historical jobs and independent worker setup can commit separately. The cutover transaction rolls back the vendor and application changes when dry_run is defined. Compare the reported totals and inspect all discrepancies before proceeding.
+4. With writers still fenced, run the owner bootstrap once on the intended store. It maps the historic service owner to SERVICE_ID without changing case versions, rotates the cross-service credentials into separate volumes, expires browser sessions, imports traces and private comments before removing their operational copies, transfers outstanding relay rows and approvals, fences worker leases and preserves IDs. Historical operational notes remain staff-only audit entries. The matched worker and application deduplicate by the existing command and event IDs. Retry only a known logical command. Never create a replacement send.
+5. Check all stores, then start the partner and vendor, BFF, checkpoint setup and worker in order. Sign in again. Confirm no overlapping dispatcher, review due work and verify old case links and ratings. Keep real sends disarmed until reconciliation is complete. A previously assigned case needs explicit takeover to become manual. Changing OTTO_ENABLED by itself does not revoke an existing grant. Pause in Dispatch first.
+
+The migration entrypoint already ends in -f. To preview on that copy, use the commands below **before** applying bootstrap. The preview creates local credentials if absent.
+
+```powershell
+docker compose run --rm --no-deps --entrypoint psql migrate -X -h db -U otterpost -d otterpost -v dry_run=1 -f /db/bootstrap.sql
+docker compose run --rm --no-deps migrate /db/bootstrap.sql
+docker compose up --build --wait
+```
+
+**Rollback boundary.** Before the first new write, retain the failed copy, stop every new writer including the relay and partner, then use the verified separate restore with the original 4A images and original secrets. Fence webhooks while changing routing. After any new work, inventory all post-cutover receipts, reservations, unresolved operations, callback and inbound deduplication IDs, opt-outs, ratings and customer updates. Reconcile with providers and replay only verified missing records into an isolated recovery store. If any effect or assignment cannot be represented safely, keep dispatch disabled and repair forward. Never overwrite newer receipts with an old archive or retry ambiguous submissions. The automated drill tests transaction rollback before reopening traffic. It does not demonstrate a reverse production cutover.
+
+**Previously scheduled checks.** Agent migration 3 backfills complete v12 schedule receipts. Historic 4A receipts lack a reliable assignment and obligation tuple. Keep the full subscription for outstanding old cases or have Dispatch take them over. Verify each public commitment before changing event exclusions. No second public promise is created to fill that gap.
+
+### Disposable upgrade rehearsals
+
+Each upgrade requires an unused project. The v7 drill preserves a pending deadline and three threads. The v8 drill adds a pre-existing open access task and compares its ID, case, status and deadline after cutover. The schema 11 drill seeds a decision, private rating, pending receipt, commitment, approval, historical note, tombstone, opt-out and spent arm. It checks rollback then re-applies the transfer and verifies role boundaries.
+
+```powershell
+$env:OTTO_ENABLED="true"
+docker compose -p otterpost_old7_check up --wait db
+docker compose -p otterpost_old7_check run --rm --no-deps migrate /db/rehearse.sql
+docker compose -p otterpost_old8_check up --wait db
+docker compose -p otterpost_old8_check run --rm --no-deps migrate /db/rehearse-8.sql
+docker compose -p otterpost_old11_check up --wait db
+docker compose -p otterpost_old11_check run --rm --no-deps migrate /db/rehearse-11.sql
+
+# With the image from the README, check the prior decision using real sessions.
+$env:COMPOSE_FILE="compose.yaml;compose.frozen.yaml"
+$env:COMPOSE_PROJECT_NAME="otterpost_old11_check"
+$env:OTTERPOST_PORT="18476"
+docker compose up --build --wait bff
+uv run python evals/historical_probe.py
+docker compose down
+```
+
+## Historical inventory through 4A
+
+The remaining inventory records earlier transitions. Use the procedure above for 4A.1.
+
 The independent platform is an experiment built alongside Otto. Baseline commit 3a5455c includes the 2B implementation and the relocated product brief. See the [legacy OpenAPI capture](phase2b-openapi.json), [spec](otterpost-spec.md) and [runbook](../README.md). Paths below refer to that baseline in Git.
 
 | Feature and previous code | Characterisation | Target owner and action |
@@ -13,13 +71,13 @@ The independent platform is an experiment built alongside Otto. Baseline commit 
 | api/main, runtime/commit and operational SQL inside Python | replacement and recovery probes | **retire after parity** with .NET handlers and local command journal |
 | db/migrations/001–007, accounts and seed | seeded references, versions, receipts and threads | **keep** SQL lineage and IDs. Move agent tables without cross-store constraints |
 | Staff replies, conditional promises, takeover, depot findings and bookings | manual UI, service contract and outage drills | Platform **port** shared effects, add missing staff operations |
-| Live Twilio, signed inbound routing, A2A, governed learning, hosted rollout | longer walkthrough | **planned** after the split |
+| Live Twilio, signed inbound routing, A2A, governed learning, hosted rollout | longer walkthrough | See the [carrier rehearsal](sms.md#verified-carrier-rehearsal) and [4B staging rehearsal](hosting.md). Permanent hosting and learning remain deferred |
 
 The old API exposed session, snapshot, queue, trace, command, note, message, webhook, SSE and health routes. The session supplied model mode, name, role, CSRF and references. Snapshots included parcel facts, control version, pending count and audience-filtered entries. Writes returned request and receipt IDs. SSE used snapshot, timeline, clock and expired with account-specific numeric positions. OP-1047 started at sequence 1 on 21 Dec 2026 at 14:00 UTC with the shared Depot entry “Your parcel is back out for delivery after yesterday’s delay.”
 
 ## Evidence from the split
 
-A separate [HTTP refund fixture](contract.md#refund-desk-fixture) exercises peer intake. The port, wrappers and retirement above are complete for the 2B features. The Python portal handlers, simulated courier host, tracking worker, operational SQL and public timer were removed. The [contract comparison](contract.md) separates manual functionality from Otto-specific changes. There was no independent legacy vendor API.
+A separate [A2A refund fixture](contract.md#refund-desk-fixture) exercises peer intake. The port, wrappers and retirement above are complete for the 2B features. The Python portal handlers, simulated courier host, tracking worker, operational SQL and public timer were removed. The [contract comparison](contract.md) separates manual functionality from Otto-specific changes. There was no independent legacy vendor API.
 
 | Check | Before | After |
 | --- | --- | --- |
@@ -44,7 +102,7 @@ The same platform action recorded “I’ll check again at 18:30 and text you if
 
 In the outage drill, Robin took over and replied while Python was stopped. Delivery at 18:29 cancelled the check. The clock passed 18:30. After restart and two replays there was one original request in the inbox, zero simulated texts and ownership remained with the operator. A separate overdue drill left the parcel undelivered and the work visible to staff.
 
-## Upgrade and rollback
+## Historical upgrade through 4A
 
 [010](../db/migrations/010_sms.sql) retains existing outbox generations as simulated and adds notification IDs, provider receipts and a separate spend ledger. [011](../db/migrations/011_inbound.sql) adds inbound deduplication, pending replies and account opt-outs. The matched platform requires schema 11. Keep outbound disabled during migration. Existing simulator consent cannot authorise the new channel.
 
@@ -95,7 +153,7 @@ Invoke-RestMethod http://127.0.0.1:8000/health/ready
 
 Compare the saved totals again before reopening traffic. The owner job runs [local.sql](../db/local.sql) then [otto.sql](../db/otto.sql) and creates two private credentials in the keys volume. Only the platform and Otto mount these read-only. An independent peer volume contains the refund fixture token. The partner starts after migration. The platform starts after the partner. The optional Python service also waits for checkpoint setup. Starting in manual mode deliberately transfers unresolved automated cases to staff and advances their versions. Explicit handback is then required.
 
-**Recovery.** Keep one platform dispatcher active. Stop or replace Otto with the [scene commands](../README.md#3-pull-the-plug). Staff can take over at any time. Check the due queue, pending events and timeline before replay. For a lost command response retry the identical request ID and body. For an ambiguous courier response the platform looks up the booking ID. If marked uncertain, staff must check the provider record before arranging another delivery. Never resubmit with a fresh key just to clear a timeout.
+**Recovery.** Keep one platform dispatcher active. Stop or replace Otto with the [scene commands](../README.md#2-what-happens-when-otto-goes-away). Staff can take over at any time. Check the due queue, pending events and timeline before replay. For a lost command response retry the identical request ID and body. For an ambiguous courier response the platform looks up the booking ID. If marked uncertain, staff must check the provider record before arranging another delivery. Never resubmit with a fresh key just to clear a timeout.
 
 **Rollback.** Fence both new applications and the partner, retain the upgraded volume and export any post-cutover receipts and customer updates. Restore the v7 archive into a **new** database. The following assumes the backup name above and a free project name.
 
@@ -114,6 +172,4 @@ A separate restore of the main archive returned version 7, three accounts and th
 
 ## Hosted deployment plan
 
-DigitalOcean App Platform and Supabase Postgres remain the intended example. This build is local only. It deliberately guards the demo environment and simulated SMS. Before hosting, replace fixture accounts and local credentials, remove public demo controls, enforce HTTPS, review logging and trace redaction, configure protected service addresses and rotate separate HTTP tokens. Keep database schemas private and require verified TLS. Use deployment jobs for the two SQL histories and a checkpoint-only setup login. Supply `OPERATIONS_DSN` to the platform and a separate restricted DSN to the simulator. Give only Otto `OTTO_DSN`, model configuration and tracing keys. Probe each service's own `/health/ready`. Route public traffic only to the platform. Test recovery with a private staging copy first.
-
-Real SMS, live inbound routing and opt-outs, A2A SDK interoperability, reviewed long-term learning, hosted rollout and longer evaluations remain planned. No infrastructure was provisioned and no real text was sent.
+See the [staging runbook](hosting.md) for the dedicated database, non-superuser migration job, checkpoint owner, credential boundaries, TLS and rollback. Phase 4B validates the images locally and in temporary London staging. The [carrier build](sms.md#verified-carrier-rehearsal) remains separate. The existing Supabase database retains the private staging schemas and synthetic records.

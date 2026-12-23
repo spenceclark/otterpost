@@ -1,5 +1,5 @@
 // The platform keeps destinations and provider credentials outside the case,
-// the agent projection and the HTTP payload used by either portal.
+// service projections and user API responses.
 public interface ISmsGateway
 {
     string Mode { get; } // simulated, disabled (inbound only), live

@@ -1,5 +1,11 @@
 \set ON_ERROR_STOP on
 BEGIN;
+\ir settings.sql
+TRUNCATE application.approvals;
+DELETE FROM otto.private_checks WHERE workspace_id='10000000-0000-4000-8000-000000000001';
+DELETE FROM otto.case_notes WHERE workspace_id='10000000-0000-4000-8000-000000000001';
+TRUNCATE application.sessions, application.relay, application.commands, application.activity, application.ratings;
+DELETE FROM otterpost.notes WHERE workspace_id='10000000-0000-4000-8000-000000000001';
 -- Match only this demo's opaque thread IDs, leaving other workspaces alone.
 CREATE TEMP TABLE demo_threads ON COMMIT DROP AS SELECT thread_id::text AS thread_id
 FROM otto.case_sessions WHERE workspace_id = '10000000-0000-4000-8000-000000000001';
@@ -27,4 +33,8 @@ WHERE workspace_id='10000000-0000-4000-8000-000000000001' AND status='pending';
 DELETE FROM otterpost.cases WHERE workspace_id = '10000000-0000-4000-8000-000000000001';
 DELETE FROM otterpost.workspaces WHERE id = '10000000-0000-4000-8000-000000000001';
 \ir seed.sql
+\ir provision.sql
+\if :enabled
+UPDATE cases SET owner=:'principal' WHERE workspace_id='10000000-0000-4000-8000-000000000001';
+\endif
 COMMIT;

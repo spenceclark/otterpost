@@ -1,5 +1,7 @@
 # Two-way SMS
 
+The schema 12 vendor owns all sends, STOP, TwiML, signature verification, one-use grants, spend and provider receipts. FastAPI proxies only the three named provider routes, preserves bytes and forwards the original Twilio signature. The worker holds neither phone credentials nor vendor authority. A delay check may queue a text. Only an authenticated staff release can authorise carrier submission. The offline test uses a provider double. A separate IE1 rehearsal verified real delivery and a reply on 23 December 2026.
+
 ## Local rehearsal
 
 The [base stack](../compose.yaml) uses simulated phones. No Twilio account is required. Start [Otto and Dispatch](../README.md#record-three-scenes) and sign in to each portal in a separate browser profile.
@@ -14,7 +16,8 @@ Start in the repository root in a new PowerShell session. The [test overlay](../
 
 ```powershell
 $env:COMPOSE_PROJECT_NAME = "otterpost_sms_$([guid]::NewGuid().ToString('N'))_check"
-$env:COMPOSE_FILE = "compose.yaml;evals/compose.sms.yaml"
+# Reuse the image built under Record three scenes.
+$env:COMPOSE_FILE = "compose.yaml;compose.frozen.yaml;evals/compose.sms.yaml"
 $env:OTTERPOST_PORT = "18474"
 $env:COMPOSE_PROFILES = "otto"
 $env:OTTO_ENABLED = "true"
@@ -33,31 +36,81 @@ docker compose down --volumes
 
 ## Filming setup
 
-Keep a separate, persistent project and database for the author's opted-in handset. Keep both portals, credentials, demo controls and internal services private. Check [UK registration and number eligibility](https://www.twilio.com/en-us/guidelines/gb/regulatory) and confirm the UK number supports two-way SMS before filming. Keep any real messages synthetic. A reply becomes part of the shared case and can be processed by the configured model.
+The [carrier build](../carrier/Dockerfile) is an explicit vendor enhancement after the 4A.1 freeze. It applies a [small diff](../carrier/vendor.patch) to a copy of the schema 12 sources during the build. The original release, its source hashes and the full and restricted comparison profiles remain unchanged. Use [compose.twilio.yaml](../compose.twilio.yaml) with the base file for this build. Do not add the frozen overlay. The application layer receives no Twilio credentials.
 
-Use `docker compose -f compose.yaml -f compose.twilio.yaml` for **every** operation on this project. The [overlay](../compose.twilio.yaml) selects the filming environment. Start with sending off. Supply secrets to the platform through the server environment. Avoid printing rendered Compose settings.
+The [filming clock](../carrier/FilmingClock.cs) runs inside the single vendor backend under the existing workspace lock. In filming mode with live SMS enabled, the clock advances five fictional minutes per elapsed second toward the next eligible scheduled check. It pauses without a scheduled check and stops at the deadline. A restart resumes from persisted workspace time. The earlier of the tracking poll and the due event can vary. The regular evidence and release checks still apply. UTC spend uses the database's real clock. No fixture or manual clock route is enabled. The filming overlay uses the scripted planner with tracing off.
+
+### Private settings
+
+Use the ignored `.env.twilio.local` file in the repository root. Keep it private and avoid printing rendered Compose settings or container environments. Enter one setting per line with no spaces around `=`. Use a dedicated two-way UK number with its messaging region set to IE1. Check [UK number eligibility](https://www.twilio.com/en-us/guidelines/gb/regulatory) and [Twilio's IE1 setup](https://www.twilio.com/docs/global-infrastructure/messaging-api-with-twilio-regions). Use only an opted-in handset and synthetic text. Messages become part of the shared case.
 
 | Setting | Purpose |
 | --- | --- |
-| `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` | Dedicated account and signing credential |
-| `TWILIO_PUBLIC_ORIGIN` | Public HTTPS origin with no path, query or fragment |
-| `TWILIO_FROM_NUMBER` | Two-way UK number in international format beginning +44 |
-| `LIVE_SMS_ALLOWLIST` | Exactly one opted-in handset in E.164 format |
-| `TWILIO_CUSTOMER` | One demo customer, `alex` or `sam` |
-| `LIVE_SMS_ENABLED` | Defaults to `false`. Inbound messages and callbacks still work. |
-| `LIVE_SMS_ARM_ID` | A new UUID for one authorised submission across restarts |
-| `SMS_DAILY_SEGMENT_LIMIT` | Defaults to 1. Allowed range 1–10 per UTC day across this database. |
+| `TWILIO_ACCOUNT_SID` | Account identifier beginning AC |
+| `TWILIO_AUTH_TOKEN` | IE1 Auth Token used to verify webhook signatures and bind enrolment |
+| `TWILIO_API_KEY_SID` and `TWILIO_API_KEY_SECRET` | IE1 SK key pair for outbound requests to `api.dublin.ie1.twilio.com` |
+| `TWILIO_FROM_NUMBER` | Purchased two-way UK number |
+| `LIVE_SMS_ALLOWLIST` | One distinct enrolled UK handset |
+| `TWILIO_CUSTOMER` | One demo customer, `alex` for the single-case rehearsal or `sam` for case selection |
+| `LIVE_SMS_ENABLED` and `LIVE_SMS_ARM_ID` | Keep false and blank in the file. Authorise a single release in a dedicated shell only. |
+| `SMS_DAILY_SEGMENT_LIMIT` | Leave at 1 across the persistent filming database |
+| `TWILIO_PUBLIC_ORIGIN` | HTTPS origin with no path, query or fragment. Set for the current tunnel in the shell. |
 
-Publish only the following POST routes behind HTTPS. Forward the paths and original form parameters intact, use an allowed internal Host such as `backend` and preserve `X-Twilio-Signature`. The platform [validates the signature](https://www.twilio.com/docs/usage/webhooks/webhooks-security) with the Twilio SDK against the configured public URL. It ignores forwarded host headers.
+### Temporary ingress
+
+In a fresh PowerShell session at the repository root, load [filming.ps1](../carrier/filming.ps1). It selects the persistent `otterpost_ie1_film` project, sets the portal to loopback port 18593 and normalises a missing + before 44 in memory. It does not edit the file. Keep this shell separate from all tests. Do not run reset scripts or remove this project's volumes.
+
+The next block opens a temporary [Cloudflare Quick Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/) to the [route filter](../carrier/nginx.conf). Use it only for an approved live rehearsal. Keep both portals local.
+
+```powershell
+. ./carrier/filming.ps1
+docker compose up -d --no-deps hooks tunnel
+docker compose logs tunnel
+```
+
+Once the tunnel has registered, copy its current HTTPS origin from the log. Replace the placeholder below. A new tunnel can change the origin, so recheck the backend and the provider configuration together.
+
+```powershell
+$env:TWILIO_PUBLIC_ORIGIN = "https://REPLACE-ME.trycloudflare.com"
+docker compose up -d --build --wait --wait-timeout 150
+```
+
+Check that the public root and `/dispatch` return 404 and an unsigned POST to `/hooks/twilio/inbound` returns 403. In the IE1 number settings, record the previous SMS configuration. Use a dedicated number with no existing SMS application, webhook or fallback. Set the incoming webhook to the current origin plus `/hooks/twilio/inbound` using POST. Verify it was saved. The local portals are at http://127.0.0.1:18593 and http://127.0.0.1:18593/dispatch.
+
+Publish only the following POST routes behind HTTPS. Route them to the BFF, preserving path, form bytes and `X-Twilio-Signature`. FastAPI uses the internal vendor origin when proxying the request. The platform [validates the signature](https://www.twilio.com/docs/usage/webhooks/webhooks-security) with the Twilio SDK against the configured public URL. It ignores forwarded host headers.
 
 - Configure the number's incoming message webhook as `/hooks/twilio/inbound`. The platform checks the receiving number, account and sender. An unknown sender gets the same empty TwiML as an accepted message. Signed STOP, including the provider opt-out flag, applies across the account. START does not override a stored opt-out.
 - Each submission sets its own `/hooks/twilio/status/{notificationId}` URL. Keep it reachable while receipts are outstanding. The platform checks both numbers and the account and binds the first provider SID to the notification.
 
 ### Release one approved message
 
-When ready for an authorised take, set `LIVE_SMS_ENABLED=true` and a fresh `LIVE_SMS_ARM_ID`, recreate the backend and confirm **Live SMS · real phone**. The customer must opt in for the current enrolment. Changes to the account, number, customer or signing credential invalidate prior consent. Advance to the promised check. This can queue work. Dispatch must review the case and masked destination and choose **Review live SMS**, then **Send one live SMS**. CI, replay and integration flags block live startup.
+Only for an authorised new take, check that the handset, sender, hook and remaining segment budget are correct. Arm once in the dedicated shell.
+
+```powershell
+$env:LIVE_SMS_ENABLED = "true"
+$env:LIVE_SMS_ARM_ID = [guid]::NewGuid().ToString("D")
+docker compose up -d --no-deps --force-recreate --wait backend
+```
+
+Reload both portals and confirm **Live SMS · real phone**. The customer must opt in for the current enrolment. Changes to the account, number, customer or signing credential invalidate prior consent. Wait for the supported clock to reach the promised check. This can queue work. Dispatch must review the case and masked destination and choose **Review live SMS**, then **Send one live SMS**. CI, replay and integration flags block live startup.
 
 The only outbound text is a fixed single GSM segment. The platform rechecks assignment, consent, generation, fresh tracking and the UTC limit under the same lock used by cancellations. It consumes the authorisation and reserves spend before contacting Twilio. To disarm, restore `LIVE_SMS_ENABLED=false`, clear the arm and recreate the backend with the same overlay. STOP and disarming cannot recall a submission already in flight.
+
+### Close the rehearsal
+
+Keep the tunnel available until all outstanding callbacks and the expected reply have arrived. Verify the reply in the shared timeline and the response in the portal. Otto does not automatically text back. Disarm even if the outcome is uncertain.
+
+```powershell
+$env:LIVE_SMS_ENABLED = "false"
+$env:LIVE_SMS_ARM_ID = ""
+docker compose up -d --no-deps --force-recreate --wait backend
+```
+
+Restore the original incoming webhook setting in IE1, checking that the current URL is still yours before clearing it. Confirm the saved URL is empty. Run `docker compose down` without volume removal and close the dedicated shell.
+
+### Verified carrier rehearsal
+
+On 23 December 2026 the customer opted in through the local API and the scripted planner scheduled 18:30 London. The vendor clock reached the deadline. Dispatch released one segment using the staff command after tracking became fresh. The outbox recorded queued, sent and delivered. The signed receipt produced one public conversation entry and the parcel stayed open. One handset reply was routed to the correct case, appeared once in both portals and led to a portal response. No paid inference ran. The incoming URL was cleared, sending was disarmed and the temporary stack was removed with the database retained.
 
 ### Recovery
 

@@ -42,7 +42,7 @@ public sealed partial class Desk
             ORDER BY f.due_at,c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED
             """, new { SystemActor.Workspace, SystemActor.Role, SystemActor.Id, simulated = Sms.Mode == "simulated" });
         if (p == null) { await tx.CommitAsync(); return; }
-        p.AutomationEnabled = Enabled && !p.Paused;
+
         if (p.Status == "scheduled")
         {
             var id = await db.ExecuteScalarAsync<Guid>("UPDATE commitments SET fired_at=@ClockAt WHERE workspace_id=@Workspace AND case_id=@Id RETURNING id", p);
@@ -63,8 +63,8 @@ public sealed partial class Desk
                     WHERE workspace_id=@Workspace AND commitment_id=@commitment AND generation=@Generation RETURNING simulated_receipt
                     """, new { p.Workspace, commitment = (Guid)row.commitment_id, p.Generation });
                 await db.ExecuteAsync("UPDATE commitments SET status='sent' WHERE workspace_id=@Workspace AND case_id=@Id", p);
-                await Record(p, "Simulated SMS", row.body, false, null, p.PromiseTrace);
-                if (p.PromiseTrace != null) await Event(p, "sms.receipt", SystemActor, id, new { trace_id = p.PromiseTrace });
+                await Record(p, "Simulated SMS", row.body, false, p.PromiseOperation);
+                await Event(p, "sms.receipt", SystemActor, id, new { operation_id = p.PromiseOperation });
             }
             else
             {
@@ -78,7 +78,7 @@ public sealed partial class Desk
         await tx.CommitAsync();
     }
 
-    const string Partner = "http://partner:8080";
+    string Partner => config["COURIER_URL"] ?? throw new InvalidOperationException("Courier URL required.");
     public async Task Poll()
     {
         var row = await db.QueryFirstOrDefaultAsync("""
@@ -145,11 +145,11 @@ public sealed partial class Desk
               JOIN workspaces w ON w.id=c.workspace_id LEFT JOIN tasks t ON t.id=b.approval_id
               WHERE b.status IN ('pending','submitting') AND (b.status='submitting' OR
                 (c.resolved_at IS NULL AND c.review_reason='access' AND
-                (NOT b.automated OR (@Enabled AND NOT w.paused AND c.owner='otto' AND b.assignment=c.assignment)) AND
+                (NOT b.automated OR (EXISTS(SELECT FROM accounts a WHERE a.workspace_id=c.workspace_id AND a.id::text=c.owner AND NOT a.suspended AND 'book'=ANY(a.permissions)) AND b.assignment=c.assignment)) AND
                 (b.approval_id IS NULL OR (t.status='used' AND t.expires_at>w.clock_at AND t.slot=b.slot))))
               ORDER BY b.due_at LIMIT 1 FOR UPDATE OF b,c SKIP LOCKED)
             UPDATE bookings b SET status='submitting' FROM due WHERE b.id=due.id RETURNING b.*,due.reference,due.status AS prior
-            """, new { Enabled });
+            """);
         if (work == null) return;
         using var client = clients.CreateClient("internal");
         Guid id = work.id;

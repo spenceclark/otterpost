@@ -6,6 +6,7 @@ import sys
 from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import httpx
@@ -13,9 +14,9 @@ from otterpost.adapters.platform import Command, Eligible, Event, Platform
 from otterpost.adapters.postgres import Connection
 from otterpost.adapters.spend import SpendLedger
 from otterpost.agent.harness import BudgetExhausted
-from otterpost.agent.langchain.models import AgentSettings
+from otterpost.agent.langchain.models import AgentSettings, ScriptedChat
 from otterpost.agent.langchain.planner import open_planner
-from otterpost.api.ingress import token
+from otterpost.hosting import secret
 from otterpost.runtime.batches import claim, renew
 from otterpost.runtime.commit import finish, stage
 from otterpost.runtime.reviews import accept, schedule_review
@@ -93,7 +94,7 @@ async def probe(which: str, pool: Pool, client: Platform) -> None:
     current = await client.read(ref)
     p = current.parcel
     assert current.case_id and p.reference == ref and p.customer_name == "Customer"
-    assert "Private sentinel" not in (await client.http.get("/api/v1/cases/" + ref)).text
+    assert "Private sentinel" not in (await client.http.get("/internal/cases/" + ref)).text
     if which == "booking":
         assert current.finding and p.evidence_id and "book" in current.actions
         assert "standard-am" in current.delivery_options
@@ -131,7 +132,7 @@ async def probe(which: str, pool: Pool, client: Platform) -> None:
         # Close the stream without reading the accepted operation. Retry from
         # persisted bytes with the old version after .NET has already committed.
         async with client.http.stream(
-            "POST", f"/api/v1/cases/{ref}/actions", json=cmd.model_dump(mode="json")
+            "POST", f"/internal/cases/{ref}/actions", json=cmd.model_dump(mode="json")
         ) as response:
             assert response.status_code == 202
         async with pool.connection() as db:
@@ -144,7 +145,7 @@ async def probe(which: str, pool: Pool, client: Platform) -> None:
         async with pool.connection() as db:
             await finish(db, work, "committed", original)
         conflict = await client.http.post(
-            "/api/v1/cases/" + ref + "/actions",
+            "/internal/cases/" + ref + "/actions",
             json={**cmd.model_dump(mode="json"), "slot": "premium-am"},
         )
         assert conflict.status_code == 409
@@ -163,7 +164,7 @@ async def probe(which: str, pool: Pool, client: Platform) -> None:
         "sms_stop",
     ):
         denied = await client.http.post(
-            "/api/v1/cases/" + ref + "/actions",
+            "/internal/cases/" + ref + "/actions",
             json={
                 "action": action,
                 "request_id": str(uuid4()),
@@ -175,6 +176,51 @@ async def probe(which: str, pool: Pool, client: Platform) -> None:
     async with open_planner(
         os.environ["OTTO_DSN"], AgentSettings(model_provider="scripted"), pool
     ) as planner:
+        if which == "outage":
+            # The vendor has accepted this request while the ordinary worker
+            # is stopped. Admit its actual event ID before normal relay replay.
+            assert current.request_event
+            async with pool.connection() as db:
+                assert await accept(
+                    db,
+                    Event(
+                        source="platform",
+                        schema_version=1,
+                        event_id=current.request_event,
+                        workspace_id=current.workspace_id,
+                        case_id=current.case_id,
+                        reference=ref,
+                        case_version=p.control_version,
+                        assignment=current.assignment,
+                        event_type="customer.followup_requested",
+                        sequence=1,
+                        occurred_at=p.clock_at,
+                        actor_kind="customer",
+                        actor_id=uuid4(),
+                        causation_id=uuid4(),
+                        correlation_id=current.case_id,
+                        payload={"body": "Text me only if late."},
+                    ),
+                )
+            worker = Workers(pool, planner, client)
+            with patch.object(
+                ScriptedChat, "_agenerate", side_effect=TimeoutError("private sentinel")
+            ) as model:
+                async with asyncio.timeout(25):
+                    while True:
+                        await worker.process("test")
+                        async with pool.connection() as db:
+                            failed = await (
+                                await db.execute(
+                                    "SELECT 1 FROM otto.inbox WHERE id=%s AND status='failed'",
+                                    (current.request_event,),
+                                )
+                            ).fetchone()
+                        if failed:
+                            break
+                        await asyncio.sleep(0.25)
+                assert model.call_count == 3
+            return
         if which == "abandon":
             await check_spend(pool)
             async with pool.connection() as db:
@@ -275,8 +321,8 @@ async def main() -> None:
             kwargs={"row_factory": dict_row},
         ) as pool,
         httpx.AsyncClient(
-            base_url="http://backend:8080",
-            headers={"Authorization": token("service")},
+            base_url="http://bff:8000",
+            headers={"Authorization": "Bearer " + secret("WORKER_TOKEN", "/keys/service")},
             trust_env=False,
         ) as http,
     ):

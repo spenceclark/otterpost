@@ -1,0 +1,81 @@
+{
+  "frozen": "2026-12-23T01:26:51+00:00",
+  "baseline": "61da0bd",
+  "schema": 12,
+  "tag": "otterpost-logistics:12-a1",
+  "local_image_id": "sha256:b32c851f1c33528d673b8ed9bf68046a28d447e37f37dad9679fcdf0ddec91d3",
+  "dll_sha256": "277e2f5be9c4d34009dfdd47af2fe4a6a28d71c481710a04125604b8dd49b258",
+  "configuration": {
+    "standalone": {
+      "service": "Depot desk",
+      "permissions": [
+        "read",
+        "assist",
+        "notes"
+      ],
+      "endpoint": "http://subscriber:9000/events",
+      "fixtures": false
+    },
+    "integrated": {
+      "service": "Otto",
+      "permissions": [
+        "read",
+        "schedule",
+        "reply",
+        "assist",
+        "send",
+        "premium",
+        "book",
+        "notes",
+        "cancel"
+      ],
+      "endpoint": "http://bff:8000/internal/notifications",
+      "full_exclusions": [],
+      "restricted_exclusions": [
+        "followup.due"
+      ],
+      "sms": "simulated",
+      "partner": "http://partner:8080"
+    }
+  },
+  "subscriber_sample": {
+    "case_id": "30000000-0000-4000-8000-000000000001",
+    "payload": {},
+    "actor_id": null,
+    "event_id": "a84c71a1-de5f-4cb5-ae3b-ac3585681ece",
+    "sequence": 10,
+    "reference": "OP-1047",
+    "actor_kind": "platform",
+    "assignment": 2,
+    "event_type": "booking.confirmed",
+    "occurred_at": "2026-12-21T14:00:00+00:00",
+    "case_version": 8,
+    "causation_id": "d5a2b0d3-eb85-495b-a15d-47eceb2fea0d",
+    "workspace_id": "10000000-0000-4000-8000-000000000001",
+    "schema_version": 1
+  },
+  "sha256_lf": {
+    "db/migrations/012_vendor.sql": "4d9415e5cdad3f1e621dac6459b08d988762be5902d2a6a854f2c95581254877",
+    "db/vendor/fixture.sql": "13608a0ac1fa4a97caecfc4c1a02cbcf8d17628c18724827cd160d95d9807f6c",
+    "db/vendor/install.sql": "682e1e849b72979750c75ca9f799e88506c269c4db270575face406cbadc7463",
+    "db/vendor/schema.sql": "0a4eab7287938b6e84ae09e11e084b49292d4cd38ffbd93f09deda348c773463",
+    "db/vendor/service.sql": "0b868dc6d58fef2f843037d9beb55ccf660a494debfd17acf52f4b4cc692186a",
+    "docs/vendor-12-openapi.json": "0d8c6df23a251b6db78d3db710f4dc4265793bd92fe0279c74a7adf0db65ed2f",
+    "platform/.dockerignore": "f377a034367049dfdf9137bc5f1a1e2d49e99a1beaabd9ff9ee5b85628d46d0c",
+    "platform/Actions.cs": "de4e0cc2d089ebde4ac16f10dc19e7d950b72ebfb661f62154b1cb18d1ddfc91",
+    "platform/Assistance.cs": "9459b2df513c6a73b9202830742cf9d80ba12c21242d2f1a0ab5534b17f72808",
+    "platform/Courier.cs": "58be3179ec753e5a676e00285172ec2201e406e6095c90d3aa2a373e3a3fb277",
+    "platform/Desk.cs": "dcd5bac08d784cf50ceab48f7fddf62e54774aa9c704430997cb87e35fde78ab",
+    "platform/Dockerfile": "ef6c032632f07d7e07574520469881ab74be73d013e56d86764642ae5c389ae2",
+    "platform/FollowThrough.cs": "162f76230d9d171e1116b541209dc24f1a5e70d43d6372ecb560d125baf878a8",
+    "platform/Integration.cs": "0e61f0960a30086a66aef1c87ad7fab258c46479427c2287fcb32b53be362d15",
+    "platform/Jobs.cs": "2255b79826262b0f5db58206d57d849fc1f79c2c0bc31c1d02f2eeab5d21f4e8",
+    "platform/OtterPost.csproj": "44a5b6b698a5105f45a50219612bd879315aec3b7131bcb0116d198083ab94b8",
+    "platform/Program.cs": "baf79ecd545dd900a8c8e460106841863f888179e313496b6feda491d9d99f32",
+    "platform/Sessions.cs": "3603240e7ba1f26aca2e6782fca4a89549dcde520f36e2110a36ee40e77bc770",
+    "platform/SmsChannel.cs": "c4df47e3cae4da820be29717f991a737bb6f4a34a55a2116723c09ecf4cbc7fc",
+    "platform/SmsInbound.cs": "29705b283b97fc0c451c4dbed11d09d2aef6f8add4fac9dc405b7b5f8bdabba9",
+    "platform/SmsOutbound.cs": "1513a9751d6011e0fb26fcf1ad889fb372cea34205cef716325cdd1deea47a10",
+    "platform/TwilioGateway.cs": "553d4bcf082b49b74a48ba47058015f250a63cae1c69675c5265a6be8c3dc0ec"
+  }
+}

@@ -1,0 +1,75 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -21,7 +21,30 @@
+ var partner = config["ROLE"] == "partner";
+-if (config["APP_ENV"] is not ("local" or "filming"))
+-    throw new InvalidOperationException("Use the local demo or an isolated filming environment.");
+-var dsn = config["OPERATIONS_DSN"] ?? throw new InvalidOperationException("Missing operational connection");
++// Dedicated hosted staging build. No fixture host or carrier capability.
++if (config["APP_ENV"] != "hosted" || config["FIXTURES"] != "false" ||
++    config["SMS_PROVIDER"] != "simulated" || config["LIVE_SMS_ENABLED"] != "false" ||
++    config["PARTNER_TOKEN"] is not { Length: >= 32 } partnerToken ||
++    (!partner && (config["COURIER_WEBHOOK_SECRET"] is not { Length: >= 32 } ||
++                  config["COURIER_URL"] != "http://partner:8080")))
++    throw new InvalidOperationException("Unsafe hosted configuration.");
++var connection = new NpgsqlConnectionStringBuilder(config["OPERATIONS_DSN"]);
++var role = partner ? "otterpost_partner" : "otterpost_app";
++if (connection.SslMode != SslMode.VerifyFull || connection.Port != 5432 ||
++    string.IsNullOrWhiteSpace(connection.Host) || connection.Username?.Split('.')[0] != role)
++    throw new InvalidOperationException("Require verified PostgreSQL and the assigned role.");
++var cert = Path.GetTempFileName();
++File.WriteAllText(cert, config["DB_CA_PEM"] ?? throw new InvalidOperationException("Missing database CA."));
++connection.RootCertificate = cert;
++connection.MaxPoolSize = 8;
++var dsn = connection.ConnectionString;
+ services.AddDbContext<Accounts>(o => o.UseNpgsql(dsn));
+-services.AddScoped(_ => new NpgsqlConnection(dsn));
++services.AddScoped(_ =>
++{
++    var db = new NpgsqlConnection(dsn);
++    db.StateChange += (_, change) =>
++    {
++        if (change.CurrentState == System.Data.ConnectionState.Open)
++            db.Execute("SET search_path TO otterpost");
++    };
++    return db;
++});
+ services.AddSingleton<ISmsGateway>(s => SmsChannels.Create(config, s.GetRequiredService<IHttpClientFactory>()));
+@@ -33,2 +56,6 @@
+     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
++services.AddHttpClient("partner", c => {
++    c.Timeout = TimeSpan.FromSeconds(3);
++    c.DefaultRequestHeaders.Authorization = new("Bearer", partnerToken);
++}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
+ services.AddHttpClient("internal", c => c.Timeout = TimeSpan.FromSeconds(3))
+@@ -59,2 +86,8 @@
+     ctx.Response.Headers.CacheControl = "no-store";
++    if (partner && ctx.Request.Path != "/health/live" &&
++        !Wire.Equal(ctx.Request.Headers.Authorization.ToString(), "Bearer " + partnerToken))
++    {
++        ctx.Response.StatusCode = 401;
++        return;
++    }
+     try { await next(); }
+--- a/Jobs.cs
++++ b/Jobs.cs
+@@ -35,2 +35,9 @@
+         await Lock();
++        // UTC minute boundaries match the public promise precision. Serialize
++        // with effects, preserve expiry checks and never move time backwards.
++        var tick = await db.ExecuteScalarAsync<DateTime?>("""
++            SELECT date_trunc('minute',clock_timestamp()) FROM workspaces
++            WHERE id=@Workspace AND clock_at < date_trunc('minute',clock_timestamp())
++            """, new { Workspace });
++        if (tick is DateTime now) await Move(new Parcel { Workspace = Workspace }, now);
+         await EscalateCalls();
+@@ -103,3 +110,3 @@
+         {
+-            using var response = await clients.CreateClient("internal").GetAsync(url);
++            using var response = await clients.CreateClient("partner").GetAsync(url);
+             response.EnsureSuccessStatusCode();
+@@ -153,3 +160,3 @@
+         if (work == null) return;
+-        using var client = clients.CreateClient("internal");
++        using var client = clients.CreateClient("partner");
+         Guid id = work.id;

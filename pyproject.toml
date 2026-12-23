@@ -3,6 +3,7 @@ name = "otterpost"
 version = "0.1.0"
 requires-python = ">=3.14,<3.15"
 dependencies = [
+    "a2a-sdk[fastapi]==1.4.1",
     "argon2-cffi>=25.1.0",
     "deepagents>=0.7.55",
     "fastapi>=0.120,<1",
@@ -39,7 +40,7 @@ line-length = 100
 extend-select = ["I", "UP", "B", "ASYNC"]
 
 [tool.pyright]
-include = ["backend", "evals"]
+include = ["backend", "evals", "deploy"]
 extraPaths = ["backend"]
 pythonVersion = "3.14"
 typeCheckingMode = "standard"

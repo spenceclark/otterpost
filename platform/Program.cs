@@ -26,13 +26,14 @@ services.AddDbContext<Accounts>(o => o.UseNpgsql(dsn));
 services.AddScoped(_ => new NpgsqlConnection(dsn));
 services.AddSingleton<ISmsGateway>(s => SmsChannels.Create(config, s.GetRequiredService<IHttpClientFactory>()));
 services.AddScoped(s => new Desk(s.GetRequiredService<NpgsqlConnection>(), config,
-    s.GetRequiredService<IHttpClientFactory>()) { Sms = s.GetRequiredService<ISmsGateway>() });
+    s.GetRequiredService<IHttpClientFactory>())
+{ Sms = s.GetRequiredService<ISmsGateway>() });
 services.AddHttpClient("twilio", c => c.Timeout = TimeSpan.FromSeconds(8))
     .RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 services.AddHttpClient("internal", c => c.Timeout = TimeSpan.FromSeconds(3))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
-services.AddOpenTelemetry().WithTracing(b => b.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddSource("OtterPost"));
+services.AddOpenTelemetry().WithTracing(b => b.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddSource("Logistics"));
 services.AddOpenApi();
 services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
 services.Configure<JsonOptions>(o => Wire.Configure(o.SerializerOptions));
@@ -41,11 +42,11 @@ services.AddRateLimiter(o =>
     o.RejectionStatusCode = 429;
     o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
     {
-        var bucket = ctx.Request.Path == "/api/session/login" ? "login" : ctx.Request.Method;
+        var bucket = ctx.Request.Path == "/api/v1/tokens" ? "login" : ctx.Request.Method;
         return RateLimitPartition.GetFixedWindowLimiter($"{ctx.Connection.RemoteIpAddress}/{bucket}",
             _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = bucket switch { "login" => 20, "POST" => 60, _ => 400 },
+                PermitLimit = bucket switch { "login" => 120, "POST" => 1200, _ => 6000 },
                 Window = TimeSpan.FromMinutes(1)
             });
     });
@@ -75,13 +76,10 @@ else
     // Validate channel settings before starting the outbox workers.
     _ = app.Services.GetRequiredService<ISmsGateway>();
     app.UseRateLimiter();
-    app.MapGet("/health/ready", async (NpgsqlConnection db) => await db.ExecuteScalarAsync<int>("select max(version) from migrations") == 11 && Jobs.Healthy
+    app.MapGet("/health/ready", async (NpgsqlConnection db) => await db.ExecuteScalarAsync<int>("select max(version) from migrations") == 12 && Jobs.Healthy
         ? Results.Ok(new { ready = true }) : Results.StatusCode(503));
     app.MapOpenApi("/openapi.json");
-    app.UseStaticFiles();
-    foreach (var path in new[] { "/", "/dispatch" })
-        app.MapGet(path, () => Results.File(Path.Combine(app.Environment.ContentRootPath, "wwwroot", "index.html"), "text/html"));
-    Sessions.Map(app);
+    Principals.Map(app);
     Desk.Map(app);
     SmsChannels.Map(app);
 }
@@ -107,7 +105,6 @@ public static class Wire
     static JsonSerializerOptions Create() { var o = new JsonSerializerOptions(); Configure(o); return o; }
     public static readonly TimeZoneInfo London = TimeZoneInfo.FindSystemTimeZoneById("Europe/London");
     public static string Time(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(utc, London).ToString("HH:mm");
-    public static string Key(string purpose) => File.ReadAllText("/keys/" + purpose).Trim();
     public static bool Equal(string a, string b) => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
     public static byte[] Hash(string s) => SHA256.HashData(Encoding.UTF8.GetBytes(s));
 }

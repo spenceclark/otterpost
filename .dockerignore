@@ -12,3 +12,10 @@
 !artwork/*-2.png
 !platform/*.cs
 !platform/*.csproj
+
+!db/*.sql
+!db/migrations/*.sql
+!db/vendor/*.sql
+!deploy/migrate.py
+!deploy/bootstrap.sql
+!deploy/vendor.patch

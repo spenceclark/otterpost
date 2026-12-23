@@ -96,10 +96,40 @@ def test_replace_before_due(client: Actors) -> None:
     assert state(client)["status"] == "sent"
     assert [row["source"] for row in state(client)["timeline"]].count("Simulated SMS") == 1
     assert receipts() == 1
-    verify_decisions(client, "schedule", "reply", "send")
+    if (
+        os.getenv("OTTERPOST_TRACE_CHECK") == "1"
+        and os.getenv("LANGSMITH_TRACE_MODE") == "synthetic"
+    ):
+        sms = "Can you check if the driver has left?"
+        client.alex.post(
+            PARCEL + "/commands",
+            json={
+                "request_id": str(uuid4()),
+                "action": "sms_reply",
+                "expected_version": state(client)["control_version"],
+                "body": sms,
+            },
+        ).raise_for_status()
+        deadline = time.monotonic() + DECISION_TIMEOUT
+        while state(client)["pending_messages"] and time.monotonic() < deadline:
+            time.sleep(0.5)
+        verify_decisions(
+            client,
+            "schedule",
+            "reply",
+            "send",
+            "reply",
+            prompts={
+                0: "Customer via web:\nText me only if my parcel is still late.",
+                1: "Customer via web:\nWhere\u2019s my parcel?",
+                3: f"Customer via SMS:\n{sms}",
+            },
+        )
+    else:
+        verify_decisions(client, "schedule", "reply", "send")
 
 
-def verify_decisions(client: Actors, *actions: str) -> None:
+def verify_decisions(client: Actors, *actions: str, prompts: dict[int, str] | None = None) -> None:
     """An operational effect alone doesn't prove that the planner chose it."""
     # Verify the journal and graph in Otto's store independently of platform receipts.
     expect_sql(
@@ -140,7 +170,7 @@ def verify_decisions(client: Actors, *actions: str) -> None:
         "book": "operator.completed",
     }
     expected = tuple(triggers[action] for action in actions)
-    asyncio.run(verify_hosted(trace_ids, receipt, Decimal(cost), expected))
+    asyncio.run(verify_hosted(trace_ids, receipt, Decimal(cost), expected, prompts))
     link = client.dispatch.get(path, timeout=15)
     assert link.status_code == 307 and trace_ids[0] in link.headers["location"]
 
@@ -293,6 +323,8 @@ def test_scoped_queue_and_stream_replay(client: Actors) -> None:
 def test_signed_courier_delivery_and_stale_replay(client: Actors) -> None:
     command(client, "subscribe").raise_for_status()
     command(client, "before_restart").raise_for_status()
+    # The tracking poll is independent of webhook verification. Settle it before comparison.
+    wait_for_desk(client, "fresh", True)
     parcel = state(client)
     event = {
         "reference": "OP-1047",
@@ -500,7 +532,7 @@ def test_lost_booking_response(client: Actors) -> None:
         wait_for_desk(client, "booking_status", "confirmed")
     finally:
         compose("up", "-d", "--no-deps", "--wait", "otto")
-    expect_sql("SELECT count(*) FROM otterpost.events WHERE acknowledged_at IS NULL", "0")
+    expect_sql("SELECT count(*) FROM otterpost.deliveries WHERE acknowledged_at IS NULL", "0")
     assert sql("SELECT count(*) FROM otterpost.bookings") == "1"
     assert sql("SELECT count(*) FROM otterpost.courier_receipts") == "1"
 
@@ -519,7 +551,7 @@ def test_stop_takeover_and_replay(client: Actors) -> None:
         compose("up", "-d", "--no-deps", "--wait", "otto")
     for _ in range(2):
         command(client, "replay").raise_for_status()
-        expect_sql("SELECT count(*) FROM otterpost.events WHERE acknowledged_at IS NULL", "0")
+        expect_sql("SELECT count(*) FROM otterpost.deliveries WHERE acknowledged_at IS NULL", "0")
     assert state(client)["owner"] == "operator"
     assert (
         sql("SELECT count(*) FROM otto.inbox WHERE event_type='customer.followup_requested'") == "1"
@@ -551,7 +583,10 @@ def test_premium_interrupt_restart(client: Actors, decision: str) -> None:
         client, "complete", evidence_id=task, body="Depot verified access.", slot="premium-am"
     ).raise_for_status()
     premium = wait_for_desk(client, "task_kind", "premium")
-    assert sql("SELECT count(*) FROM otterpost.tasks WHERE interrupt_id IS NOT NULL") == "1"
+    assert (
+        sql("SELECT count(*) FROM application.commands WHERE command->>'interrupt_id' IS NOT NULL")
+        == "1"
+    )
     compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "otto")
     approval = premium["task_id"]
     assert staff(client, "approve", slot="standard-am", approval_id=approval).status_code == 409
@@ -696,6 +731,10 @@ def test_otto_down_until_promise_overdue(client: Actors) -> None:
     try:
         command(client, "past_check").raise_for_status()
         expect_sql("SELECT count(*) FROM otterpost.events WHERE event_type='followup.due'", "1")
+        expect_sql(
+            "SELECT count(*) FROM application.relay WHERE envelope->>'event_type'='followup.due'",
+            "1",
+        )
         assert receipts() == 0
         queue = client.dispatch.get("/api/dispatch/queue").raise_for_status().json()
         assert any(item["reference"] == "OP-1047" and item["state"] == "overdue" for item in queue)
@@ -706,9 +745,9 @@ def test_otto_down_until_promise_overdue(client: Actors) -> None:
         compose("up", "-d", "--no-deps", "--wait", "otto")
     for _ in range(2):
         command(client, "replay").raise_for_status()
-        expect_sql("SELECT count(*) FROM otterpost.events WHERE acknowledged_at IS NULL", "0")
+        expect_sql("SELECT count(*) FROM otterpost.deliveries WHERE acknowledged_at IS NULL", "0")
     assert receipts() == 1 and state(client)["owner"] == "operator"
-    assert sql("SELECT count(*) FROM otto.inbox WHERE event_type='followup.due'") == "1"
+    expect_sql("SELECT count(*) FROM otto.inbox WHERE event_type='followup.due'", "1")
 
 
 def test_refund_desk_scope_and_replay(client: Actors) -> None:
@@ -721,5 +760,38 @@ def test_refund_desk_scope_and_replay(client: Actors) -> None:
     assert sql("SELECT count(*) FROM otto.inbox WHERE source='refund-desk'") == "1"
     assert sql("SELECT count(*) FROM otto.runs WHERE execution IS NOT NULL") == "0"
     assert len(state(client)["timeline"]) == 1
+    compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "otto")
+    compose(*peer, "--read", task_id)
     staff(client, "takeover").raise_for_status()
     compose(*peer, task_id)
+
+
+@pytest.mark.skipif(LIVE, reason="Inject failure only into the offline planner")
+def test_model_outage_surfaces_once_in_dispatch(client: Actors):
+    compose("stop", "otto")
+    try:
+        client.alex.post(
+            PARCEL + "/commands",
+            json={
+                "action": "subscribe",
+                "request_id": str(uuid4()),
+                "expected_version": state(client)["control_version"],
+            },
+        ).raise_for_status()
+        expect_sql(
+            "SELECT count(*) FROM application.relay WHERE envelope->>'event_type'='customer.followup_requested'",
+            "1",
+        )
+        probe("outage")
+    finally:
+        compose("up", "-d", "--no-deps", "--wait", "otto")
+    expect_sql("SELECT count(*) FROM application.relay WHERE delivered_at IS NULL", "0")
+    assert sql("SELECT count(*),count(DISTINCT thread_id) FROM otto.runs") == "3|3"
+    assert sql("SELECT count(*) FROM application.activity WHERE failed") == "1"
+    assert sql("SELECT count(*) FROM otto.private_checks") == "0"
+    desk = client.dispatch.get(DESK).raise_for_status().json()
+    assert desk["failed"] and "Review required" in str(desk)
+    customer = state(client)
+    assert not customer["sms_consent"] and not customer["due_at"] and receipts() == 0
+    assert "private sentinel" not in str(desk) + str(customer)
+    assert "Review required" not in str(customer)

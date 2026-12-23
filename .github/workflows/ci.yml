@@ -3,9 +3,20 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  local-demo:
+  staging-rehearsal:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - run: uv sync --locked
+      - name: Rehearse hosted images on isolated local Postgres and HTTPS
+        run: uv run python deploy/rehearse.py --build
+  local-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
     env:
       COMPOSE_PROJECT_NAME: otterpost_ci_check
       COURIER_WEBHOOK_SECRET: otterpost-disposable-integration-only-key
@@ -39,6 +50,16 @@ jobs:
         working-directory: web
       - run: npx playwright install --with-deps chromium
         working-directory: web
+      - name: Build one local vendor release and check a second subscriber
+        env:
+          COMPOSE_PROJECT_NAME: otterpost_vendor_check
+          COMPOSE_FILE: compose.yaml:compose.frozen.yaml:evals/compose.vendor.yaml
+        run: |
+          docker build --target desk -t otterpost-logistics:12-a1 ./platform
+          docker compose up --wait backend
+          docker compose run --build --rm --no-deps --use-aliases subscriber
+          docker compose down --volumes
+          echo "COMPOSE_FILE=compose.yaml:compose.frozen.yaml" >> "$GITHUB_ENV"
       - name: Rehearse upgrade with a pending deadline
         env:
           COMPOSE_PROJECT_NAME: otterpost_upgrade_check
@@ -46,12 +67,27 @@ jobs:
         run: |
           docker compose up --wait db
           docker compose run --rm --no-deps migrate /db/rehearse.sql
-      - name: Run Dispatch without Python
+          docker compose -p otterpost_v8_check up --wait db
+          docker compose -p otterpost_v8_check run --rm --no-deps migrate /db/rehearse-8.sql
+          docker compose -p otterpost_v11_check up --wait db
+          docker compose -p otterpost_v11_check run --rm --no-deps migrate /db/rehearse-11.sql
+      - name: Check migrated decision links without the worker
+        env:
+          COMPOSE_PROJECT_NAME: otterpost_v11_check
+          OTTO_ENABLED: "true"
+          OTTERPOST_PORT: "18476"
+        run: |
+          docker compose up --build --wait bff
+          uv run python evals/historical_probe.py
+          docker compose down
+      - name: Run Dispatch without Otto or inference
         env:
           COMPOSE_PROJECT_NAME: otterpost_manual_check
           OTTERPOST_MANUAL: "1"
         run: |
           docker compose up --build --wait
+          docker compose exec -T db psql -U otterpost -c "REVOKE USAGE ON SCHEMA otto,checkpoints FROM otto_app"
+          docker compose up -d --no-deps --force-recreate --wait bff
           npm --prefix web test -- manual.spec.ts
           docker compose down --volumes
       - name: Run the integrated platform, replacement and outage drills
@@ -65,6 +101,8 @@ jobs:
         run: |
           docker compose up --build --wait --wait-timeout 120
           uv run pytest evals
+          npm --prefix web test -- continuity.spec.ts
+          docker compose run --rm --no-deps migrate /db/reset-demo.sql
           npm --prefix web test -- phase3a.spec.ts
           docker compose run --rm --no-deps migrate /db/reset-demo.sql
           npm --prefix web test -- phase3b.spec.ts
@@ -72,6 +110,19 @@ jobs:
           npm --prefix web test -- phase4a.spec.ts
           docker compose run --rm --no-deps migrate /db/reset-demo.sql
           npm --prefix web test -- demo.spec.ts
+      - name: Omit followup.due with the same vendor release
+        env:
+          COMPOSE_PROJECT_NAME: otterpost_restricted_check
+          OTTERPOST_PORT: "18475"
+          COMPOSE_PROFILES: otto
+          OTTO_ENABLED: "true"
+          OTTERPOST_E2E: "1"
+          EXCLUDED_EVENTS: followup.due
+        run: |
+          docker compose up --build --wait --wait-timeout 150
+          uv run pytest evals/test_freeze.py evals/test_campaign.py evals/test_restricted.py evals/test_boundary.py::test_crash_between_upstream_receipt_and_bff_commit -s
+      - name: Test the separate IE1 vendor build without provider traffic
+        run: docker build -f carrier/Dockerfile --target tests .
       - name: Verify synthetic signed SMS callbacks with outbound disabled
         env:
           COMPOSE_PROJECT_NAME: otterpost_sms_check
@@ -80,7 +131,7 @@ jobs:
           OTTO_ENABLED: "true"
           OTTERPOST_E2E: "1"
           OTTERPOST_SMS_FIXTURE: "1"
-          COMPOSE_FILE: compose.yaml:evals/compose.sms.yaml
+          COMPOSE_FILE: compose.yaml:compose.frozen.yaml:evals/compose.sms.yaml
         run: |
           docker compose up --build --wait --wait-timeout 120
           uv run pytest evals/test_twilio.py
@@ -90,3 +141,7 @@ jobs:
           docker compose -p otterpost_sms_check --profile otto down --volumes
           docker compose -p otterpost_manual_check down --volumes
           docker compose -p otterpost_upgrade_check down --volumes
+          docker compose -p otterpost_restricted_check --profile otto down --volumes
+          docker compose -p otterpost_v8_check down --volumes
+          docker compose -p otterpost_v11_check down --volumes
+          docker compose -p otterpost_vendor_check down --volumes --remove-orphans

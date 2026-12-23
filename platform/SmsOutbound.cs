@@ -4,7 +4,7 @@ public static class SmsPolicy
 {
     // Only this reviewed, single-segment GSM message is ever submitted. Never
     // interpolate the reference, model text or a browser-supplied message.
-    public const string DelayText = "OtterPost: Your parcel is still on its way. Is there anything the driver should know?";
+    public const string DelayText = "Your parcel is still on its way. Is there anything the driver should know?";
 
     public static bool CanRelease(Parcel p, ISmsGateway sms, bool automated, long assignment) =>
         sms.Mode == "live" && sms.ArmId is Guid arm && arm != Guid.Empty && sms.DailySegments > 0
@@ -41,7 +41,7 @@ public sealed partial class Desk
     async Task QueueSms(Parcel p, bool service)
     {
         var live = Sms.Mode == "live";
-        var message = live ? SmsPolicy.DelayText : $"OtterPost: {p.Reference} is still on its way. Is there anything the driver should know?";
+        var message = live ? SmsPolicy.DelayText : $"{p.Reference} is still on its way. Is there anything the driver should know?";
         // A takeover can suppress an unsubmitted intent. Staff can requeue that
         // generation, but a submitted, failed or uncertain one is never reused.
         Require(await db.ExecuteAsync("""
@@ -132,7 +132,7 @@ public sealed partial class Desk
         await using var tx = await db.BeginTransactionAsync();
         await Lock();
         var operation = await db.QuerySingleOrDefaultAsync<Operation>("""
-            SELECT o.provider_sid,o.status,o.body,c.workspace_id AS workspace,c.id,s.reference,f.trace_id,
+            SELECT o.provider_sid,o.status,o.body,c.workspace_id AS workspace,c.id,s.reference,f.operation_id,
                 EXISTS(SELECT FROM sms_status_events WHERE notification_id=@notificationId
                        AND status IN ('sent','delivered','read')) AS published
             FROM sms_outbox o JOIN commitments f ON (f.workspace_id,f.id)=(o.workspace_id,o.commitment_id)
@@ -166,10 +166,9 @@ public sealed partial class Desk
             var p = new Parcel { Workspace = operation.Workspace, Id = operation.Id, Reference = operation.Reference };
             if (next is "sent" or "delivered" && !operation.Published)
             {
-                await Record(p, "Twilio SMS", operation.Body, trace: operation.TraceId);
-                if (operation.TraceId != null)
-                    await Event(p, "sms.receipt", SystemActor, notificationId,
-                        new { trace_id = operation.TraceId, provider = "twilio" });
+                await Record(p, "Twilio SMS", operation.Body, receipt: operation.OperationId);
+                await Event(p, "sms.receipt", SystemActor, notificationId,
+                        new { operation_id = operation.OperationId, provider = "twilio" });
             }
             await Record(p, "SMS status", next switch
             {
@@ -187,7 +186,7 @@ public sealed partial class Desk
         public Guid Workspace { get; set; }
         public Guid Id { get; set; }
         public string Reference { get; set; } = "";
-        public Guid? TraceId { get; set; }
+        public Guid? OperationId { get; set; }
         public string? ProviderSid { get; set; }
         public bool Published { get; set; }
         public string Status { get; set; } = "";

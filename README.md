@@ -2,10 +2,15 @@
 
 [Product specification](docs/otterpost-spec.md) · [Migration inventory and evidence](docs/migration.md) · [API contract](docs/contract.md) · [Build order](docs/build-order.md)
 
-OtterPost is a fictional UK parcel company. This reference application models adding an assistant to a working delivery desk. We built the platform alongside Otto and refactored the initial Python prototype into two applications.
+OtterPost is a fictional UK delivery company licensing a parcel management product. We built the vendor simulation alongside Otto and generalised it after 4A. See [the amendment](docs/otterpost-amendment-01-before-4B.md) for the exercise and [the build record](docs/build-order.md) for the boundary between preparation and constrained integration.
 
-- **OtterPost** runs on ASP.NET Core 10 with EF Core, Npgsql and parameterised SQL. It serves React, authenticates both portals, owns the queue, consent, promises, timers and operational receipts, and handles courier and SMS effects. The internal courier simulator uses the same platform image with a restricted login.
-- **Otto** runs the [Python agent](backend/otterpost/agent/langchain/README.md) with Deep Agents, OpenRouter or a scripted model, private reviews, checkpoints, spend limits and optional LangSmith. It receives durable events over authenticated HTTP and submits versioned commands to the platform. Customer and operator requests never wait for inference.
+- **Logistics** runs ASP.NET Core 10 on the private backend:8080 origin. It owns operations, authorisation, audit, tracking, public deadlines, SMS and courier receipts. The partner fixture has a separate database login.
+- **OtterPost** runs [FastAPI](backend/otterpost/api/bff.py) on the public loopback port. It serves both React sites, browser sessions, scoped streams, delegation, feedback and a durable signed notification relay.
+- **Otto** runs the [Deep Agents worker](backend/otterpost/agent/langchain/README.md) on a separate network with the BFF. It owns private checks, leases, checkpoints, inference spend and optional tracing. It has no vendor token. The refund peer holds only a scoped task credential.
+
+The [verified results](docs/build-order.md#constrained-integration-evidence), [vendor release](docs/vendor-release.json) and [two subscription captures](docs/4a1-cases.json) cover 4A.1. The [capability register](docs/contract.md#capability-register) identifies the authority and fallback for each operation. 4B adds [private A2A discovery](#refund-desk-fixture) and a [repeatable staging rehearsal](docs/hosting.md). A temporary DigitalOcean deployment exercised the retained Supabase database.
+
+Phase 5 tested the [same two journeys with and without deadline notifications](docs/phase5.md). All 20 OpenRouter trials passed. The [trial records](docs/phase5-results.json) include timings, model calls, costs and which wake-up reached Otto first. See [how to replay a flagged decision](docs/phase5.md#rehearse-a-flagged-decision) using synthetic data.
 
 ## Start locally
 
@@ -15,7 +20,7 @@ Run Docker Compose from the repository root. These PowerShell examples use loopb
 docker compose up --build --wait
 ```
 
-Open [My parcel](http://localhost:8000/) and [Dispatch](http://localhost:8000/dispatch) in separate browser profiles. The [readiness probe](http://localhost:8000/health/ready) covers the platform independently. [OpenAPI](http://localhost:8000/openapi.json) describes its routes. To stop and retain data use `docker compose --profile otto down` without volume removal. If upgrading a previous checkout, follow [the migration procedure](docs/migration.md#upgrade-and-rollback) first.
+Open [My parcel](http://localhost:8000/) and [Dispatch](http://localhost:8000/dispatch) in separate browser profiles. The [readiness probe](http://localhost:8000/health/ready) checks the application schema and vendor independently of Otto. [OpenAPI](http://localhost:8000/openapi.json) describes FastAPI. The vendor publishes its own private /openapi.json. To stop and retain data use `docker compose --profile otto down` without volume removal. If upgrading a previous checkout, follow [the migration procedure](docs/migration.md#upgrade-and-rollback) first.
 
 ### Local logins
 
@@ -33,51 +38,58 @@ The local HTTP build sets the Secure flag only over HTTPS. API limits are per pr
 and client address, with 20 logins, 60 other writes and 400 reads per minute.
 
 
+To start a separate integrated demo directly, use a fresh Compose project and a different loopback port. On first install the enabled profile assigns the seeded cases to the service. An existing manual assignment needs a dispatcher to return it explicitly.
+
+```powershell
+$env:COMPOSE_PROJECT_NAME="otterpost_integrated"
+$env:OTTERPOST_PORT="18479"
+$env:OTTO_ENABLED="true"
+$env:MODEL_PROVIDER="scripted"
+docker compose --profile otto up --build --wait
+```
+
 ## Try the phone inbox
 
 Open **Alex’s phone** on My parcel. Request a delay text, advance to the check in Dispatch and reply in the simulated inbox. Sam has two open parcels. Send a simulated SMS as Sam and use the parcel picker to link it to one conversation. **Stop texts for all parcels** cancels pending messages across that account.
 
-The default stack cannot send real SMS. The [SMS runbook](docs/sms.md) covers the isolated signed-webhook drill, deployment settings and recovery from lost provider responses.
+The default stack cannot send real SMS. The [SMS runbook](docs/sms.md) covers the signed offline drill, the separate [Twilio IE1 filming build](docs/sms.md#filming-setup), and recovery from lost provider responses. The live rehearsal verified one delivery and one inbound reply with the scripted planner. Only the two signed SMS routes were public.
 
 ## Record three scenes
 
-Use a **separate recording stack**. All three examples below share this shell and use [My parcel](http://localhost:18480/) and [Dispatch](http://localhost:18480/dispatch). Each reset clears only this stack’s synthetic case history, sessions, messages, receipts and threads. The inference ledger survives a reset. Allow the workspace to go idle and close the two tabs before a reset. Sign in again afterward.
+Use a **separate recording stack**. Build the vendor once for all three scenes. If the tag already points to the [recorded release](docs/vendor-release.json), keep it. On another machine the same source can yield a different local image ID as base images and SDKs change. Save the ID before starting and compare it again at the end.
 
-### 1. The desk before Otto
+```powershell
+docker image inspect otterpost-logistics:12-a1 --format '{{.Id}}'
+if ($LASTEXITCODE) { docker build --target desk -t otterpost-logistics:12-a1 ./platform }
+$vendor = docker image inspect otterpost-logistics:12-a1 --format '{{.Id}}'
+$env:COMPOSE_FILE = "compose.yaml;compose.frozen.yaml"
+```
+
+All three examples below share this shell and use [My parcel](http://localhost:18480/) and [Dispatch](http://localhost:18480/dispatch). Each reset clears only this stack’s synthetic case history, sessions, messages, receipts and threads. The inference ledger survives a reset. Allow the workspace to go idle and close the two tabs before a reset. Sign in again afterward.
+
+### 1. Where’s my parcel?
 
 ```powershell
 $env:COMPOSE_PROJECT_NAME = "otterpost_recording"
 $env:OTTERPOST_PORT = "18480"
-$env:COMPOSE_PROFILES = ""
-$env:OTTO_ENABLED = "false"
+$env:COMPOSE_PROFILES = "otto"
+$env:OTTO_ENABLED = "true"
 $env:MODEL_PROVIDER = "scripted"
 $env:LANGSMITH_TRACING = "false"
 $env:OPENROUTER_API_KEY = ""
 $env:LANGSMITH_API_KEY = ""
-docker compose --profile otto down
-docker compose up --build --wait
-docker compose run --rm --no-deps migrate /db/reset-demo.sql
-docker compose ps --services --status running
-```
-
-Only backend, db and partner should be running. As Alex ask “Where is my parcel?” As Robin, inspect OP-1047’s 18:00 estimate and send a **Customer reply**. As Alex choose **Text me if it’s late**. Robin chooses **18:30 London** and **Promise delay text**. Close the customer tab. Choose **Advance to check** and show [the due item](docs/manual-desk.png). Select **Send due delay text** to deliver one simulated text. A private note remains in Dispatch.
-
-### 2. Otto joins the team
-
-```powershell
-$env:COMPOSE_PROFILES = "otto"
-$env:OTTO_ENABLED = "true"
-docker compose up --build --wait --wait-timeout 120
+$env:EXCLUDED_EVENTS = ""
+docker compose up --build --wait --wait-timeout 150
 docker compose run --rm --no-deps migrate /db/reset-demo.sql
 ```
 
-The profile starts Python. The switch enables automated assignments on new fixtures. Existing manually owned cases stay with staff until **Return to Otto**. Select the opt-in as Alex. Wait for Otto’s 18:30 promise, close the tab and use **Advance to 18:20** in Dispatch. Replace only Python.
+Select the opt-in as Alex. Wait for Otto’s 18:30 promise, close the tab and use **Advance to 18:20** in Dispatch. Replace only the worker.
 
 ```powershell
 docker compose up -d --no-deps --force-recreate --wait otto
 ```
 
-Use **Advance to check**. Reopen Alex’s page and reply through **Simulated SMS reply**. Report a failed attempt in Dispatch. Inspect the evidence and deadline, then choose **Claim depot call**. Repeat the Python replacement command while the call is open. In another browser session, ask for an update as Sam on OP-1052. Alex’s claim should still be waiting when you return.
+Use **Advance to check**. Reopen Alex’s page and reply through **Simulated SMS reply**. Report a failed attempt in Dispatch. Inspect the evidence and deadline, then choose **Claim depot call**. Repeat the worker replacement command while the call is open. In another browser session, ask for an update as Sam on OP-1052. Alex’s claim should still be waiting when you return.
 
 Enter “Driver confirmed access via Mill Lane. Blue gate opens at 09:00.” and choose **Return finding**. Only the courier receipt confirms the window. For another take, select **Return for premium review** and inspect the £5 approval before deciding. If delivery arrives mid-call, use **Save to history only** to preserve the late answer. If a booking is uncertain, **Check existing booking** looks up the original operation without submitting another one.
 
@@ -89,13 +101,13 @@ For a fresh take, reset the separate recording stack, opt in as Alex and wait fo
 
 Choose **Reopen disputed delivery**, enter a private reason and select **Open review**. Check Alex’s page. It should show the original delivery proof and let Alex message Dispatch. Reply as Robin before choosing **Resolve dispute**. Enter a private resolution and select **Close review**. The customer sees the closure and conversation. Only staff can read the reasons.
 
-### 3. Pull the plug
+### 2. What happens when Otto goes away?
 
 ```powershell
 docker compose run --rm --no-deps migrate /db/reset-demo.sql
 ```
 
-Repeat the opt-in and wait for the promise, then stop Python.
+Repeat the opt-in and wait for the promise, then stop only the worker. Keep Dispatch open.
 
 ```powershell
 docker compose stop otto
@@ -109,11 +121,35 @@ docker compose up -d --no-deps --wait otto
 
 Press **Replay case events** twice, letting each delivery finish. Verify no second effect and no change in ownership. **Pause Otto for all** is a separate operational switch. **Enable Otto** allows explicit handback. On an open staff case, enter a **Handback reason** and select **Return to Otto**. Otto uses this reason with current tracking. Use **Private only** to inspect the decision.
 
-For the escalation drill, report a failed attempt on OP-1052 and claim the call. Stop Python again. Choose **Advance 31 min · escalate depot call** and filter the queue by **Overdue**. The original claim remains in place. Advancing again should leave just one escalation in private activity. Restart Otto and verify that only a completed finding can lead to redelivery. Stop the recording stack with `docker compose down`.
+For the escalation drill, report a failed attempt on OP-1052 and claim the call. Stop Otto again. Choose **Advance 31 min · escalate depot call** and filter the queue by **Overdue**. The original claim remains in place. Advancing again should leave just one escalation in private activity. Restart Otto and verify that only a completed finding can lead to redelivery. Keep the stack running for scene 3.
+
+### 3. The webhook we didn’t get
+
+Use the same shell and built vendor. Provision the restricted subscription **before** the next take.
+
+```powershell
+$env:EXCLUDED_EVENTS = "followup.due"
+docker compose run --rm --no-deps migrate /db/reset-demo.sql
+docker compose exec -T db psql -U otterpost -c "SELECT excluded FROM otterpost.subscriptions"
+```
+
+Inspect the check before and after advancing. Run the read-only query below before resetting for another take. The vendor remains responsible for firing the commitment. The relay count stays zero. A successful private admission uses the scheduler source. With stale tracking, Dispatch sees overdue or failed work until a person can follow up.
+
+In Dispatch, choose **This delivery**, enter “Mill Lane gate 3”, tick **Verified with depot**, then **Share note**. Correct the instruction to gate 4 and verify again. Save a separate **Private note**. Only the current verified instruction reaches the worker. Ask Alex for a delay check using the customer button. Replace Otto as in scene 1, advance to 18:30 and show the single receipt. For another take reset, request again, then **Deliver at 18:29** and **Advance beyond cancelled check**. Look for the cancellation and zero texts.
+
+```powershell
+docker compose exec -T db psql -U otterpost -c "SELECT status,due_at,fired_at FROM otterpost.commitments; SELECT count(*) FROM application.relay WHERE envelope->>'event_type'='followup.due'; SELECT source,status FROM otto.inbox WHERE event_type='followup.due'; SELECT reads,status,checked_at-due_at AS lag FROM otto.private_checks; SELECT count(simulated_receipt) FROM otterpost.sms_outbox"
+if ((docker inspect --format '{{.Image}}' (docker compose ps -q backend)) -ne $vendor) { throw "Vendor image changed" }
+$env:EXCLUDED_EVENTS = ""
+docker compose run --rm --no-deps migrate /db/reset-demo.sql
+docker compose down
+```
+
+A project reset is only for disposable simulated data. On an existing case, **Pause Otto for all** revokes the service grant, transfers outstanding work and invalidates pending effects. A process stop alone leaves delegation in place. Use **Take ownership** on a single case. Resume never reassigns it automatically.
 
 ### Refund desk fixture
 
-With the integrated stack running and a fresh OP-1047 assigned to Otto, ask for the current scan from a separate container. This [private HTTP peer](docs/contract.md#refund-desk-fixture) has a dedicated credential for one synthetic parcel. The command prints the task ID and scan status. Full A2A discovery remains planned.
+With the integrated stack running and a fresh OP-1047 assigned to Otto, ask for the current scan from a separate container. The [scripted refund desk](docs/contract.md#refund-desk-fixture) discovers Otto’s private Agent Card with the A2A SDK, checks access, submits the request twice, polls for dated status and checks replay after completion. The command prints the task ID and scan. The caller can read only this parcel and cannot issue a refund.
 
 ```powershell
 docker compose --profile peer run --rm --no-deps refund
@@ -122,7 +158,7 @@ docker compose --profile peer run --rm --no-deps refund
 ### Signed depot scans
 
 `POST /hooks/courier` is disabled until the platform has a `COURIER_WEBHOOK_SECRET`
-of at least 32 characters. Configure a random secret and recreate the backend.
+of at least 32 characters. Configure a random secret and recreate the backend. The BFF forwards the original bytes and translates the two X-OtterPost headers to X-Courier.
 The server binds this credential to the local workspace. Send a JSON body like
 the following, with the occurrence time at or before the current simulation time.
 
@@ -161,11 +197,25 @@ amount. This is an application limit based on estimated input tokens and
 provider reports. For a hard account ceiling, set a limit on the provider key too.
 Inspect today's paid and reserved totals with the [ledger query](backend/otterpost/agent/langchain/README.md#daily-inference-spend).
 
-Tracing has its own switch. Set `LANGSMITH_TRACING=true` with `LANGSMITH_API_KEY`
-to export selected run metadata to `LANGSMITH_PROJECT`. This project uses the EU
-endpoint by default. Set `LANGSMITH_ENDPOINT` to match your key's region.
-Dispatch links to private traces for the decision and its simulated receipt.
-Following the link requires access to the LangSmith workspace. Keep keys out of source.
+### Inspect Otto in LangSmith
+
+Tracing is off by default. Set `LANGSMITH_TRACING=true` and supply `LANGSMITH_API_KEY`
+to the worker. Choose the private project with `LANGSMITH_PROJECT` and match
+`LANGSMITH_ENDPOINT` to the key's region (EU by default). In Dispatch, open a
+decision trace and expand **Otto model** to inspect the messages and tools for
+that call. The private link requires workspace access.
+
+| `LANGSMITH_TRACE_MODE` | What the worker sends |
+| --- | --- |
+| `metadata` | One decision summary with opaque IDs, settings and usage. The Twilio overlay selects this mode and switches tracing off. |
+| `redacted` (default) | Adds the system prompt, channel labels, offered tools, validated calls, safe results, timing and per-call usage. Customer text is masked. |
+| `synthetic` | Also includes web and simulated SMS text, including recent turns in the model context. Use only in a disposable demo with synthetic history. |
+
+The synthetic filter withholds messages matching known contact or credential
+patterns. It cannot reliably identify every sensitive detail in arbitrary text.
+Keep real data out of the entire demo. Recreate the worker after changing modes.
+Existing traces are unchanged.
+
 The [framework guide](backend/otterpost/agent/langchain/README.md) explains
 what is stored locally, sent to the model and eligible for tracing.
 
@@ -188,11 +238,25 @@ npm run build --prefix web
 
 For hot reload, `npm run dev --prefix web` uses the Vite proxy. Keep the supplied artwork in the build context.
 
+### Standalone product check
+
+Use the single-image setup under [Record three scenes](#record-three-scenes) and an unused project name. This starts Postgres, the vendor and its partner. A short-lived Python HTTP test client doubles as a webhook subscriber. It imports no application or worker code.
+
+```powershell
+$env:COMPOSE_PROJECT_NAME="otterpost_product_check"
+docker compose -f compose.yaml -f compose.frozen.yaml -f evals/compose.vendor.yaml up --build --wait backend
+docker compose -f compose.yaml -f compose.frozen.yaml -f evals/compose.vendor.yaml run --build --rm --no-deps --use-aliases subscriber
+docker compose -f compose.yaml -f compose.frozen.yaml -f evals/compose.vendor.yaml down --volumes
+```
+
 ### Disposable integration checks
 
 Use a new PowerShell session. The tests reset synthetic data, stop containers and replace workers. Keep the project suffix and isolated port. The [CI workflow](.github/workflows/ci.yml) also rehearses the upgrade and checks the manual-only browser journey.
 
 ```powershell
+# Use the single-image setup under Record three scenes.
+$env:COMPOSE_FILE = "compose.yaml;compose.frozen.yaml"
+$env:EXCLUDED_EVENTS = ""
 $env:COMPOSE_PROJECT_NAME = "otterpost_local_check"
 $env:OTTERPOST_PORT = "18471"
 $env:OTTERPOST_URL = "http://127.0.0.1:18471"
@@ -211,6 +275,10 @@ docker compose up --build --wait --wait-timeout 120
 uv run pytest evals -v
 Push-Location web
 npx playwright install chromium
+npm test -- continuity.spec.ts
+Pop-Location
+docker compose run --rm --no-deps migrate /db/reset-demo.sql
+Push-Location web
 npm test -- phase3a.spec.ts
 Pop-Location
 docker compose run --rm --no-deps migrate /db/reset-demo.sql
@@ -222,6 +290,13 @@ Push-Location web
 npm test -- demo.spec.ts
 Pop-Location
 docker compose down --volumes
+
+$env:COMPOSE_PROJECT_NAME = "otterpost_restricted_check"
+$env:EXCLUDED_EVENTS = "followup.due"
+docker compose up --build --wait --wait-timeout 150
+uv run pytest evals/test_freeze.py evals/test_campaign.py evals/test_restricted.py evals/test_boundary.py::test_crash_between_upstream_receipt_and_bff_commit -v -s
+docker compose down --volumes
+$env:EXCLUDED_EVENTS = ""
 ```
 
 With Chrome installed, set `$env:PLAYWRIGHT_CHANNEL = "chrome"` and skip the browser download. The manual browser test uses a fresh manual stack, `OTTERPOST_MANUAL=1` and `npm --prefix web test -- manual.spec.ts`. Set OTTERPOST_URL to that stack’s loopback URL.
@@ -242,15 +317,16 @@ uv run pytest evals -vs -k "replace_before_due or silence or assisted_redelivery
 docker compose down --volumes
 ```
 
-To check hosted traces too, set the following in the paid test shell **before**
-starting Compose with both keys available. The test sends synthetic metadata and
-simulated delivery feedback. It checks for a single root per trace, the absence
-of private data, matching USD totals, a restricted Dispatch link and one receipt.
-The Dispatch scenario also checks that the rating reaches the original trace
-once and the private comment stays local.
+For hosted verification, replace the tracing-off line in the paid test shell
+with the following settings **before** starting Compose. Supply both keys.
+The restart test reads back the exact synthetic opt-in, web question and SMS
+reply, checks each model and tool run against the decision and cost ledger,
+and verifies private Dispatch access and simulated delivery feedback. The
+Dispatch test checks that only the score reaches the original trace.
 
 ```powershell
 $env:LANGSMITH_TRACING = "true"
+$env:LANGSMITH_TRACE_MODE = "synthetic"
 $env:LANGSMITH_ENDPOINT = "https://eu.api.smith.langchain.com"
 $env:OTTERPOST_TRACE_CHECK = "1"
 ```
@@ -262,8 +338,8 @@ $env:OTTERPOST_TRACE_CHECK = "1"
 | `db/` | Local bootstrap, SQL migration, seed and scoped fixture reset |
 | `backend/otterpost/domain/`, `agent/` | Typed promise state, deadline policy, run context and reply rendering |
 | [`agent/langchain/`](backend/otterpost/agent/langchain/README.md) | Deep Agents graph, tools, providers, Postgres checkpoints and LangSmith export |
-| `platform/`, `platform.tests/` | ASP.NET Core portals, sessions, actions, operational clock, delivery workers, courier simulator and policy tests |
-| `backend/otterpost/api/` | Private event intake, health, refund fixture and trace lookup |
-| `backend/otterpost/runtime/`, `adapters/` | Otto leases, ordered batches, command journal, typed HTTP client, spend ledger and morning reviews |
+| `platform/`, `platform.tests/` | Vendor permissions, business API, operational jobs, SMS, courier fixture and policy tests |
+| `backend/otterpost/api/` | Independent bff and ingress entry points, scoped adapter, relay, feedback, trace links and peer fixture |
+| `backend/otterpost/runtime/`, `adapters/` | Otto leases, ordered batches, command journal, typed HTTP client, spend ledger, private checks and morning reviews |
 | `web/` | Customer and Dispatch routes, API client and browser test |
 | `evals/`, `skills/` | Recording checks and a guide to Otto’s versioned, read-only instructions |

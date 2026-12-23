@@ -33,13 +33,13 @@ public static class Policy
         version == proposal && clock < expiry && slot == approvedSlot && reviewer != null;
     public static bool Sendable(Parcel p, bool automated, long assignment) =>
         p.SmsConsent && !p.SmsOptedOut && p.Fresh && !p.TrackingUncertain && p.DeliveredAt == null && p.Status == "queued" && p.DueAt <= p.ClockAt
-        && (!automated || p.AutomationEnabled && p.Owner == "otto" && p.Assignment == assignment);
+        && (!automated || p.GrantActive && p.CanDispatch && p.Owner != "operator" && p.Assignment == assignment);
 }
 public sealed partial class Desk
 {
     async Task<string> Assistance(Parcel p, Input x, Actor actor, Guid r)
     {
-        var service = actor.Role == "otto";
+        var service = actor.Role == "service";
         var ids = new { p.Workspace, p.Id, p.TaskId, actorId = actor.Id, x.Body, x.EvidenceId, x.Slot, x.ApprovalId, p.ControlVersion, p.ClockAt };
         switch (x.Action)
         {
@@ -47,15 +47,15 @@ public sealed partial class Desk
             case "premium":
                 var premium = x.Action == "premium";
                 if (premium)
-                    Require(Policy.DeliveryOptions(p, service).Length > 0 && (!service || !string.IsNullOrWhiteSpace(x.InterruptId))
+                    Require(Policy.DeliveryOptions(p, service).Length > 0
                         && p.EvidenceId == x.EvidenceId && x.Slot == "premium-am");
                 else Require(Policy.CanAssist(p) && x.Slot == null);
                 await Bump(p);
                 await db.ExecuteAsync("""
-                    INSERT INTO tasks(workspace_id,case_id,kind,status,slot,expires_at,version,interrupt_id)
-                    VALUES(@Workspace,@Id,@kind,'open',@Slot,@ClockAt+interval '30 minutes',@ControlVersion,@InterruptId)
-                    """, new { p.Workspace, p.Id, kind = premium ? "premium" : "access", x.Slot, p.ClockAt, p.ControlVersion, InterruptId = service ? x.InterruptId : null });
-                await Record(p, actor.Name, premium ? "Approve premium morning slot for £5? Expires in 30 minutes." : "Call the depot to verify the entrance after the failed attempt.", true, r, service ? x.TraceId : null);
+                    INSERT INTO tasks(workspace_id,case_id,kind,status,slot,expires_at,version,external_reference)
+                    VALUES(@Workspace,@Id,@kind,'open',@Slot,@ClockAt+interval '30 minutes',@ControlVersion,@r::text)
+                    """, new { p.Workspace, p.Id, kind = premium ? "premium" : "access", x.Slot, p.ClockAt, p.ControlVersion, r });
+                await Record(p, actor.Name, premium ? "Approve premium morning slot for £5? Expires in 30 minutes." : "Call the depot to verify the entrance after the failed attempt.", true, r);
                 break;
             case "claim":
                 Require(p.TaskId != null && p.TaskId == x.EvidenceId && p.TaskKind == "access" && p.TaskStatus == "open");
@@ -74,7 +74,7 @@ public sealed partial class Desk
             case "late_finding":
                 Require(!string.IsNullOrWhiteSpace(x.Body), "Enter the finding.", 422);
                 // Like a private note, this cannot change control, invalidate a
-                // current proposal, wake Otto or become verified evidence.
+                // current proposal, notify a subscriber or become verified evidence.
                 Require(p.SupersededTaskId != null && p.SupersededTaskId == x.EvidenceId &&
                     await db.ExecuteAsync("""
                     UPDATE tasks SET finding=@Body WHERE workspace_id=@Workspace AND case_id=@Id
@@ -104,7 +104,7 @@ public sealed partial class Desk
                     """, new { status = approved ? "approved" : "rejected", actorId = actor.Id, p.TaskId, p.ControlVersion, p.ClockAt, x.Slot }) == 1, "Proposal expired or superseded.");
                 await Bump(p);
                 await Record(p, actor.Name, approved ? "Premium slot approved." : "Premium slot rejected.", true, r);
-                await Event(p, "approval.decided", actor, r, new { approved, approval_id = p.TaskId, interrupt_id = await db.ExecuteScalarAsync<string>("SELECT interrupt_id FROM tasks WHERE id=@TaskId", p) });
+                await Event(p, "approval.decided", actor, r, new { approved, approval_id = p.TaskId, operation_id = await db.ExecuteScalarAsync<string>("SELECT external_reference FROM tasks WHERE id=@TaskId", p) });
                 break;
             case "book":
                 Require(Policy.NeedsRedelivery(p) && p.EvidenceId != null && x.EvidenceId == p.EvidenceId);
@@ -122,7 +122,7 @@ public sealed partial class Desk
                     VALUES(@r,@Workspace,@Id,@EvidenceId,@Slot,@ApprovalId,'pending',@service,@Assignment,
                         (((@ClockAt AT TIME ZONE 'Europe/London')::date+1)+time '12:00') AT TIME ZONE 'Europe/London')
                     """, new { r, p.Workspace, p.Id, x.EvidenceId, x.Slot, x.ApprovalId, service, p.Assignment, p.ClockAt });
-                await Record(p, actor.Name, $"Redelivery submitted ({x.Slot}). Awaiting courier confirmation.", true, r, service ? x.TraceId : null);
+                await Record(p, actor.Name, $"Redelivery submitted ({x.Slot}). Awaiting courier confirmation.", true, r);
                 return "queued";
         }
         return "accepted";
@@ -132,7 +132,7 @@ public sealed partial class Desk
     {
         if (x.Action == "replay")
         {
-            await db.ExecuteAsync("UPDATE events SET acknowledged_at=NULL,retry_at=now(),attempts=0 WHERE workspace_id=@Workspace AND case_id=@Id AND NOT (event_type='followup.due' AND handled)", p);
+            await db.ExecuteAsync("UPDATE deliveries SET acknowledged_at=NULL,retry_at=now(),attempts=0 WHERE event_id IN (SELECT id FROM events WHERE workspace_id=@Workspace AND case_id=@Id)", p);
             return;
         }
         if (x.Action is "depot_failed" or "depot_delivered" or "partner_delivered")
@@ -156,23 +156,11 @@ public sealed partial class Desk
             }
             return;
         }
-        var local = TimeZoneInfo.ConvertTimeFromUtc(p.ClockAt, Wire.London);
-        var target = x.Action switch
-        {
-            "next_poll" => await db.ExecuteScalarAsync<DateTime>("SELECT next_poll(@ClockAt)", p),
-            "morning_review" => TimeZoneInfo.ConvertTimeToUtc(local.Date.AddDays(local.Hour >= 8 ? 1 : 0).AddHours(8), Wire.London),
-            "expire" => p.ClockAt.AddMinutes(31),
-            "past_check" => p.DueAt?.AddMinutes(1),
-            "before_restart" => p.DueAt?.AddMinutes(-10),
-            "advance" => p.DueAt,
-            "deliver" => p.DueAt?.AddMinutes(-1),
-            _ => throw new Problem(403, "Invalid simulator command.")
-        };
+        var target = x.DueAt;
         Require(target > p.ClockAt);
         await Move(p, target!.Value);
-        var suffix = x.Action is "next_poll" or "morning_review" ? " London" : "";
-        await Record(p, "Simulator", $"Clock advanced to {Wire.Time(p.ClockAt)}{suffix}.", true, r);
-        if (x.Action == "deliver") await Ingest(p, new Scan(x.RequestId, p.Reference, p.ClockAt, "delivered"), "depot");
+        await Record(p, "Simulator", $"Clock advanced to {Wire.Time(p.ClockAt)} London.", true, r);
+        if (x.Action == "advance_and_deliver") await Ingest(p, new Scan(x.RequestId, p.Reference, p.ClockAt, "delivered"), "depot");
     }
     async Task Move(Parcel p, DateTime at)
     {
