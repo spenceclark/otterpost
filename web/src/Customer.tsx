@@ -4,7 +4,7 @@ import head from "../../artwork/Otter head with tangerine cap-3.png";
 import otto from "../../artwork/Otter courier waving with a parcel-2.png";
 import { Composer } from "./Composer";
 import { PhoneInbox, smsOutcome } from "./Sms";
-import { delivery, stamp, time, type CaseView } from "./demo";
+import { delivery, laterDeliveryDay, stamp, time, type CaseView } from "./demo";
 
 function PromisePanel({ parcel, act, busy }: CaseView) {
   const { due_at, status, delivered_at } = parcel;
@@ -102,8 +102,11 @@ export function Customer(props: CaseView) {
           <strong>{parcel.dispute_open ? <PackageSearch /> : parcel.delivered_at ? <PackageCheck /> : <Truck />} {parcel.reference}</strong>
           <h1>{parcel.dispute_open ? "Delivery under review" : parcel.dispute_resolved_at ? "Delivery review closed" :
             parcel.delivered_at ? "Delivered" : parcel.tracking_uncertain ? "Checking delivery" :
-            parcel.scan_status === "attempt_failed" ? "Delivery attempted" : "Out for delivery"}</h1>
+            parcel.scan_status === "attempt_failed" ? "Delivery attempted" :
+            parcel.booking_status === "confirmed" && laterDeliveryDay(parcel) ? "Redelivery booked" : "Out for delivery"}</h1>
           <p>{delivery(parcel)}</p>
+          {parcel.delivered_at && !parcel.dispute_open &&
+            <p>Can’t find your parcel? Contact Dispatch and quote {parcel.reference} to request a delivery review.</p>}
           {parcel.scan_at && !parcel.dispute_open && !parcel.dispute_resolved_at &&
             <small>Last scan · {time(parcel.scan_at)} London</small>}
         </div>

@@ -23,7 +23,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from otterpost.api.delegation import relay_loop, router
+from otterpost.api.delegation import reconcile_loop, relay_loop, router
 from otterpost.api.portal import queue_item, rate, snapshot
 from otterpost.api.vendor import Vendor, reference_path
 from otterpost.hosting import database, hosted, secret, select_runtime_schema, validate_hosted
@@ -44,6 +44,10 @@ async def lifespan(app: FastAPI):
     state.principal = os.environ["SERVICE_ID"]
     state.enabled = os.getenv("OTTO_ENABLED") == "true"
     state.available = False
+    state.retrying = frozenset()
+    state.relay_beat = 0.0
+    state.last_delivery = None
+    state.polls = {}
     async with (
         AsyncConnectionPool[AsyncConnection[DictRow]](
             database("APPLICATION_DSN", "portal_app"),
@@ -67,11 +71,15 @@ async def lifespan(app: FastAPI):
         state.signing = signing.encode()
         state.worker_auth = "Bearer " + worker
         state.event_headers = {"Authorization": "Bearer " + events}
-        task = asyncio.create_task(relay_loop(state)) if state.enabled else None
+        tasks = (
+            [asyncio.create_task(loop(state)) for loop in (relay_loop, reconcile_loop)]
+            if state.enabled
+            else []
+        )
         try:
             yield
         finally:
-            if task:
+            for task in tasks:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
@@ -81,6 +89,7 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url="/op
 app.include_router(router)
 
 # Per-client limits on the browser origin. Agent and carrier traffic are separate.
+next_sweep = 0.0
 limits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 
 
@@ -107,6 +116,12 @@ async def limit(request: Request, call_next):
     if request.url.path.startswith("/api/") and request.client:
         bucket = "login" if request.url.path == "/api/session/login" else request.method
         now = monotonic()
+        global next_sweep
+        if now >= next_sweep:
+            for key in list(limits):
+                if not limits[key] or limits[key][-1] < now - 60:
+                    del limits[key]
+            next_sweep = now + 60
         times = limits[(request.client.host, bucket)]
         while times and times[0] < now - 60:
             times.popleft()
@@ -135,11 +150,28 @@ async def live():
 @app.get("/health/ready")
 async def ready():
     async with app.state.pool.connection() as db:
-        if not await (await db.execute("SELECT 1 FROM migrations WHERE version=2")).fetchone():
+        if not await (await db.execute("SELECT 1 FROM migrations WHERE version=3")).fetchone():
             raise HTTPException(503)
     if not (await app.state.vendor.get("/health/ready")).is_success:
         raise HTTPException(503)
-    return {"ready": True}
+    state = app.state
+    async with state.pool.connection() as db:
+        row = await (
+            await db.execute("""SELECT extract(epoch FROM now()-min(received_at))::int AS age
+                                      FROM relay WHERE delivered_at IS NULL""")
+        ).fetchone()
+    now = monotonic()
+    return {
+        "ready": True,
+        "automation": "disabled"
+        if not state.enabled
+        else "healthy"
+        if state.available and now - state.relay_beat < 10
+        else "degraded",
+        "relay_age_s": round(now - state.relay_beat, 1) if state.relay_beat else None,
+        "last_delivery_age_s": round(now - state.last_delivery, 1) if state.last_delivery else None,
+        "oldest_pending_s": row["age"] if row else None,
+    }
 
 
 @app.exception_handler(httpx.HTTPError)
@@ -256,7 +288,10 @@ async def staff(request: Request, reference: str):
 async def queue(request: Request):
     client, _ = await session(request, "operator")
     refs = (await client.request("/api/v1/identity"))["references"]
-    parcels = await asyncio.gather(*(snapshot(app.state, client, r, True) for r in refs))
+    paused = (await client.request("/api/v1/services/" + app.state.principal))["suspended"]
+    parcels = await asyncio.gather(
+        *(snapshot(app.state, client, r, True, queue_paused=paused) for r in refs)
+    )
     priority = ["overdue", "review", "failed", "due_soon", "paused", "open", "resolved"]
     return sorted(
         map(queue_item, parcels),
@@ -386,7 +421,7 @@ async def action(request: Request, reference: str, body: dict[str, Any]):
         return await rate(app.state, client, reference, user, body)
     validate(
         body,
-        "request_id action expected_version body due_at evidence_id slot approval_id generation",
+        "request_id action expected_version body due_at evidence_id slot approval_id generation selected_status courier_reference",
     )
     if kind in ("pause", "resume", "handback"):
         if not app.state.enabled:
@@ -397,7 +432,29 @@ async def action(request: Request, reference: str, body: dict[str, Any]):
         )
     elif kind in ("suspend", "assign", "note"):
         raise HTTPException(403)
-    return await client.submit(reference, body)
+    result = await client.submit(reference, body)
+    if kind == "takeover":
+        case_id = (await client.facts(reference)).case_id
+        async with app.state.pool.connection() as db:
+            await db.execute(
+                """UPDATE activity SET resolved_at=now()
+              WHERE workspace_id=%s AND case_id=%s AND failed AND resolved_at IS NULL""",
+                (user["workspace_id"], case_id),
+            )
+    return result
+
+
+async def changes(client: Vendor, token: str, after: int):
+    # Only tabs with the same authenticated session and cursor share a read.
+    key = (digest(token), after)
+    polls = app.state.polls
+    if key not in polls:
+        task = asyncio.create_task(client.request(f"/api/v1/changes?after={after}"))
+        polls[key] = task
+        task.add_done_callback(
+            lambda _: asyncio.get_running_loop().call_later(0.30, polls.pop, key, None)
+        )
+    return await asyncio.shield(polls[key])
 
 
 @app.get("/api/events")
@@ -407,12 +464,12 @@ async def stream(request: Request):
     async def frames():
         last = request.headers.get("last-event-id", "")
         cursor = int(last) if last.isdecimal() and len(last) < 19 else -1
-        active = app.state.available
+        active = (app.state.available, app.state.retrying)
         while True:
             try:
                 await session(request)
                 after = cursor % (1 << 32) if cursor >= 0 else -1
-                change = await client.request(f"/api/v1/changes?after={after}")
+                change = await changes(client, request.cookies[COOKIE], after)
             except httpx.HTTPError:
                 return
             except HTTPException as error:
@@ -437,10 +494,10 @@ async def stream(request: Request):
                 after < 0
                 or head - after != len(rows)
                 or cursor >> 32 != local
-                or active != app.state.available
+                or active != (app.state.available, app.state.retrying)
             ):
                 cursor = prefix + head
-                active = app.state.available
+                active = (app.state.available, app.state.retrying)
                 yield f"id: {cursor}\nevent: snapshot\ndata: {{}}\n\n"
             else:
                 for row in rows:

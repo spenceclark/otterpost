@@ -1,0 +1,22 @@
+# Local integration candidate. Run the same partner migration for standalone checks.
+services:
+  courier-schema:
+    image: postgres:17
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./vendor/12.1/partner.sql:/partner.sql:ro
+    environment:
+      PGPASSWORD: local-migrations
+    command: ["psql", "-X", "-h", "db", "-U", "otterpost", "-d", "otterpost", "-f", "/partner.sql"]
+  backend:
+    build: !reset null
+    image: otterpost-logistics:12.1
+    pull_policy: never
+  partner:
+    depends_on:
+      courier-schema:
+        condition: service_completed_successfully
+    image: otterpost-logistics:12.1
+    pull_policy: never

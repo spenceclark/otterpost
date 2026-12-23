@@ -2,6 +2,16 @@
 
 ## Upgrade and rollback
 
+### Recovery upgrade and conditional rollback
+
+Keep the original database, key volumes, command journal and partner receipts together. Back up each store and rehearse on a copy first. Fence new writes, stop Otto and the BFF, then stop the backend and partner. Verify the outcome of any in-flight SMS, approval or booking before reopening traffic. Start the matching Compose project with its original automation settings. The owner jobs apply [application 3](../db/application.sql) and [Otto 4](../db/otto.sql) on **either** vendor release. Rebuild both Python services together.
+
+- Application 3 retains operation IDs, payloads, approval handles and receipts. It adds correlation parking, reconciliation times, rejection markers, trace context and failure resolution. Existing undelivered rows get a migration-time age estimate. A legacy orphan can be reconciled with its original key after the case changes. Review unresolved work in Dispatch before issuing another action.
+- Otto 4 preserves timer IDs, generations, assignments and historical read totals. It replaces the private timer and inbox occurrence keys to include assignment. Claim versions, due attempts and successive unknown reads start at zero. A pre-upgrade superseded timer stays historical. For a stranded public promise check the timeline and provider outcome, take ownership and explicitly hand back if still appropriate. A handback recreates the private check from current facts.
+- The [12.1 overlay](../compose.12.1.yaml) also installs the [partner table](../vendor/12.1/partner.sql) before partner startup. Only the partner runtime can read and insert the closed operation IDs. The vendor's effective schema stays at 12. There is no data rewrite of old failed deliveries. Escalate historical ambiguities for manual review.
+
+**Returning to 12** keeps application 3 and Otto 4 in place. Stop writers again and reconcile pending effects by their original IDs. Check for `courier.closed_operations`, spent bookings, open conflicts, unresolved disputes and 12.1-only receipts. The [switch drill](../evals/test_release_switch.py) covers one scheduled promise, no pending submission, no SMS and no booking. For that compatible state switch both backend and partner to the [frozen overlay](../compose.frozen.yaml), restart the BFF and worker, verify the same commitment and check the staff controls disappear. Keep the partner ledger. If a closure, spent attempt or other incompatible state exists, keep the compatible binaries and recover forward. An older partner cannot enforce a closure. Never restore a stale snapshot over new effects. See the [results and commands](recovery-results.md).
+
 ### Ownership at 4A.1
 
 | Store | History and runtime | Authority |

@@ -11,13 +11,6 @@ class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-class Principal(Contract):
-    workspace_id: UUID
-    account_id: UUID
-    display_name: str
-    role: Literal["customer", "operator"]
-
-
 class CaseKey(Contract):
     workspace_id: UUID
     case_id: UUID
@@ -28,16 +21,6 @@ class OperatorFeedback(Contract):
 
     trace_id: UUID
     rating: Literal["helpful", "needs_review"]
-
-
-class TextInput(Contract):
-    request_id: UUID
-    body: str = Field(min_length=1, max_length=2000, pattern=r"\S")
-
-
-class Accepted(Contract):
-    request_id: UUID
-    receipt_id: UUID
 
 
 class CaseEvent(Contract):
@@ -145,17 +128,3 @@ class RunPlan(Contract):
     decision: Decision | None = Field(default=None, discriminator="action")
     reply: str | None = Field(default=None, min_length=1, max_length=1200)
     execution: Execution | None = None
-
-
-class NotificationKey(Contract):
-    scope: CaseKey
-    commitment_id: UUID
-    generation: int = Field(ge=1)
-    purpose: Literal["delay_sms"]
-
-
-class DeliveryReceipt(Contract):
-    action: NotificationKey
-    provider_id: str
-    observed_at: AwareDatetime
-    outcome: Literal["accepted", "delivered", "failed"]

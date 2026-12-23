@@ -24,7 +24,7 @@ from otterpost.agent.langchain.models import AgentSettings, ScriptedChat, build_
 from otterpost.agent.langchain.planner import OttoPlanner, config
 from otterpost.agent.langchain.trace_steps import Capture
 from otterpost.domain.contracts import CaseKey, CustomerMessage, OperatorFeedback
-from otterpost.domain.promise import Entry, Snapshot, Status
+from otterpost.domain.promise import Investigation, Status
 from otterpost.runtime.batches import Batch
 from pydantic import SecretStr
 
@@ -32,7 +32,7 @@ from pydantic import SecretStr
 def make_batch(*, delay: bool = False) -> Batch:
     now = datetime(2026, 12, 21, 14, tzinfo=UTC)
     key = CaseKey(workspace_id=uuid4(), case_id=uuid4())
-    case = Snapshot(
+    case = Investigation(
         reference="OP-1047",
         control_version=1,
         owner="otto",
@@ -43,8 +43,7 @@ def make_batch(*, delay: bool = False) -> Batch:
         status=None,
         delivered_at=None,
         due_at=None,
-        pending_messages=1,
-        timeline=[Entry(sequence=1, occurred_at=now, source="Dispatch", body="Private note")],
+        private_notes=("Private note",),
     )
     message = CustomerMessage(
         scope=key,
@@ -55,7 +54,7 @@ def make_batch(*, delay: bool = False) -> Batch:
         event_type="customer.followup_requested" if delay else "customer.message",
         body="Delivery question? Customer sentinel",
     )
-    return Batch(key, uuid4(), uuid4(), 1, case, (message,), None)
+    return Batch(key, uuid4(), uuid4(), 1, case, (message,))
 
 
 def offline() -> AgentSettings:

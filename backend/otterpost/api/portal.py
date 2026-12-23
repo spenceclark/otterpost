@@ -1,6 +1,7 @@
 """Browser-only projections, private Dispatch activity and ratings."""
 
 from datetime import datetime, timedelta
+from time import monotonic
 from typing import Any
 from uuid import uuid4
 
@@ -22,19 +23,25 @@ def replay_fixture(rating: str | None, receipt: dict[str, Any] | None) -> dict[s
     return {"schema": 1, "decision": action}
 
 
-async def snapshot(state: Any, client: Vendor, ref: str, staff: bool) -> dict[str, Any]:
+async def snapshot(
+    state: Any, client: Vendor, ref: str, staff: bool, *, queue_paused: bool | None = None
+) -> dict[str, Any]:
     raw = await client.request(reference_path(ref))
     p = raw["parcel"]
     p["owner"] = "otto" if p["owner"] == state.principal else "operator"
     paused = False
     if staff:
-        paused = (await client.request("/api/v1/services/" + state.principal))["suspended"]
+        paused = (
+            queue_paused
+            if queue_paused is not None
+            else (await client.request("/api/v1/services/" + state.principal))["suspended"]
+        )
         p.update(
-            notes=await client.notes(ref),
+            notes=await client.notes(ref) if queue_paused is None else [],
             case_id=raw["case_id"],
             customer_id=raw["customer_id"],
             delivery_id=raw["delivery_id"],
-            worker_available=state.available,
+            worker_available=state.available and monotonic() - state.relay_beat < 10,
         )
     p.update(
         automation_enabled=state.enabled and not paused,
@@ -71,6 +78,14 @@ async def snapshot(state: Any, client: Vendor, ref: str, staff: bool) -> dict[st
         ratings = await (
             await db.execute("""SELECT * FROM ratings WHERE workspace_id=%s AND case_id=%s""", ids)
         ).fetchall()
+        p["retrying"] = raw["case_id"] in state.retrying or bool(
+            await (
+                await db.execute(
+                    "SELECT 1 FROM relay WHERE case_id=%s AND delivered_at IS NULL AND attempts BETWEEN 1 AND 2 LIMIT 1",
+                    (raw["case_id"],),
+                )
+            ).fetchone()
+        )
         p["stalled"] = bool(
             await (
                 await db.execute(
@@ -112,7 +127,7 @@ async def snapshot(state: Any, client: Vendor, ref: str, staff: bool) -> dict[st
                 "replay": replay_fixture(rating, row),
             }
         )
-        p["failed"] |= row["failed"] and p["owner"] == "otto"
+        p["failed"] |= row["failed"] and not row["resolved_at"] and p["owner"] == "otto"
     p["timeline"].sort(key=lambda item: datetime.fromisoformat(item["occurred_at"]))
     return p
 
@@ -152,8 +167,19 @@ def queue_item(p: dict[str, Any]) -> dict[str, Any]:
             "Review premium slot" if p["task_kind"] == "premium" else "Check entrance with depot",
             p["task_expiry"],
         )
+    if p["fired_at"] and p["status"] in ("scheduled", "queued"):
+        action = "Delay text due"
+        if p["paused"] or (p["owner"] == "otto" and not p["worker_available"]):
+            action += ". Dispatch should check manually"
+        return item("overdue", action, p["due_at"])
+    if p["paused"]:
+        return item("paused", "Automation paused. Take ownership or resume", due)
+    if p["owner"] == "otto" and not p["worker_available"]:
+        return item("failed", "Otto offline. Take ownership", due)
     if p["failed"] or p["stalled"]:
         return item("failed", "Review failed work")
+    if p["retrying"]:
+        return item("open", "Retrying automated work", due)
     if p["booking_status"] in ("pending", "submitting"):
         return item("open", "Awaiting courier confirmation")
     if p["review_reason"] == "access":
@@ -161,8 +187,6 @@ def queue_item(p: dict[str, Any]) -> dict[str, Any]:
             "review",
             "Review redelivery options" if p["evidence_id"] else "Check entrance with depot",
         )
-    if p["fired_at"] and p["status"] in ("scheduled", "queued"):
-        return item("overdue", "Delay text due", p["due_at"])
     if p["owner"] == "operator" and p["status"] != "scheduled":
         return item("paused", "Dispatch owns this case")
     if p["status"] == "sent":

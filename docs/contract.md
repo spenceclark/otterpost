@@ -17,6 +17,7 @@ The [4A description](phase4a-openapi.json) and [synthetic 4A snapshots](4a-basel
 | Staff POST /api/demo/parcels/{ref}/commands | Compute absolute London exercise times and request fixture observations | Local-only fixture host, excluded from vendor OpenAPI |
 | Courier and Twilio POST /hooks | Relay only original body and signature headers | Vendor verifies provider, signature and replay before receipt. TwiML after durable acceptance |
 | Worker GET /internal/cases and /internal/cases/{ref}, POST actions | Distinct bearer. Minimal facts, action selection and private review. Bind logical request to upstream ID before HTTP | Configured service principal. Vendor checks assignment, version, policy, grants and operation fingerprint. Reuse the key after uncertain HTTP |
+| Worker POST /internal/failures | Authenticated worker reports an exhausted batch independently of its lane | Deduplicate by batch ID, return an existing receipt when available and keep uncertain outcomes pending. No new effect or consent change |
 | Vendor POST /internal/notifications | Verify HMAC over timestamp, dot and exact bytes within 300 seconds. Commit signed event and relay together | Per-subscriber attempt and retry. Only the BFF forwards /events to Otto. Relay waits for a committed inbox independently of browsers |
 | Operations GET /health/live and /health/ready | Each process checks its own dependencies | BFF can be ready with no worker. Vendor needs neither consumer nor model provider |
 
@@ -75,7 +76,7 @@ Subscriptions carry version 1, UUID, workspace, case, reference, assignment, cas
 
 ### Constrained integration diff
 
-[Release tests](../evals/test_freeze.py) compare source inputs, live OpenAPI, PostgreSQL DDL and optionally the original DLL. **The full and restricted 4A.1b profiles made zero changes to the frozen vendor binary, schema, routes, payloads or permissions.** The supported subscription exclusion changes from an empty set to followup.due. No delivery intent for that event is generated for this subscriber. The BFF and worker receive no omitted payload. The vendor still fires and displays the commitment. The private scheduler uses a separate event ID and source. The original partial unique inbox index now receives the obligation and generation from both paths.
+[Release tests](../evals/test_freeze.py) compare source inputs, live OpenAPI, PostgreSQL DDL and optionally the original DLL. **The full and restricted 4A.1b profiles made zero changes to the frozen vendor binary, schema, routes, payloads or permissions.** The supported subscription exclusion changes from an empty set to followup.due. No delivery intent for that event is generated for this subscriber. The BFF and worker receive no omitted payload. The vendor still fires and displays the commitment. The private scheduler uses a separate event ID and source. Both paths use the same obligation and generation. The [recovery upgrade](migration.md#recovery-upgrade-and-conditional-rollback) scopes private occurrences by assignment, so explicit handback can re-arm a surviving check. The public operation and provider deduplication keys remain unchanged.
 
 The frozen release lacks a clock driver for filming and targets the default Twilio region. The separate [carrier variant](#carrier-variant) addresses both limitations after the constrained exercise.
 
@@ -157,7 +158,7 @@ Both portals receive `dispute_open`. Late scans cannot decide a dispute. Access 
 
 The private `POST /events` on Otto accepts an independently authenticated version 1 [event](../backend/otterpost/adapters/platform.py). The outbox records event and causation IDs, actor kind, case ID and control version, assignment, sequence, reference, occurrence instant and minimal typed payload. The case UUID is the investigation correlation ID. Source and event ID deduplicate deliveries. The inbox commits before acknowledgement. Old assignment events cannot drive new work. Ordinary receipts are acknowledged without model runs.
 
-ASP.NET Core and HttpClient have OpenTelemetry instrumentation. The delivery span carries case and event IDs. Otto retains a valid W3C trace parent for the subsequent command. LangSmith receives opaque case, event, thread and batch IDs plus an allowlist of usage metadata. Match the delivery event ID to the LangSmith event IDs and the batch UUID to the command request ID. The platform stores the optional trace reference with the promise and sends feedback after a simulated receipt. No telemetry collector is required. The [trace modes](../README.md#inspect-otto-in-langsmith) control prompt and tool visibility. The Twilio overlay forces metadata only.
+ASP.NET Core and HttpClient have OpenTelemetry instrumentation. Frozen 12 has no dedicated notification delivery span. In 12.1 the generic `notification.deliver` span tags `event.id`. When present, validated W3C `traceparent` travels through the durable relay, private inbox and command retry. It is separate from the signed business payload. LangSmith receives opaque case, event, thread and batch IDs plus an allowlist of usage metadata. Match the delivery event ID to the LangSmith event IDs and the batch UUID to the command request ID. OtterPost stores the optional trace reference with the command and correlates feedback after a simulated receipt. No telemetry collector is required. The [trace modes](../README.md#inspect-otto-in-langsmith) control prompt and tool visibility. The Twilio overlay forces metadata only.
 
 ### Phase 3A live checks
 
@@ -165,7 +166,7 @@ The replacement scenario scheduled an 18:30 check. The hosted check verified thr
 
 The two synthetic scenarios used 18 OpenRouter calls across nine decisions, including Sam’s turn. The ledger settled USD 0.000528160 in total. The route audit observed 31 successful LangSmith requests. Project lookups used `/api/v2/sessions`, reads used `/api/v2/runs/query` and trace links used `/api/v2/runs/{id}/url`. No deprecated route or deprecation header appeared in these requests. There was no external OpenTelemetry collector.
 
-To investigate a fresh run, open the promise trace as Dispatch. Match its `event_ids` to the platform delivery span's `event.id` and the `batch_id` to the stored command's request ID. Look up the simulated receipt UUID in the decision's feedback. The shared identifier links the original scheduling decision to the outcome even across process replacement. The [live check](../evals/test_recording.py) exercises this without publishing project URLs or trace payloads.
+To investigate a fresh run, open the promise trace as Dispatch. Match its `event_ids` to the relay event IDs (also `event.id` on a 12.1 delivery span when recorded) and the `batch_id` to the stored command's request ID. Look up the simulated receipt UUID in the decision's feedback. The shared identifier links the original scheduling decision to the outcome even across process replacement. The [live check](../evals/test_recording.py) exercises this without publishing project URLs or trace payloads.
 
 ### Phase 3B live checks
 
@@ -216,7 +217,7 @@ The [scripted caller](../evals/refund_desk.py) and [worker adapter](../backend/o
 3. Poll `GET /a2a/tasks/{id}`. The result is submitted, failed or completed. Completion carries one JSON artifact with `scan` and `as_of`. Reliable evidence can add `observed_at`, `estimated_delivery_at` and `next_review_at`. Stale or disputed tracking yields `unknown` without an estimate. There is no transcript, private note, contact, trace, payment data or internal case identifier.
 4. Retry the same message during the assignment for the same task and current result. The [existing inbox](../backend/otterpost/api/peer.py) binds the authenticated refund desk, message, task, workspace, case and assignment. The normal case lease serialises reads without a model call. Missing or wrong credentials yield 401. A different reference, revoked grant or inaccessible task yields the same task-not-found response. Takeover revokes access even after completion.
 
-The older `POST /peer/tasks` and `GET /peer/tasks/{task_id}` share that admission and lookup path and preserve their narrow response shape. The separate refund agent is still unconnected.
+The older `POST /peer/tasks` and `GET /peer/tasks/{task_id}` share that admission and lookup path and preserve their narrow response shape. An assigned case waiting for a poll returns 503 with `Retry-After: 2` on either binding. A revoked assignment still returns 404. The separate refund agent is still unconnected.
 
 ### Hosted staging variant
 
@@ -225,3 +226,26 @@ The [staging patch](../deploy/vendor.patch) is another vendor change outside the
 ### Dispatch replay selection
 
 The Dispatch timeline may include `replay` on a decision rated `needs_review` with a matching command receipt. The browser can download this two-field object locally, for example `{"schema":1,"decision":"schedule"}`. Supported values are `schedule`, `send`, `reply`, `assist`, `book`, `premium` and `review`. Other entries have no usable selector. This adds no vendor call or public route. The file carries no text from the original case, comment, identity, trace reference or executable input. The [offline runner](../evals/replay.py) maps it to a synthetic fixture on a disposable scripted stack.
+
+## Logistics 12.1 maintenance release
+
+**Status on 23 December 2026** · The [12.1 candidate](vendor-12.1-release.json) is a separate build after the [Logistics 12 freeze](vendor-release.json) and [Phase 5 campaign](phase5.md). See the [patch](../vendor/12.1/vendor.patch), [API snapshot](vendor-12.1-openapi.json) and [local results](recovery-results.md). The default build still uses Logistics 12.
+
+Each report must reproduce with ordinary customers, operators or a generic service account and the worker absent. A fix must benefit those clients directly. Keep scheduling, authorisation, audit and outbound effects under vendor control. No Otto identities, planner fields, special grants, new wake-ups or changes to subscription exclusions.
+
+| Report | Logistics 12 behaviour | 12.1 behaviour and contract impact |
+| --- | --- | --- |
+| F1 · Repeat redelivery | A prior confirmed booking blocks the next failed attempt. | Scope active booking eligibility to the current attempt. A genuinely new failure retires the prior attempt for eligibility while preserving the confirmation in history. Return consistent current booking state, assistance eligibility and slots. Keep pending, submitting and uncertain operations protected. |
+| F3 · Cancellation wording | Every cancellation says the customer cancelled. | Derive shared text from the authenticated actor and whether a promise existed. Distinguish an unsuccessful request from cancellation of a scheduled check. Preserve consent and suppression rules. Never publish private failure details. |
+| F4 · Missing courier booking | Reconciliation can confirm a booking but cannot close a definitively absent one. | Keep `reconcile` as lookup only. Add a staff-only action on the existing actions endpoint for verified non-acceptance, with original booking ID, reason and courier evidence reference. Audit the decision and retire that operation before offering new options. Never submit a replacement automatically. |
+| F6 · Conflicting tracking | A later same-status scan can leave a conflict in place indefinitely. | Give staff a way to settle pre-delivery conflicts against identified evidence with a recorded reason. Clear automatically only if a strictly newer authoritative observation resolves the disagreement under a documented source policy. Apply normal delivery and cancellation rules. Keep post-delivery disputes separate. |
+| F13 · Dispute SMS | A customer can use web chat during an open dispute but cannot reply by SMS. | Apply the same open, staff-owned dispute rule to simulated replies, signed inbound routing and parcel selection. Retain STOP, enrolment, ambiguity handling and duplicate protection. Closing the dispute closes chat. No new automation, consent, booking or delivery claim. |
+
+### Dispatch recovery on 12.1
+
+Read `recovery_actions` from the operator's parcel. Absence of the field means the current deployment lacks these controls. An empty list means there is no eligible action under current ownership. Take ownership and refresh first. POST to `/api/v1/cases/{reference}/actions` with the operator session, CSRF header, `request_id`, `expected_version`, `action`, `evidence_id` and a private reason in `body` (1–2000 characters).
+
+- **confirm_absence** requires the uncertain `booking_id` as evidence and a nonblank `courier_reference` of at most 120 characters. Check the original operation first with `reconcile`. The partner's private `POST /bookings/{id}/close-absent` serialises against submission of that ID. An existing receipt prevents closure. A recorded closure prevents later acceptance. Only after a 204 does Logistics suppress the uncertain operation. Repeating the closure after an interrupted transaction is safe.
+- **resolve_conflict** requires the current `conflict_id` and a `selected_status` from `scan_status` and `conflicting_status`. The operator must check which scan is correct. Both sources use the same ordering. Repeated status alone leaves the conflict open. A strictly newer changed status follows normal ingestion. The operator decision preserves the scan records, records a private reason and publishes a short status update. It cannot reinstate SMS consent or override completed delivery.
+
+Both actions use the ordinary operation receipt and version bump. Repeating the same actor, case, key and full input returns the saved result. A changed fingerprint, stale version, wrong evidence, invalid state or existing courier receipt returns 409. Invalid reason or courier reference returns 422. Role checks can return 403. A courier transport failure returns 503. Retry an uncertain result with the original key and input. Never infer closure from a timeout. No new public path, service permission, event type or notification schema was added. F12 and F14 remain product decisions outside this release.

@@ -172,10 +172,19 @@ async def send(request: Request) -> Response:
     peer.authenticate(request)
     if len(await request.body()) > 4096:
         raise HTTPException(413)
-    return await RestDispatcher(StatusHandler(request)).on_message_send(request)
+    response = await RestDispatcher(StatusHandler(request)).on_message_send(request)
+    return retry_if_polling(request, response)
 
 
 @router.get("/a2a/tasks/{id}")
 async def get(request: Request) -> Response:
     peer.authenticate(request)
-    return await RestDispatcher(StatusHandler(request)).on_get_task(request)
+    response = await RestDispatcher(StatusHandler(request)).on_get_task(request)
+    return retry_if_polling(request, response)
+
+
+def retry_if_polling(request: Request, response: Response) -> Response:
+    if getattr(request.state, "tracking_pending", False):
+        response.status_code = 503
+        response.headers["Retry-After"] = "2"
+    return response

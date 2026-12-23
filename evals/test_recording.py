@@ -795,3 +795,6 @@ def test_model_outage_surfaces_once_in_dispatch(client: Actors):
     assert not customer["sms_consent"] and not customer["due_at"] and receipts() == 0
     assert "private sentinel" not in str(desk) + str(customer)
     assert "Review required" not in str(customer)
+    if "compose.12.1.yaml" in os.getenv("COMPOSE_FILE", ""):
+        assert "You cancelled" not in str(customer)
+        assert "could not schedule" in str(customer)

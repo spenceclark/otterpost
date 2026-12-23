@@ -40,7 +40,7 @@ export function SmsPicker({ references, select, parcel, busy, business }: CaseVi
       <select value={parcel.reference} aria-label="Parcel" disabled={busy} onChange={e => select(e.target.value)}>
         {references.map(ref => <option key={ref}>{ref}</option>)}
       </select>
-      {parcel.delivered_at ? <p>Choose a parcel that’s still out for delivery.</p> :
+      {parcel.delivered_at && !parcel.dispute_sms ? <p>Choose a parcel with an open conversation.</p> :
         <button disabled={busy} onClick={() => business("sms_select")}>Link text to {parcel.reference}</button>}
     </div>
   </section>;
@@ -61,7 +61,7 @@ function StopTexts({ business, busy }: Pick<CaseView, "business" | "busy">) {
 
 export function PhoneInbox({ parcel: p, busy, business }: CaseView) {
   const [draft, setDraft] = useState("");
-  if (p.delivered_at) return null;
+  if (p.delivered_at && !p.dispute_sms) return null;
   if (p.sms_opted_out) return <p className="sms-off"><BellOff size={17} />Texts are off for all your parcels.</p>;
   if (!p.sms_contact) return null;
   const simulated = p.sms_mode === "simulated";

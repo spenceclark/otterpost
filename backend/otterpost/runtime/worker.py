@@ -9,19 +9,20 @@ from uuid import UUID
 
 import httpx
 from psycopg import Error
+from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
-from otterpost.adapters.platform import Assigned, Command, Platform
+from otterpost.adapters.platform import Assigned, Command, Platform, Receipt
 from otterpost.adapters.postgres import Connection
 from otterpost.agent.harness import DEFAULT_BUDGET, BudgetExhausted, RunContext, RunFailure
 from otterpost.agent.langchain.planner import OttoPlanner
 from otterpost.domain.contracts import CustomerMessage, Execution
 from otterpost.domain.operations import REASONS
 from otterpost.runtime.batches import LEASE, Work, claim, renew
-from otterpost.runtime.commit import finish, stage
+from otterpost.runtime.commit import finish, save_timer, stage
 from otterpost.runtime.operations import options_for
 from otterpost.runtime.reviews import decision, latest, schedule_review
-from otterpost.runtime.timers import check_due
+from otterpost.runtime.timers import check_due, rearm
 
 type Pool = AsyncConnectionPool[Connection]
 logger = logging.getLogger(__name__)
@@ -34,7 +35,12 @@ class Workers:
         self.platform = platform
         self.stop = asyncio.Event()
         self.beats: dict[str, float] = {}
-        self.loops = {"reviews": self.reviews, "worker-1": self.process, "worker-2": self.process}
+        self.loops = {
+            "reports": self.report,
+            "reviews": self.reviews,
+            "worker-1": self.process,
+            "worker-2": self.process,
+        }
 
     def ready(self) -> bool:
         return all(
@@ -57,6 +63,61 @@ class Workers:
                 await asyncio.wait_for(self.stop.wait(), timeout=0.5)
             except TimeoutError:
                 pass
+
+    async def report(self, name: str) -> None:
+        # Deliver independently of the case lane. A lost acknowledgement reuses
+        # the batch ID, and reporting cannot cancel consent or submit an effect.
+        async with self.pool.connection() as db:
+            row = await (
+                await db.execute("""SELECT b.workspace_id,b.case_id,b.id,l.reference
+              FROM otto.batches b JOIN otto.lanes l ON l.workspace_id=b.workspace_id AND l.id=b.case_id
+              WHERE b.status='failed' AND b.receipt IS NULL AND b.reported_at IS NULL
+                AND (b.retry_at IS NULL OR b.retry_at<=now())
+              ORDER BY b.created_at LIMIT 1""")
+            ).fetchone()
+            if not row:
+                return
+            await db.execute(
+                "UPDATE otto.batches SET retry_at=now()+interval '3 seconds' WHERE id=%s",
+                (row["id"],),
+            )
+        response = await self.platform.http.post(
+            "/internal/failures", json={k: str(v) for k, v in row.items()}
+        )
+        response.raise_for_status()
+        data = response.json()
+        async with self.pool.connection() as db:
+            if data.get("receipt"):
+                receipt = Receipt.model_validate(data["receipt"])
+                if receipt.request_id != row["id"]:
+                    raise ValueError("Mismatched recovery receipt")
+                if data["action"] != "failure":
+                    await save_timer(db, row["workspace_id"], row["case_id"], receipt)
+                    await db.execute(
+                        """UPDATE otto.inbox SET status='processed'
+                        WHERE workspace_id=%s AND case_id=%s AND batch_id=%s AND status='failed'""",
+                        (row["workspace_id"], row["case_id"], row["id"]),
+                    )
+                await db.execute(
+                    """UPDATE otto.batches SET receipt=%s,status=%s,reported_at=now()
+                    WHERE workspace_id=%s AND case_id=%s AND id=%s AND status='failed'""",
+                    (
+                        Jsonb(data["receipt"]),
+                        "failed" if data["action"] == "failure" else "committed",
+                        row["workspace_id"],
+                        row["case_id"],
+                        row["id"],
+                    ),
+                )
+            elif not data.get("pending"):
+                await db.execute(
+                    "UPDATE otto.batches SET reported_at=now() WHERE id=%s", (row["id"],)
+                )
+            else:
+                await db.execute(
+                    "UPDATE otto.batches SET retry_at=now()+interval '8 seconds' WHERE id=%s",
+                    (row["id"],),
+                )
 
     async def reviews(self, name: str) -> None:
         items = await self.platform.eligible()
@@ -227,6 +288,7 @@ class Workers:
             work = await claim(db)
         if not work:
             return
+        retry_after = 0
         receipt = None
         peer_status = None
         outcome = "superseded"
@@ -281,6 +343,20 @@ class Workers:
                 p = p.model_copy(update={"private_notes": tuple(n["body"] for n in notes)})
 
                 current = current.model_copy(update={"parcel": p})
+                if (
+                    event["event_type"] == "ownership.returned"
+                    and event["assignment"] == current.assignment
+                    and work.key.case_id == current.case_id
+                    and work.key.workspace_id == current.workspace_id
+                    and p.otto_assigned
+                    and not p.delivered_at
+                    and not p.tracking_uncertain
+                    and p.scan_status == "out_for_delivery"
+                ):
+                    async with self.pool.connection() as db:
+                        if not await renew(db, work):
+                            return
+                        await rearm(db, current)
                 cmd, execution = await self.decide(work, current, name)
                 if cmd:
                     async with self.pool.connection() as db:
@@ -294,12 +370,19 @@ class Workers:
         except httpx.HTTPStatusError as exc:
             code = exc.response.status_code
             if code == 409:
-                outcome = "stale" if work.failures < 3 else "failed"
-            elif code not in (403, 404):
+                outcome = "stale" if work.failures < 2 else "failed"
+            elif code in (408, 429) or code >= 500:
+                delay = exc.response.headers.get("retry-after", "")
+                if delay.isascii() and delay.isdigit() and len(delay) < 9:
+                    retry_after = int(delay)
                 outcome = "retry"
+            elif code not in (403, 404):
+                outcome = "failed"
         except RunFailure, TimeoutError:
             outcome = "failed" if work.failures >= 2 else "retry"
         except httpx.HTTPError, ValueError:
             outcome = "retry"
+        if outcome == "retry" and work.failures >= 2:
+            outcome = "failed"
         async with self.pool.connection() as db:
-            await finish(db, work, outcome, receipt)
+            await finish(db, work, outcome, receipt, retry_after=retry_after)

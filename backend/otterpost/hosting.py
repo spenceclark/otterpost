@@ -1,8 +1,11 @@
 """Fail closed for the hosted profile. Local Compose uses scoped file mounts."""
 
+import atexit
 import os
 import tempfile
+from functools import cache
 from pathlib import Path
+from threading import Lock
 
 from psycopg import AsyncConnection
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
@@ -23,6 +26,25 @@ def secret(key: str, path: str | None = None) -> str:
     return value
 
 
+_ca_lock = Lock()
+
+
+@cache
+def ca_file() -> str:
+    pem = os.environ["DB_CA_PEM"]
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", delete=False) as cert:
+            path = Path(cert.name)
+            cert.write(pem)
+        atexit.register(path.unlink, missing_ok=True)
+    except BaseException:
+        if path is not None:
+            path.unlink(missing_ok=True)
+        raise
+    return str(path)
+
+
 def database(key: str, role: str) -> str:
     raw = os.environ[key]
     if not hosted():
@@ -36,10 +58,10 @@ def database(key: str, role: str) -> str:
         or "options" in params
     ):
         raise ValueError(f"Require verified TLS and the assigned role for {key}")
-    with tempfile.NamedTemporaryFile(mode="w", delete=False) as cert:
-        cert.write(os.environ["DB_CA_PEM"])
-    os.environ["PGSSLROOTCERT"] = cert.name
-    return make_conninfo(raw, sslrootcert=cert.name)
+    with _ca_lock:
+        path = ca_file()
+    os.environ["PGSSLROOTCERT"] = path
+    return make_conninfo(raw, sslrootcert=path)
 
 
 async def select_runtime_schema(db: AsyncConnection[DictRow]) -> None:

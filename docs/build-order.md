@@ -1,6 +1,6 @@
 # OtterPost build order
 
-Start with the [three recording scenes](otterpost-spec.md#2-the-story-to-record) and [local runbook](../README.md). The [migration inventory](migration.md) maps the prior Python prototype to the split implementation. [The API change log](contract.md) separates the language port from changes to integrate Otto.
+Start with the [four recording scenes](otterpost-spec.md#2-the-story-to-record) and [local runbook](../README.md). The [migration inventory](migration.md) maps the prior Python prototype to the split implementation. [The API change log](contract.md) separates the language port from changes to integrate Otto.
 
 ## Historical integrated baseline through 4A
 
@@ -204,3 +204,7 @@ A fresh deployment of the same digests completed all 18 steps, including the pre
 On 23 December 2026 we exercised the original Logistics 12 image under both subscriptions. The [experiment and reproduction steps](phase5.md) and [scored trials](phase5-results.json) give the denominators, method and limitations. Ten late parcels produced ten simulated receipts. Delivering one minute before the check suppressed all ten remaining sends. The private scheduler admitted one of five full-profile due events and all five restricted ones.
 
 A separate scripted run forced history compaction, rotated the active thread, replaced the worker and checked the original promise. A simulated model outage exhausted its retry budget and surfaced once in Dispatch. Flagged decisions can now select an offline regression test from Dispatch without exporting the conversation. No changes to the vendor, hosted services or carrier were required for this phase. Learning remains separate.
+
+## Recovery and Logistics 12.1
+
+The [fourth recording scene](scene4.md) compares a second failed delivery in both portals on 12 and 12.1. The [five-stage plan](review-action-plan.md) and [results](recovery-results.md) cover F1–F22. The original 12 image, manifest and Phase 5 evidence remain intact. OtterPost's recovery changes run on both releases. The [12.1 register](contract.md#logistics-121-maintenance-release) records the five vendor defects and the separate build.

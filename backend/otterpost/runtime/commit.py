@@ -2,6 +2,7 @@
 
 from random import uniform
 from typing import Literal
+from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
@@ -36,6 +37,7 @@ async def finish(
     outcome: Literal["committed", "superseded", "stale", "retry", "failed"],
     receipt: Receipt | None = None,
     peer_status: dict[str, str] | None = None,
+    retry_after: int = 0,
 ) -> None:
     if not await renew(db, batch):
         return
@@ -56,19 +58,7 @@ async def finish(
             (Jsonb(receipt.model_dump(mode="json")), *batch.ids),
         )
     if receipt and outcome == "committed":
-        if receipt.commitment_id is not None:
-            await db.execute(
-                """INSERT INTO otto.private_checks
-                (workspace_id,case_id,commitment_id,generation,assignment,due_at)
-                VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
-                (
-                    *batch.ids[:2],
-                    receipt.commitment_id,
-                    receipt.generation,
-                    receipt.assignment,
-                    receipt.due_at,
-                ),
-            )
+        await save_timer(db, batch.key.workspace_id, batch.key.case_id, receipt)
         # A compact case observation has its own lifetime, independent of graph scratch.
         await db.execute(
             """INSERT INTO otto.case_notes(workspace_id,case_id,assignment,id,author,body,evidence_id,verified,created_at,expires_at)
@@ -91,13 +81,14 @@ async def finish(
     )
     await db.execute(
         """UPDATE otto.batches SET status=%s, failures=failures+%s,
-             retry_at=CASE WHEN %s THEN clock_timestamp()+(power(2,least(5,failures))+%s)*interval '1 second'
+             retry_at=CASE WHEN %s THEN clock_timestamp() + greatest(%s,power(2,least(5,failures))+%s)*interval '1 second'
                            ELSE NULL END
            WHERE workspace_id=%s AND case_id=%s AND id=%s""",
         (
             "retry" if retry else outcome,
             int(outcome in ("retry", "failed", "stale")),
-            outcome == "retry",
+            retry,
+            retry_after,
             uniform(0, 0.5),
             *batch.ids,
         ),
@@ -113,3 +104,20 @@ async def finish(
            WHERE workspace_id=%s AND id=%s AND lease_generation=%s""",
         (batch.key.workspace_id, batch.key.case_id, batch.fence),
     )
+
+
+async def save_timer(db: Connection, workspace_id: UUID, case_id: UUID, receipt: Receipt) -> None:
+    if receipt.commitment_id is not None:
+        await db.execute(
+            """INSERT INTO otto.private_checks
+            (workspace_id,case_id,commitment_id,generation,assignment,due_at)
+            VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+            (
+                workspace_id,
+                case_id,
+                receipt.commitment_id,
+                receipt.generation,
+                receipt.assignment,
+                receipt.due_at,
+            ),
+        )

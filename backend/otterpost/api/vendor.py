@@ -1,12 +1,15 @@
 """Finite vendor client. No inbound headers or browser-supplied actor IDs cross this boundary."""
 
 import re
+from contextvars import ContextVar
 from typing import Any
 from uuid import UUID
 
 import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel
+
+trace_parent: ContextVar[str | None] = ContextVar("trace_parent", default=None)
 
 
 class Facts(BaseModel):
@@ -40,7 +43,13 @@ class Vendor:
         self, path: str, body: dict[str, Any] | None = None, method: str | None = None
     ) -> Any:
         response = await self.http.request(
-            method or ("GET" if body is None else "POST"), path, json=body, headers=self.headers
+            method or ("GET" if body is None else "POST"),
+            path,
+            json=body,
+            headers={
+                **self.headers,
+                **({"traceparent": parent} if (parent := trace_parent.get()) else {}),
+            },
         )
         if not response.is_success:
             if response.status_code >= 500:
@@ -51,7 +60,13 @@ class Vendor:
                 message = response.json()["detail"]
             except ValueError, KeyError, TypeError:
                 message = "Request unavailable."
-            raise HTTPException(response.status_code, message)
+            raise HTTPException(
+                response.status_code,
+                message,
+                headers={"Retry-After": response.headers["retry-after"]}
+                if "retry-after" in response.headers
+                else None,
+            )
         return response.json() if response.content else None
 
     async def facts(self, reference: str) -> Facts:

@@ -2,6 +2,12 @@
 
 **Temporary cloud rehearsal on 23 December 2026.** The London deployment used four private images in DigitalOcean Container Registry and an existing Supabase project. The app and registry were removed after the test. See [the build record](build-order.md#temporary-cloud-rehearsal) for results. This profile runs scripted Otto against synthetic parcels. It disables live SMS, Twilio callbacks, simulator controls, paid inference and LangSmith export. The [IE1 filming build](sms.md#filming-setup) has its own workflow.
 
+## Check client identity before enabling public traffic
+
+The recovery work keeps the existing proxy trust settings. The BFF limits requests by the ASGI client address and removes idle buckets on the next periodic sweep. The [local proxy test](../backend/tests/test_recovery.py) supplies an explicit trusted hop, checks two client addresses, rejects a spoof from an untrusted hop and verifies expiry. The local HTTPS rehearsal does not establish the DigitalOcean forwarding chain.
+
+Before another public deployment, verify which private peers can reach the BFF and how the ingress overwrites or appends forwarding headers. Set Uvicorn's `FORWARDED_ALLOW_IPS` only to verified ingress addresses or ranges. Avoid wildcard trust. Through the real ingress use two independent clients, exhaust the synthetic login budget on one, verify the other can sign in, then repeat with a spoofed forwarding header. Do not log credentials or full headers. If the hops cannot be authenticated, retain the restrictive setting and enforce per-client limits at the trusted edge. **Public ingress verification remains pending.** The hosted vendor and IE1 images remain separate from [12.1](recovery-results.md).
+
 ## Run the rehearsal
 
 Use Docker with Linux containers, Compose v2 and uv from the checkout root. No cloud account or .env file is needed. Initial builds need access to image and package registries.

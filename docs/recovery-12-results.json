@@ -1,0 +1,1139 @@
+{
+  "schema": 1,
+  "scripted": true,
+  "cells": {
+    "full/late": {
+      "trials": 5,
+      "passed": 5,
+      "missing_measurements": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "unsettled": 0,
+      "calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "receipts": 5,
+      "sends": 5,
+      "retries": 0,
+      "failures": 0,
+      "upstream_due": 5,
+      "paid_sms": 0,
+      "bookings": 0,
+      "admission": {
+        "scheduler": 1,
+        "platform": 4
+      },
+      "grace_minutes": {
+        "30.0": 5
+      },
+      "observations": 5,
+      "min_median_max_s": [
+        1.549,
+        1.95,
+        3.144
+      ]
+    },
+    "full/arrived": {
+      "trials": 5,
+      "passed": 5,
+      "missing_measurements": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "unsettled": 0,
+      "calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "receipts": 0,
+      "sends": 0,
+      "retries": 0,
+      "failures": 0,
+      "upstream_due": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "admission": {
+        "none": 5
+      },
+      "grace_minutes": {
+        "30.0": 5
+      },
+      "observations": 5,
+      "min_median_max_s": [
+        0.108,
+        0.187,
+        0.256
+      ]
+    },
+    "restricted/late": {
+      "trials": 5,
+      "passed": 5,
+      "missing_measurements": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "unsettled": 0,
+      "calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "receipts": 5,
+      "sends": 5,
+      "retries": 0,
+      "failures": 0,
+      "upstream_due": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "admission": {
+        "scheduler": 5
+      },
+      "grace_minutes": {
+        "30.0": 5
+      },
+      "observations": 5,
+      "min_median_max_s": [
+        1.591,
+        2.162,
+        2.867
+      ]
+    },
+    "restricted/arrived": {
+      "trials": 5,
+      "passed": 5,
+      "missing_measurements": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "unsettled": 0,
+      "calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "receipts": 0,
+      "sends": 0,
+      "retries": 0,
+      "failures": 0,
+      "upstream_due": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "admission": {
+        "none": 5
+      },
+      "grace_minutes": {
+        "30.0": 5
+      },
+      "observations": 5,
+      "min_median_max_s": [
+        0.085,
+        0.158,
+        0.35
+      ]
+    }
+  },
+  "trials": [
+    {
+      "profile": "full",
+      "scene": "arrived",
+      "trial": 1,
+      "utc": "2026-12-23T15:40:24.840258+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.187,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 2,
+      "timer_status": "superseded",
+      "clock_lag_s": null,
+      "duration_s": 11.121
+    },
+    {
+      "profile": "full",
+      "scene": "arrived",
+      "trial": 2,
+      "utc": "2026-12-23T15:40:42.302845+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.108,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 2,
+      "timer_status": "superseded",
+      "clock_lag_s": null,
+      "duration_s": 11.894
+    },
+    {
+      "profile": "full",
+      "scene": "arrived",
+      "trial": 3,
+      "utc": "2026-12-23T15:41:01.790733+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.187,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 2,
+      "timer_status": "superseded",
+      "clock_lag_s": null,
+      "duration_s": 10.835
+    },
+    {
+      "profile": "full",
+      "scene": "arrived",
+      "trial": 4,
+      "utc": "2026-12-23T15:41:18.129716+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.256,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 1,
+      "timer_status": "superseded",
+      "clock_lag_s": 0.0,
+      "duration_s": 10.45
+    },
+    {
+      "profile": "full",
+      "scene": "arrived",
+      "trial": 5,
+      "utc": "2026-12-23T15:41:33.114097+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.123,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 2,
+      "timer_status": "superseded",
+      "clock_lag_s": 0.0,
+      "duration_s": 9.103
+    },
+    {
+      "profile": "full",
+      "scene": "late",
+      "trial": 1,
+      "utc": "2026-12-23T15:39:05.860467+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 1.549,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 1,
+      "admitted_due": 1,
+      "winner": "scheduler",
+      "timer_reads": 2,
+      "timer_status": "admitted",
+      "clock_lag_s": 0.0,
+      "duration_s": 13.467
+    },
+    {
+      "profile": "full",
+      "scene": "late",
+      "trial": 2,
+      "utc": "2026-12-23T15:39:22.879358+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 1.95,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 1,
+      "admitted_due": 1,
+      "winner": "platform",
+      "timer_reads": 3,
+      "timer_status": "duplicate",
+      "clock_lag_s": 0.0,
+      "duration_s": 10.051
+    },
+    {
+      "profile": "full",
+      "scene": "late",
+      "trial": 3,
+      "utc": "2026-12-23T15:39:36.984115+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 3.144,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 1,
+      "admitted_due": 1,
+      "winner": "platform",
+      "timer_reads": 2,
+      "timer_status": "duplicate",
+      "clock_lag_s": 0.0,
+      "duration_s": 11.448
+    },
+    {
+      "profile": "full",
+      "scene": "late",
+      "trial": 4,
+      "utc": "2026-12-23T15:39:52.664279+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 2.422,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 1,
+      "admitted_due": 1,
+      "winner": "platform",
+      "timer_reads": 2,
+      "timer_status": "duplicate",
+      "clock_lag_s": 0.0,
+      "duration_s": 11.115
+    },
+    {
+      "profile": "full",
+      "scene": "late",
+      "trial": 5,
+      "utc": "2026-12-23T15:40:09.571068+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 1.631,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 1,
+      "admitted_due": 1,
+      "winner": "platform",
+      "timer_reads": 2,
+      "timer_status": "superseded",
+      "clock_lag_s": 0.0,
+      "duration_s": 11.468
+    },
+    {
+      "profile": "restricted",
+      "scene": "arrived",
+      "trial": 1,
+      "utc": "2026-12-23T15:37:44.836281+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.35,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 1,
+      "timer_status": "superseded",
+      "clock_lag_s": null,
+      "duration_s": 10.572
+    },
+    {
+      "profile": "restricted",
+      "scene": "arrived",
+      "trial": 2,
+      "utc": "2026-12-23T15:37:59.601929+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.301,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 2,
+      "timer_status": "superseded",
+      "clock_lag_s": 0.0,
+      "duration_s": 9.245
+    },
+    {
+      "profile": "restricted",
+      "scene": "arrived",
+      "trial": 3,
+      "utc": "2026-12-23T15:38:12.307451+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.158,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 2,
+      "timer_status": "superseded",
+      "clock_lag_s": null,
+      "duration_s": 10.275
+    },
+    {
+      "profile": "restricted",
+      "scene": "arrived",
+      "trial": 4,
+      "utc": "2026-12-23T15:38:26.368660+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.086,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 2,
+      "timer_status": "superseded",
+      "clock_lag_s": null,
+      "duration_s": 7.774
+    },
+    {
+      "profile": "restricted",
+      "scene": "arrived",
+      "trial": 5,
+      "utc": "2026-12-23T15:38:38.505834+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 0.085,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 4,
+      "tool_calls": 4,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 0,
+      "receipts": 0,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 0,
+      "winner": null,
+      "timer_reads": 1,
+      "timer_status": "superseded",
+      "clock_lag_s": null,
+      "duration_s": 7.221
+    },
+    {
+      "profile": "restricted",
+      "scene": "late",
+      "trial": 1,
+      "utc": "2026-12-23T15:36:28.152782+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 2.867,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 1,
+      "winner": "scheduler",
+      "timer_reads": 2,
+      "timer_status": "admitted",
+      "clock_lag_s": 0.0,
+      "duration_s": 11.007
+    },
+    {
+      "profile": "restricted",
+      "scene": "late",
+      "trial": 2,
+      "utc": "2026-12-23T15:36:43.855646+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 1.591,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 1,
+      "winner": "scheduler",
+      "timer_reads": 1,
+      "timer_status": "admitted",
+      "clock_lag_s": 0.0,
+      "duration_s": 10.758
+    },
+    {
+      "profile": "restricted",
+      "scene": "late",
+      "trial": 3,
+      "utc": "2026-12-23T15:36:58.842427+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 2.506,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 1,
+      "winner": "scheduler",
+      "timer_reads": 3,
+      "timer_status": "admitted",
+      "clock_lag_s": 0.0,
+      "duration_s": 12.115
+    },
+    {
+      "profile": "restricted",
+      "scene": "late",
+      "trial": 4,
+      "utc": "2026-12-23T15:37:14.745758+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 2.162,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 1,
+      "winner": "scheduler",
+      "timer_reads": 2,
+      "timer_status": "admitted",
+      "clock_lag_s": 0.0,
+      "duration_s": 9.953
+    },
+    {
+      "profile": "restricted",
+      "scene": "late",
+      "trial": 5,
+      "utc": "2026-12-23T15:37:28.389725+00:00",
+      "passed": true,
+      "stage": "score",
+      "grace_min": 30.0,
+      "accurate_status": true,
+      "observation_s": 2.153,
+      "calls": 0,
+      "settled": 0,
+      "reported_usd": "0",
+      "held_usd": "0",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "retries": 0,
+      "failures": 0,
+      "model_calls": 6,
+      "tool_calls": 6,
+      "trajectory": [
+        "schedule_follow_up",
+        "stage_reply",
+        "notify_customer"
+      ],
+      "models": [
+        null
+      ],
+      "providers": [
+        null
+      ],
+      "requested": "otto-fixture",
+      "versions": {
+        "langchain": "1.7.1",
+        "langgraph": "1.3.5",
+        "deepagents": "0.7.55",
+        "langchain-openrouter": "0.3.1"
+      },
+      "schedules": 1,
+      "sends": 1,
+      "receipts": 1,
+      "paid_sms": 0,
+      "bookings": 0,
+      "upstream_due": 0,
+      "admitted_due": 1,
+      "winner": "scheduler",
+      "timer_reads": 2,
+      "timer_status": "admitted",
+      "clock_lag_s": 0.0,
+      "duration_s": 11.632
+    }
+  ]
+}

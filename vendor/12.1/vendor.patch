@@ -1,0 +1,263 @@
+--- a/Actions.cs
++++ b/Actions.cs
+@@ -117,7 +117,7 @@
+             case "cancel":
+                 Require(p.SmsConsent && p.Status != "sent");
+                 await Bump(p);
+-                await Cancel(p, "You cancelled the check. The delay text has been cancelled.");
++                await Cancel(p, Policy.Cancellation(actor.Role, p.Status is "scheduled" or "queued"));
+                 break;
+             case "schedule":
+                 Require(p.SmsConsent && p.SmsEnrollment == Sms.EnrollmentId && p.CanPlan && Parcel.Minutes.Any(m => p.Eligible(m) && p.Eta.AddMinutes(m) == x.DueAt)
+@@ -165,6 +165,23 @@
+                         new { actor.Workspace, actor.Role, actor.Id, target = x.Principal.ToString() }))
+                         await ChangeOwner(other, "operator", actor, r, "Service suspended.");
+                 await Record(p, name, $"Service {x.Principal} suspended={suspend}.", true, r);
++                break;
++            case "confirm_absence":
++                Require(actor.Role == "operator" && p.Owner == "operator" && p.BookingStatus == "uncertain"
++                    && p.BookingId != null && x.EvidenceId == p.BookingId);
++                Require(!string.IsNullOrWhiteSpace(x.CourierReference) && x.CourierReference.Length <= 120
++                    && !string.IsNullOrWhiteSpace(x.Body), "Record the courier reference and reason.", 422);
++                await CloseAbsent(p.BookingId!.Value);
++                Require(await db.ExecuteAsync("UPDATE bookings SET status='suppressed' WHERE id=@BookingId AND status='uncertain'", p) == 1);
++                await Bump(p);
++                await Record(p, name, $"Courier confirmed no booking {p.BookingId} ({x.CourierReference}). {Text()}", true, r);
++                await Record(p, "Courier", "No redelivery was booked. Dispatch will check the next steps.");
++                break;
++            case "resolve_conflict":
++                Require(actor.Role == "operator" && p.Owner == "operator" && p.TrackingUncertain
++                    && p.ConflictId != null && p.ConflictId == x.EvidenceId && p.DeliveredAt == null
++                    && x.SelectedStatus != null && (x.SelectedStatus == p.ScanStatus || x.SelectedStatus == p.ConflictingStatus));
++                await ResolveConflict(p, x.SelectedStatus!, name, Text(), r);
+                 break;
+             case "assist":
+             case "claim":
+--- a/Assistance.cs
++++ b/Assistance.cs
+@@ -2,6 +2,16 @@
+ 
+ public static class Policy
+ {
++    public static bool ChatOpen(Parcel p) => p.ResolvedAt == null && (p.DeliveredAt == null || p.DisputeSms);
++    public static string Cancellation(string role, bool scheduled) => (role, scheduled) switch
++    {
++        ("customer", true) => "You cancelled the check. The delay text has been cancelled.",
++        ("customer", false) => "You withdrew your request for a delay text.",
++        ("operator", true) => "Dispatch cancelled the delay text.",
++        ("operator", false) => "Dispatch closed the request. No delay text was scheduled.",
++        (_, true) => "The delivery service cancelled the delay text.",
++        _ => "We could not schedule your delay text. Please try again or contact Dispatch."
++    };
+     public static bool NeedsRedelivery(Parcel p) =>
+         p.ScanStatus == "attempt_failed" && p.DeliveredAt == null && !p.TrackingUncertain
+         && p.BookingStatus is null or "suppressed";
+--- a/Courier.cs
++++ b/Courier.cs
+@@ -35,8 +35,26 @@
+         });
+         app.MapPost("/bookings", async (NpgsqlConnection db, BookingRequest x) =>
+         {
++            await db.OpenAsync();
++            await using var tx = await db.BeginTransactionAsync();
++            await db.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended(@Id::text,0))", x);
++            Require(!await db.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT FROM courier.closed_operations WHERE id=@Id)", x),
++                "Operation closed.");
+             await db.ExecuteAsync("INSERT INTO courier_receipts(id,slot) VALUES(@Id,@Slot) ON CONFLICT DO NOTHING", x);
+-            return new Confirmation(await db.QuerySingleAsync<Guid>("SELECT confirmation FROM courier_receipts WHERE id=@Id AND slot=@Slot", x));
++            var result = new Confirmation(await db.QuerySingleAsync<Guid>("SELECT confirmation FROM courier_receipts WHERE id=@Id AND slot=@Slot", x));
++            await tx.CommitAsync();
++            return result;
++        });
++        app.MapPost("/bookings/{id:guid}/close-absent", async (NpgsqlConnection db, Guid id) =>
++        {
++            await db.OpenAsync();
++            await using var tx = await db.BeginTransactionAsync();
++            await db.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended(@id::text,0))", new { id });
++            Require(!await db.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT FROM courier_receipts WHERE id=@id)", new { id }),
++                "Booking exists. Reconcile it.");
++            await db.ExecuteAsync("INSERT INTO courier.closed_operations(id) VALUES(@id) ON CONFLICT DO NOTHING", new { id });
++            await tx.CommitAsync();
++            return Results.NoContent();
+         });
+         app.MapGet("/bookings/{id:guid}", async (NpgsqlConnection db, Guid id) =>
+             await db.ExecuteScalarAsync<Guid?>("SELECT confirmation FROM courier_receipts WHERE id=@id", new { id }) is Guid found
+@@ -46,6 +64,41 @@
+ 
+ public sealed partial class Desk
+ {
++    // A lookup miss is insufficient. Close the original operation atomically
++    // against late submissions. Retrying this close is safe.
++    async Task CloseAbsent(Guid id)
++    {
++        using var client = clients.CreateClient("internal");
++        try
++        {
++            using var response = await client.PostAsync($"{Partner}/bookings/{id}/close-absent", null);
++            Require(response.StatusCode == System.Net.HttpStatusCode.NoContent, "Cannot confirm absence. Reconcile with courier.");
++        }
++        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
++        {
++            throw new Problem(503, "Courier unavailable. Check the original booking.");
++        }
++    }
++
++    async Task ResolveConflict(Parcel p, string status, string name, string reason, Guid receipt)
++    {
++        var delivered = status == "delivered";
++        await db.ExecuteAsync("""
++            UPDATE shipments SET scan_status=@status,
++              delivered_at=CASE WHEN @delivered THEN scan_at END
++            WHERE workspace_id=@Workspace AND id=@Shipment;
++            UPDATE cases SET review_reason=CASE WHEN @status='attempt_failed' THEN 'access' END,
++              resolved_at=CASE WHEN @delivered THEN @ClockAt END WHERE workspace_id=@Workspace AND id=@Id
++            """, new { p.Workspace, p.Id, p.Shipment, p.ClockAt, status, delivered });
++        await Bump(p);
++        await Record(p, name, $"Resolved conflicting scan {p.ConflictId} as {status}. {reason}", true, receipt);
++        await Record(p, "Dispatch", status switch {
++            "delivered" => "Dispatch confirmed delivery.",
++            "attempt_failed" => "Dispatch confirmed a failed delivery attempt.",
++            _ => "Dispatch confirmed the parcel is out for delivery."
++        });
++    }
++
+     async Task<object> Webhook(HttpContext ctx)
+     {
+         var key = config["COURIER_WEBHOOK_SECRET"];
+@@ -96,6 +149,12 @@
+                 """, new { scan.Status, scan.OccurredAt, delivered, p.Workspace, p.Shipment });
+             if (outcome == "unchanged") { await Record(p, label, "Tracking status unchanged. No action needed.", true); return outcome; }
+         }
++        if (failed && outcome == "applied" && p.BookingStatus == "confirmed" && p.ScanStatus == "out_for_delivery")
++            await db.ExecuteAsync("""
++                UPDATE bookings b SET status='spent' FROM tasks t
++                WHERE b.workspace_id=@Workspace AND b.case_id=@Id AND b.status='confirmed'
++                  AND t.id=b.evidence_id AND t.status='completed'
++                """, p);
+         await Bump(p);
+         await db.ExecuteAsync("""
+             UPDATE cases SET review_reason=@reason,resolved_at=CASE WHEN @resolve THEN @OccurredAt ELSE resolved_at END
+--- a/Desk.cs
++++ b/Desk.cs
+@@ -4,7 +4,9 @@
+     DateTime? DueAt = null, Guid? EvidenceId = null, string? Slot = null, Guid? ApprovalId = null,
+     long? Generation = null, Guid? Principal = null, long? Assignment = null,
+     string? Visibility = null, string? Scope = null, Guid? Subject = null, bool Verified = false,
+-    DateTime? ExpiresAt = null, Guid? Supersedes = null);
++    DateTime? ExpiresAt = null, Guid? Supersedes = null,
++    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CourierReference = null,
++    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SelectedStatus = null);
+ public record Receipt(Guid RequestId, Guid ReceiptId, long Version, string Status, Guid? CommitmentId = null, long? Generation = null, DateTime? DueAt = null, long? Assignment = null);
+ public record TaskDetail(string Question, string Evidence, string Checks, string NextAction);
+ public class Entry
+@@ -74,6 +76,10 @@
+     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public TaskDetail? TaskDetail { get; set; }
+     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? SupersededTaskId { get; set; }
+     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? BookingId { get; set; }
++    public bool DisputeSms => DisputeOpen && Owner == "operator";
++    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string[]? RecoveryActions { get; set; }
++    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? ConflictId { get; set; }
++    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ConflictingStatus { get; set; }
+     public string? BookingStatus { get; set; }
+     public Guid? Confirmation { get; set; }
+     public List<Entry> Timeline { get; set; } = [];
+@@ -102,11 +108,17 @@
+             AND assignee=@Id AND status='superseded' AND kind='access' AND finding IS NULL
+             ORDER BY version DESC LIMIT 1) END AS superseded_task_id,
+           CASE WHEN @Role='operator' THEN b.id END AS booking_id,
+-          b.status AS booking_status,b.confirmation
++          CASE WHEN b.status <> 'spent' THEN b.status END AS booking_status,
++          CASE WHEN b.status <> 'spent' THEN b.confirmation END AS confirmation,
++          CASE WHEN @Role='operator' AND c.review_reason='conflict' THEN x.event_id END AS conflict_id,
++          CASE WHEN @Role='operator' AND c.review_reason='conflict' THEN x.status END AS conflicting_status
+         FROM cases c JOIN workspaces w ON w.id=c.workspace_id
+         JOIN shipments s ON (s.workspace_id,s.id)=(c.workspace_id,c.shipment_id)
+         JOIN tracking t ON (t.workspace_id,t.shipment_id)=(s.workspace_id,s.id)
+         JOIN accounts a ON (a.workspace_id,a.id)=(s.workspace_id,s.customer_id)
++        LEFT JOIN LATERAL (SELECT event_id,status FROM courier_scans
++          WHERE workspace_id=c.workspace_id AND case_id=c.id AND outcome='conflict'
++          ORDER BY received_at DESC,event_id LIMIT 1) x ON true
+         LEFT JOIN commitments f ON (f.workspace_id,f.case_id)=(c.workspace_id,c.id)
+         LEFT JOIN sms_outbox o ON (o.workspace_id,o.commitment_id,o.generation)=(f.workspace_id,f.id,f.generation)
+         LEFT JOIN tasks h ON h.workspace_id=c.workspace_id AND h.case_id=c.id AND h.status IN ('open','claimed','approved')
+@@ -138,7 +150,7 @@
+             // Sam's two fixtures share the same simulated phone.
+             p.SmsContact = Sms.Mode == "simulated" && p.CustomerId == Guid.Parse("20000000-0000-4000-8000-000000000002")
+                 ? "•••• 1052" : Sms.MaskedContact;
+-            if (!staff && p.DeliveredAt == null && p.ResolvedAt == null)
++            if (!staff && Policy.ChatOpen(p))
+                 p.SmsClarification = await db.ExecuteScalarAsync<bool>("""
+                     SELECT EXISTS(SELECT FROM sms_inbound WHERE workspace_id=@Workspace AND customer_id=@CustomerId
+                       AND enrollment_id=@EnrollmentId AND status='pending')
+@@ -147,7 +159,13 @@
+                 p.CanReleaseSms = await Releasable(p) != null;
+         }
+         p.Timeline = (await db.QueryAsync<Entry>(ActivityQuery + " ORDER BY t.sequence", new { p.Workspace, p.Id, staff })).ToList();
+-        if (staff) p.TaskDetail = Policy.DescribeTask(p);
++        if (staff)
++        {
++            p.TaskDetail = Policy.DescribeTask(p);
++            p.RecoveryActions = p.Owner != "operator" ? [] :
++                (p.TrackingUncertain && p.ConflictId != null ? new[] { "resolve_conflict" } : Array.Empty<string>())
++                .Concat(p.BookingStatus == "uncertain" ? new[] { "confirm_absence" } : Array.Empty<string>()).ToArray();
++        }
+         else if (actor.Role == "service") p.CustomerName = "Customer";
+         else
+         {
+--- a/Integration.cs
++++ b/Integration.cs
+@@ -2,6 +2,7 @@
+ 
+ public sealed partial class Desk
+ {
++    static readonly ActivitySource Delivery = new("Logistics");
+     public static bool Allowed(Actor actor, string action) => actor.Role switch
+     {
+         "customer" => action is "customer.message" or "subscribe" or "cancel" or "sms_reply" or "sms_stop" or "sms_select",
+@@ -9,7 +10,7 @@
+             action is "reply" or "schedule" or "send" or "assist" or "book" or "premium" or "note" or "cancel",
+         "operator" => action is "reply" or "schedule" or "cancel" or "send" or "release_sms" or "takeover" or "assign"
+             or "suspend" or "resume" or "claim" or "complete" or "book" or "premium" or "approve" or "reject" or "note"
+-            or "assist" or "late_finding" or "reconcile" or "reopen_dispute" or "resolve_dispute",
++            or "resolve_conflict" or "confirm_absence" or "assist" or "late_finding" or "reconcile" or "reopen_dispute" or "resolve_dispute",
+         _ => false
+     };
+ 
+@@ -147,6 +148,8 @@
+         bool ack = !ev.allowed;
+         if (!ack)
+         {
++            using var delivery = Delivery.StartActivity("notification.deliver");
++            delivery?.SetTag("event.id", (Guid)ev.event_id);
+             var bytes = Encoding.UTF8.GetBytes((string)ev.envelope);
+             var stamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+             using var req = new HttpRequestMessage(HttpMethod.Post, (string)ev.endpoint) { Content = new ByteArrayContent(bytes) };
+--- a/SmsInbound.cs
++++ b/SmsInbound.cs
+@@ -45,7 +45,7 @@
+         }
+         if (x.Action == "sms_select")
+         {
+-            Require(p.DeliveredAt == null && p.ResolvedAt == null && !p.SmsOptedOut);
++            Require(Policy.ChatOpen(p) && !p.SmsOptedOut);
+             // Explicit selection consumes only the oldest waiting message in
+             // this enrollment. The request receipt handles browser retries.
+             var pending = await db.QuerySingleOrDefaultAsync("""
+@@ -64,7 +64,7 @@
+ 
+         Require(Sms.Mode == "simulated" && x.Action == "sms_reply", "Use the enrolled phone.", 403);
+         Require(!string.IsNullOrWhiteSpace(x.Body), "Enter a text.", 422);
+-        Require(p.DeliveredAt == null && p.ResolvedAt == null && !p.SmsOptedOut, "SMS unavailable.");
++        Require(Policy.ChatOpen(p) && !p.SmsOptedOut, "SMS unavailable.");
+         return await IntakeSms(actor, "sim:" + receipt, x.Body!, receipt);
+     }
+ 
+@@ -107,7 +107,7 @@
+ 
+     async Task<Parcel[]> SmsCases(Actor actor) =>
+         (await db.QueryAsync<Parcel>(Query +
+-            " AND c.resolved_at IS NULL AND s.delivered_at IS NULL ORDER BY c.id FOR UPDATE OF c", actor)).ToArray();
++            " AND c.resolved_at IS NULL AND (s.delivered_at IS NULL OR (c.dispute_open AND c.owner='operator')) ORDER BY c.id FOR UPDATE OF c", actor)).ToArray();
+ 
+     async Task ShareSms(Parcel p, Actor actor, string body, Guid cause, Guid? receipt)
+     {

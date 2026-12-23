@@ -2,12 +2,14 @@
 
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from psycopg.types.json import Jsonb
 
 from otterpost.adapters.platform import Eligible, Event, Projection
 from otterpost.adapters.postgres import Connection
-from otterpost.simulation.fixture import LONDON
+
+LONDON = ZoneInfo("Europe/London")
 
 
 async def accept(db: Connection, event: Event) -> bool:

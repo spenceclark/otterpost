@@ -12,6 +12,8 @@ The [verified results](docs/build-order.md#constrained-integration-evidence), [v
 
 Phase 5 tested the [same two journeys with and without deadline notifications](docs/phase5.md). All 20 OpenRouter trials passed. The [trial records](docs/phase5-results.json) include timings, model calls, costs and which wake-up reached Otto first. See [how to replay a flagged decision](docs/phase5.md#rehearse-a-flagged-decision) using synthetic data.
 
+The [review results and runbook](docs/recovery-results.md) cover recovery on frozen Logistics 12 and the separate [12.1 maintenance build](docs/vendor-12.1-release.json). The default Compose command still uses the original vendor sources.
+
 ## Start locally
 
 Run Docker Compose from the repository root. These PowerShell examples use loopback only, the synthetic fixture, a simulated clock and simulated SMS. No API key is required. The default command starts the manual desk.
@@ -54,9 +56,13 @@ Open **Alex’s phone** on My parcel. Request a delay text, advance to the check
 
 The default stack cannot send real SMS. The [SMS runbook](docs/sms.md) covers the signed offline drill, the separate [Twilio IE1 filming build](docs/sms.md#filming-setup), and recovery from lost provider responses. The live rehearsal verified one delivery and one inbound reply with the scripted planner. Only the two signed SMS routes were public.
 
-## Record three scenes
+<a id="record-three-scenes"></a>
 
-Use a **separate recording stack**. Build the vendor once for all three scenes. If the tag already points to the [recorded release](docs/vendor-release.json), keep it. On another machine the same source can yield a different local image ID as base images and SDKs change. Save the ID before starting and compare it again at the end.
+## Record four scenes
+
+The [capture guide](docs/recording.md) covers the recorded clips, 4K article stills, offline preview and automated retakes. The steps below are for manual rehearsal.
+
+Use a **separate recording stack**. Keep Logistics 12 fixed through scenes 1–3 and the first half of scene 4. Switch to 12.1 only for the replay. If the tag already points to the [recorded release](docs/vendor-release.json), keep it. On another machine the same source can yield a different local image ID as base images and SDKs change. Save the ID before starting and compare it again at the end.
 
 ```powershell
 docker image inspect otterpost-logistics:12-a1 --format '{{.Id}}'
@@ -65,7 +71,7 @@ $vendor = docker image inspect otterpost-logistics:12-a1 --format '{{.Id}}'
 $env:COMPOSE_FILE = "compose.yaml;compose.frozen.yaml"
 ```
 
-All three examples below share this shell and use [My parcel](http://localhost:18480/) and [Dispatch](http://localhost:18480/dispatch). Each reset clears only this stack’s synthetic case history, sessions, messages, receipts and threads. The inference ledger survives a reset. Allow the workspace to go idle and close the two tabs before a reset. Sign in again afterward.
+The first three scenes share this shell and use [My parcel](http://localhost:18480/) and [Dispatch](http://localhost:18480/dispatch). Each reset clears only this stack’s synthetic case history, sessions, messages, receipts and threads. The inference ledger survives a reset. Allow the workspace to go idle and close the two tabs before a reset. Sign in again afterward.
 
 ### 1. Where’s my parcel?
 
@@ -146,6 +152,10 @@ docker compose down
 ```
 
 A project reset is only for disposable simulated data. On an existing case, **Pause Otto for all** revokes the service grant, transfers outstanding work and invalidates pending effects. A process stop alone leaves delegation in place. Use **Take ownership** on a single case. Resume never reassigns it automatically.
+
+### 4. When the vendor has a bug
+
+Follow the [Scene 4 shot list and rehearsal](docs/scene4.md). On Logistics 12, arrange Alex’s redelivery and then report a second failed attempt inside the confirmed window. Take ownership in Dispatch and show the old receipt still blocking a new depot call. Repeat on 12.1 with the same application and worker images. Hold on the second courier receipt and Alex’s new date.
 
 ### Refund desk fixture
 
@@ -240,7 +250,7 @@ For hot reload, `npm run dev --prefix web` uses the Vite proxy. Keep the supplie
 
 ### Standalone product check
 
-Use the single-image setup under [Record three scenes](#record-three-scenes) and an unused project name. This starts Postgres, the vendor and its partner. A short-lived Python HTTP test client doubles as a webhook subscriber. It imports no application or worker code.
+Use the single-image setup under [Record four scenes](#record-four-scenes) and an unused project name. This starts Postgres, the vendor and its partner. A short-lived Python HTTP test client doubles as a webhook subscriber. It imports no application or worker code.
 
 ```powershell
 $env:COMPOSE_PROJECT_NAME="otterpost_product_check"
@@ -254,7 +264,7 @@ docker compose -f compose.yaml -f compose.frozen.yaml -f evals/compose.vendor.ya
 Use a new PowerShell session. The tests reset synthetic data, stop containers and replace workers. Keep the project suffix and isolated port. The [CI workflow](.github/workflows/ci.yml) also rehearses the upgrade and checks the manual-only browser journey.
 
 ```powershell
-# Use the single-image setup under Record three scenes.
+# Use the single-image setup under Record four scenes.
 $env:COMPOSE_FILE = "compose.yaml;compose.frozen.yaml"
 $env:EXCLUDED_EVENTS = ""
 $env:COMPOSE_PROJECT_NAME = "otterpost_local_check"

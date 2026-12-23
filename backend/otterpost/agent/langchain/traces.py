@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -38,7 +39,7 @@ def identity(context: RunContext) -> dict[str, Any]:
         "policy": "missed-delivery-v1",
         "prompt": "otto-v4",
         "skill": select(context).name,
-        "environment": "local",
+        "environment": os.getenv("APP_ENV", "local"),
     }
 
 

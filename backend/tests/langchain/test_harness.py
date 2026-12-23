@@ -10,7 +10,7 @@ from otterpost.agent.harness import RunContext, RunFailure
 from otterpost.agent.langchain.models import AgentSettings
 from otterpost.agent.langchain.planner import OttoPlanner
 from otterpost.domain.contracts import CaseKey, CustomerMessage, RunPlan
-from otterpost.domain.promise import Entry, Snapshot
+from otterpost.domain.promise import Investigation
 from otterpost.runtime.batches import Batch
 
 NOW = datetime(2026, 7, 13, 14, tzinfo=UTC)
@@ -18,19 +18,18 @@ NOW = datetime(2026, 7, 13, 14, tzinfo=UTC)
 
 @pytest.fixture
 def context() -> RunContext:
-    case = Snapshot(
+    case = Investigation(
         reference="OP-1047",
         customer_name="Name sentinel",
         owner="otto",
         control_version=7,
-        pending_messages=2,
         clock_at=NOW,
         eta=NOW + timedelta(hours=3),
         delivered_at=None,
         sms_consent=False,
         due_at=None,
         status=None,
-        timeline=[Entry(sequence=1, occurred_at=NOW, source="Dispatch", body="Private sentinel")],
+        private_notes=("Private sentinel",),
     )
     message = CustomerMessage(
         scope=CaseKey(workspace_id=uuid4(), case_id=uuid4()),
@@ -46,9 +45,7 @@ def context() -> RunContext:
 def run(ctx: RunContext) -> RunPlan:
     settings = AgentSettings(model_provider="scripted", langsmith_tracing=False)
     planner = OttoPlanner(settings, InMemorySaver())
-    batch = Batch(
-        ctx.messages[0].scope, ctx.batch_id, ctx.thread_id, 1, ctx.case, ctx.messages, None
-    )
+    batch = Batch(ctx.messages[0].scope, ctx.batch_id, ctx.thread_id, 1, ctx.case, ctx.messages)
     return asyncio.run(planner(batch))
 
 

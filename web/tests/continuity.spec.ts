@@ -37,7 +37,7 @@ test("Dispatch corrects an instruction and continues in the same tab while Otto 
   try {
     compose("stop", "otto");
     await expect(offline).toBeVisible({ timeout: 15000 });
-    await desk.getByRole("button", { name: "Take ownership" }).click();
+    await desk.getByRole("button", { name: "Take ownership", exact: true }).click();
     await desk.getByLabel("Customer reply").fill("I will call the depot.");
     await desk.getByRole("button", { name: "Send as Dispatch" }).click();
     await expect(page.getByText("I will call the depot.")).toBeVisible();

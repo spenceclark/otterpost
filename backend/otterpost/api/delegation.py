@@ -5,28 +5,36 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import time
 from typing import Any
+from uuid import UUID
 
 import httpx
-import psycopg
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from otterpost.adapters.platform import Assigned, Command, Event
 from otterpost.adapters.postgres import Connection
-from otterpost.api.vendor import Facts, Vendor
+from otterpost.api.vendor import Facts, Vendor, trace_parent
 
 router = APIRouter(prefix="/internal")
 logger = logging.getLogger(__name__)
 
 
-async def enqueue(db: Connection, event: Event) -> None:
+def parent_of(request: Request) -> str | None:
+    value = request.headers.get("traceparent", "")
+    if re.fullmatch(r"00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-0[01]", value):
+        return value
+    return None
+
+
+async def enqueue(db: Connection, event: Event, parent: str | None = None) -> None:
     await db.execute(
-        """INSERT INTO relay(id,case_id,envelope) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING""",
-        (event.event_id, event.case_id, Jsonb(event.model_dump(mode="json"))),
+        """INSERT INTO relay(id,case_id,envelope,traceparent) VALUES(%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+        (event.event_id, event.case_id, Jsonb(event.model_dump(mode="json")), parent),
     )
 
 
@@ -52,7 +60,7 @@ async def intake(request: Request):
     except KeyError, ValueError, TypeError:
         raise HTTPException(422, "Malformed notification") from None
     async with state.pool.connection() as db:
-        await enqueue(db, event)
+        await enqueue(db, event, parent_of(request))
     return {"accepted": True}
 
 
@@ -62,15 +70,16 @@ async def forward(state: Any) -> None:
             await db.execute("""
             WITH due AS (
               SELECT id FROM relay r WHERE delivered_at IS NULL AND retry_at<=now()
-              AND NOT EXISTS(SELECT FROM relay old WHERE old.case_id=r.case_id AND old.arrival<r.arrival AND old.delivered_at IS NULL)
+              AND NOT EXISTS(SELECT FROM relay old WHERE old.case_id=r.case_id AND old.arrival<r.arrival AND old.delivered_at IS NULL AND NOT old.parked)
               ORDER BY arrival LIMIT 1 FOR UPDATE SKIP LOCKED)
             UPDATE relay r SET attempts=attempts+1,retry_at=now()+interval '6 seconds'
-            FROM due WHERE due.id=r.id RETURNING r.envelope,r.attempts
+            FROM due WHERE due.id=r.id RETURNING r.envelope,r.attempts,r.traceparent
             """)
         ).fetchone()
     if not row:
         return
     event = row["envelope"]
+    parked = False
     ok = False
     try:
         payload = event["payload"]
@@ -92,7 +101,7 @@ async def forward(state: Any) -> None:
                 async with state.pool.connection() as db:
                     pending = await (
                         await db.execute(
-                            """SELECT 1 FROM commands WHERE case_id=%s AND receipt IS NULL
+                            """SELECT 1 FROM commands WHERE case_id=%s AND receipt IS NULL AND rejected_at IS NULL
                         AND command->>'action'=%s LIMIT 1""",
                             (
                                 event["case_id"],
@@ -101,6 +110,7 @@ async def forward(state: Any) -> None:
                         )
                     ).fetchone()
                 if pending:
+                    parked = row["attempts"] >= 3
                     return
             if kind == "approval.decided" and cmd:
                 payload["interrupt_id"] = cmd["command"].get("interrupt_id")
@@ -120,33 +130,55 @@ async def forward(state: Any) -> None:
         if kind == "sms.receipt" and not payload.get("trace_id"):
             ok = True
         else:
-            response = await state.worker.post("/events", json=event, headers=state.event_headers)
+            response = await state.worker.post(
+                "/events",
+                json=event,
+                headers={
+                    **state.event_headers,
+                    **({"traceparent": row["traceparent"]} if row["traceparent"] else {}),
+                },
+            )
             ok = response.is_success
     except httpx.HTTPError:
         pass
     finally:
         async with state.pool.connection() as db:
             await db.execute(
-                """UPDATE relay SET delivered_at=CASE WHEN %s THEN now() END,
+                """UPDATE relay SET parked=%s,delivered_at=CASE WHEN %s THEN now() END,
                 retry_at=now()+least(10,power(2,least(attempts-1,4)))*interval '1 second'
                 WHERE id=%s AND delivered_at IS NULL""",
-                (ok, event["event_id"]),
+                (parked, ok, event["event_id"]),
             )
+
+    if ok:
+        state.last_delivery = time.monotonic()
 
 
 async def relay_loop(state: Any) -> None:
     probe = 0.0
     while True:
-        if time.monotonic() >= probe:
-            try:
-                state.available = (await state.worker.get("/health/ready", timeout=1)).is_success
-            except httpx.HTTPError:
-                state.available = False
-            probe = time.monotonic() + 1
         try:
+            if time.monotonic() >= probe:
+                try:
+                    probe_result = await state.worker.get(
+                        "/health/ready", timeout=1, headers=state.event_headers
+                    )
+                    state.available = probe_result.is_success
+                    state.retrying = (
+                        frozenset(probe_result.json().get("retrying", []))
+                        if state.available
+                        else frozenset()
+                    )
+                except httpx.HTTPError:
+                    state.available = False
+                    state.retrying = frozenset()
+                probe = time.monotonic() + 1
             await forward(state)
-        except psycopg.Error, TimeoutError:
-            logger.warning("Relay database unavailable. Retrying.")
+            state.relay_beat = time.monotonic()
+        except Exception as exc:  # noqa: BLE001 - isolate each background step, never catch cancellation
+            state.available = False
+            logger.warning("Relay step failed (%s). Retrying.", type(exc).__name__)
+            await asyncio.sleep(1)
         await asyncio.sleep(0.15)
 
 
@@ -157,6 +189,50 @@ def service(request: Request) -> Vendor:
     if not state.enabled:
         raise HTTPException(403)
     return state.service
+
+
+class Failure(BaseModel):
+    workspace_id: UUID
+    case_id: UUID
+    id: UUID
+    reference: str
+
+
+@router.post("/failures")
+async def failure(request: Request, body: Failure):
+    state = request.app.state
+    service(request)
+    async with state.pool.connection() as db:
+        # If the BFF or worker died after a commit, return the saved receipt
+        # instead of treating a completed operation as a new failure.
+        row = await (
+            await db.execute(
+                """SELECT receipt,rejected_at,command->>'action' AS action
+              FROM commands WHERE request_id=%s AND workspace_id=%s AND case_id=%s AND reference=%s""",
+                (body.id, body.workspace_id, body.case_id, body.reference),
+            )
+        ).fetchone()
+        if row and row["receipt"]:
+            await db.execute(
+                "UPDATE activity SET resolved_at=now() WHERE failure_id=%s AND resolved_at IS NULL",
+                (body.id,),
+            )
+            return {"receipt": row["receipt"], "action": row["action"]}
+        pending = bool(
+            row and not row["rejected_at"] and row["action"] not in ("review", "failure", "note")
+        )
+        if pending:
+            await db.execute(
+                "UPDATE commands SET reconcile_at=now() WHERE request_id=%s AND receipt IS NULL",
+                (body.id,),
+            )
+        await db.execute(
+            """INSERT INTO activity(workspace_id,case_id,failure_id,source,body,occurred_at,failed)
+            VALUES(%s,%s,%s,'Otto','Otto could not finish this request. Check the outcome before retrying.',now(),true)
+            ON CONFLICT(failure_id) DO NOTHING""",
+            (body.workspace_id, body.case_id, body.id),
+        )
+    return {"recorded": True, "pending": pending}
 
 
 @router.get("/cases")
@@ -259,8 +335,8 @@ async def execute(request: Request, reference: str, body: dict[str, Any]):
             raise HTTPException(403)
         async with state.pool.connection() as db:
             await db.execute(
-                """INSERT INTO commands(workspace_id,case_id,reference,assignment,request_id,upstream_id,command,trace_id)
-                VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+                """INSERT INTO commands(workspace_id,case_id,reference,assignment,request_id,upstream_id,command,trace_id,traceparent)
+                VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
                 (
                     f.workspace,
                     f.case_id,
@@ -270,9 +346,51 @@ async def execute(request: Request, reference: str, body: dict[str, Any]):
                     cmd.request_id,
                     Jsonb(cmd.model_dump(mode="json")),
                     cmd.trace_id,
+                    parent_of(request),
                 ),
             )
         row = await lookup(state, cmd, reference)
+    return await submit_saved(state, client, cmd, reference, row)
+
+
+async def reconcile_loop(state: Any) -> None:
+    """Recover abandoned correlations through the original vendor operation only."""
+    while True:
+        await asyncio.sleep(2)
+        try:
+            async with state.pool.connection() as db:
+                row = await (
+                    await db.execute("""WITH due AS (
+                    SELECT request_id FROM commands WHERE receipt IS NULL AND rejected_at IS NULL
+                    AND command->>'action' IN ('schedule','premium','book','send','reply','assist')
+                    AND reconcile_at<=now() ORDER BY reconcile_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+                    UPDATE commands c SET reconcile_at=now()+interval '30 seconds' FROM due
+                    WHERE c.request_id=due.request_id RETURNING c.*""")
+                ).fetchone()
+            if not row:
+                continue
+            cmd = Command.model_validate(row["command"])
+            # A replay with the same fingerprint returns a prior receipt even
+            # after takeover. Never originate abandoned work while still valid.
+            try:
+                facts = await state.service.facts(row["reference"])
+                if (
+                    facts.assignment == row["assignment"]
+                    and facts.parcel["control_version"] == cmd.expected_version
+                ):
+                    continue
+            except HTTPException as exc:
+                if exc.status_code != 404:
+                    raise
+            await submit_saved(state, state.service, cmd, row["reference"], row)
+        except Exception as exc:  # noqa: BLE001 - isolate each background step, never catch cancellation
+            logger.warning("Command reconciliation deferred (%s).", type(exc).__name__)
+
+
+async def submit_saved(state: Any, client: Vendor, cmd: Command, reference: str, row: Any):
+    if row["rejected_at"]:
+        raise HTTPException(403, "Command rejected.")
+    trace_parent.set(row["traceparent"])
     if row["receipt"]:
         return JSONResponse(row["receipt"], status_code=202 if cmd.action == "book" else 200)
     data = cmd.model_dump(
@@ -301,6 +419,12 @@ async def execute(request: Request, reference: str, body: dict[str, Any]):
         try:
             receipt = await client.submit(reference, data)
         except HTTPException as exc:
+            if exc.status_code in (403, 404, 422):
+                async with state.pool.connection() as db:
+                    await db.execute(
+                        "UPDATE commands SET rejected_at=now() WHERE request_id=%s AND receipt IS NULL",
+                        (cmd.request_id,),
+                    )
             if exc.status_code == 409:
                 async with state.pool.connection() as db:
                     await db.execute(

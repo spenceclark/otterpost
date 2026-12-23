@@ -68,10 +68,11 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("folder", type=Path)
     cli.add_argument("--scripted", action="store_true", help="Expect one offline run per cell")
+    cli.add_argument("--repetitions", type=int, help="Override offline repetitions per cell")
     cli.add_argument("--previous", type=Path, help="A previous report for the same trial matrix")
     cli.add_argument("--output", type=Path, help="Create a new JSON evidence file")
     args = cli.parse_args()
-    rows = read(args.folder, 1 if args.scripted else 5)
+    rows = read(args.folder, (args.repetitions or 1) if args.scripted else 5)
     cells = summary(rows)
     report = {"schema": 1, "scripted": args.scripted, "cells": cells, "trials": rows}
     if args.previous:

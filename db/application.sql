@@ -48,6 +48,15 @@ SELECT NOT EXISTS (SELECT FROM migrations WHERE version=2) AS trace_links \gset
 ALTER TABLE activity ADD COLUMN trace_url text;
 INSERT INTO migrations(version) VALUES(2);
 \endif
+SELECT NOT EXISTS(SELECT FROM migrations WHERE version=3) AS recovery \gset
+\if :recovery
+ALTER TABLE relay ADD COLUMN parked boolean NOT NULL DEFAULT false,
+    ADD COLUMN traceparent text, ADD COLUMN received_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE commands ADD COLUMN traceparent text, ADD COLUMN rejected_at timestamptz,
+    ADD COLUMN reconcile_at timestamptz DEFAULT now()+interval '30 seconds';
+ALTER TABLE activity ADD COLUMN failure_id uuid UNIQUE, ADD COLUMN resolved_at timestamptz;
+INSERT INTO migrations(version) VALUES(3);
+\endif
 GRANT USAGE ON SCHEMA application TO portal_app;
 GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA application TO portal_app;
 GRANT DELETE ON commands,sessions TO portal_app;

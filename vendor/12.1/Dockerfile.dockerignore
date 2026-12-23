@@ -1,0 +1,7 @@
+**
+!platform/*.cs
+!platform/OtterPost.csproj
+!platform.tests/*.cs
+!platform.tests/Tests.csproj
+!vendor/12.1/*.cs
+!vendor/12.1/vendor.patch

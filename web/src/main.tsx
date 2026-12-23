@@ -15,7 +15,7 @@ type Props = { session: Session; reference: string; select: (reference: string) 
   filter: string; setFilter: (value: string) => void };
 
 function Workspace({ session, reference, select, filter, setFilter }: Props) {
-  const { parcel, queue, offline, refreshing, refresh } = useParcel(reference);
+  const { parcel, queue, unavailable, offline, refreshing, refresh } = useParcel(reference);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const retry = useRef<{ action: Action; version: number; id: string } | null>(null);
@@ -28,7 +28,7 @@ function Workspace({ session, reference, select, filter, setFilter }: Props) {
       await write();
       return true;
     } catch (err) {
-      if (err instanceof ApiError && [401, 403].includes(err.status)) location.reload();
+      if (err instanceof ApiError && err.status === 401) window.dispatchEvent(new Event("session-expired"));
       const message = err instanceof ApiError ? err.message : "Couldn’t confirm that change. Check for updates before retrying.";
       setError(dispatch && err instanceof ApiError && err.status === 409
         ? message + " Review the latest case activity before retrying." : message);
@@ -64,6 +64,7 @@ function Workspace({ session, reference, select, filter, setFilter }: Props) {
   };
 
   return <>
+    {unavailable && <p role="alert">{unavailable} <button onClick={() => location.reload()}>Try again</button></p>}
     {offline && <p role="status">Reconnecting to OtterPost…</p>}
     {error && <p role="alert">{error}</p>}
     {props && <>
@@ -88,6 +89,11 @@ function App() {
   const [filter, setFilter] = useState("all");
   const [reference, setReference] = useState("");
   const [error, setError] = useState("");
+  useEffect(() => {
+    function expire() { setSession(null); setReference(""); }
+    window.addEventListener("session-expired", expire);
+    return () => window.removeEventListener("session-expired", expire);
+  }, []);
   useEffect(() => {
     document.title = dispatch ? "OtterPost · Dispatch" : "OtterPost · My parcel";
     current().then(data => {

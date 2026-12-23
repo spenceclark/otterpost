@@ -86,13 +86,27 @@ def authenticate(request: Request) -> None:
         raise HTTPException(401)
 
 
+@app.get("/health/live")
+async def live() -> dict[str, bool]:
+    return {"live": True}
+
+
 @app.get("/health/ready")
-async def ready() -> dict[str, bool]:
+async def ready(request: Request) -> dict[str, object]:
     if not app.state.workers.ready():
         raise HTTPException(503)
     async with app.state.pool.connection() as db:
-        if not await (await db.execute("SELECT 1 FROM otto.migrations WHERE version=3")).fetchone():
+        if not await (await db.execute("SELECT 1 FROM otto.migrations WHERE version=4")).fetchone():
             raise HTTPException(503)
+        if request.headers.get("authorization"):
+            authenticate(request)
+            rows = await (
+                await db.execute("""
+                SELECT case_id FROM otto.private_checks WHERE status='waiting' AND unknown_reads>=4
+                UNION SELECT case_id FROM otto.batches WHERE status='retry'
+                """)
+            ).fetchall()
+            return {"ready": True, "retrying": [str(row["case_id"]) for row in rows]}
     return {"ready": True}
 
 
@@ -106,8 +120,11 @@ async def ingest(event: Event, request: Request) -> dict[str, bool]:
         raise HTTPException(422, "Invalid operator feedback") from None
     async with app.state.pool.connection() as db:
         # Retain only a valid W3C trace parent, never arbitrary incoming headers.
+        event.payload.pop("_traceparent", None)
         parent = request.headers.get("traceparent", "")
-        if not feedback and re.fullmatch(r"00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]", parent):
+        if not feedback and re.fullmatch(
+            r"00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-0[01]", parent
+        ):
             event.payload["_traceparent"] = parent
         fresh = await accept(db, event)
     # Optional exports follow the commit. A duplicate cannot enqueue another.

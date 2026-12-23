@@ -64,6 +64,40 @@ function Handback({ business }: Pick<CaseView, "business">) {
   </>;
 }
 
+function Recovery({ parcel: p, business }: Pick<CaseView, "parcel" | "business">) {
+  const [reason, setReason] = useState("");
+  const [reference, setReference] = useState("");
+  const [status, setStatus] = useState("");
+  const conflict = p.recovery_actions?.includes("resolve_conflict");
+  const missing = p.recovery_actions?.includes("confirm_absence");
+  if (!p.tracking_uncertain && p.booking_status !== "uncertain") return null;
+  if (!p.recovery_actions) return <p>Escalate to the depot. This version cannot close the issue in Dispatch.</p>;
+  if (!conflict && !missing) return <p>Take ownership to record the depot’s response.</p>;
+  return <>
+    <label>Private evidence and reason
+      <textarea rows={2} maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} />
+    </label>
+    {conflict && <>
+      <label>Verified status
+        <select value={status} onChange={e => setStatus(e.target.value)}>
+          <option value="">Select the scan confirmed by the depot</option>
+          {[p.scan_status, p.conflicting_status].map(s => <option key={s} value={s}>{s?.replaceAll("_", " ")}</option>)}
+        </select>
+      </label>
+      <button disabled={!status || !reason.trim()} onClick={() => business("resolve_conflict",
+        { body: reason.trim(), evidence_id: p.conflict_id, selected_status: status })}>Resolve conflicting scans</button>
+    </>}
+    {missing && <>
+      <p>Only close this operation if the courier has confirmed no booking exists. This stops any late submission.</p>
+      <label>Courier confirmation reference
+        <input maxLength={120} value={reference} onChange={e => setReference(e.target.value)} />
+      </label>
+      <button disabled={!reason.trim() || !reference.trim()} onClick={() => business("confirm_absence",
+        { body: reason.trim(), evidence_id: p.booking_id, courier_reference: reference.trim() })}>Record confirmed absence</button>
+    </>}
+  </>;
+}
+
 function Work({ parcel: p, business, busy }: CaseView) {
   const [grace, setGrace] = useState(30);
   const choices = [30, 15, 45, 60].map(minutes => ({
@@ -85,7 +119,12 @@ function Work({ parcel: p, business, busy }: CaseView) {
       {p.automation_enabled && p.worker_available === false && <p role="status">
         Otto is offline. Dispatch can take ownership and continue.
       </p>}
-      {p.stalled && <p>Otto is unreachable. Events are waiting for delivery.</p>}
+      {p.paused && <p>Automation paused. Dispatch can continue manually.</p>}
+      {p.retrying && <p>Retrying automated work. Check the deadline or take ownership.</p>}
+      {p.stalled && <p>Event delivery is delayed. Check the operation history before intervening.</p>}
+      <Recovery key={[p.booking_id, p.conflict_id, p.control_version].join("/")} parcel={p} business={business} />
+      {p.booking_status === "confirmed" && p.scan_status === "attempt_failed" &&
+        <p>Confirm the previous booking with the depot before arranging another attempt.</p>}
       {p.fired_at && p.status === "scheduled" && p.sms_consent && !p.sms_opted_out &&
         <button onClick={() => business("send", { generation: p.generation })}>
           {p.sms_mode === "simulated" ? "Send due delay text" : "Queue due delay text"}
@@ -101,6 +140,7 @@ function Work({ parcel: p, business, busy }: CaseView) {
         <button onClick={() => business("assist")}>Request depot call</button>}
       {canArrange && p.evidence_id &&
         <div><button onClick={() => business("book", { slot: "standard-am", evidence_id: p.evidence_id })}>Book standard morning</button>
+        <p>Simulated £5 approval. Both slots use 09:00–12:00 London.</p>
         <button onClick={() => business("premium", { slot: "premium-am", evidence_id: p.evidence_id })}>Request premium · £5</button></div>}
       {p.sms_consent && (p.status === "scheduled" || p.status === "queued") && <button onClick={() => business("cancel")}>Cancel delay text</button>}
       <CustomerReply business={business} />

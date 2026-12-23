@@ -11,7 +11,7 @@ export type QueueItem = {
 export type BusinessAction = "cancel" | "schedule" | "reply" | "takeover" | "handback" | "send" | "pause" | "resume"
   | "claim" | "complete" | "assist" | "book" | "premium" | "approve" | "reject" | "replay"
   | "sms_reply" | "sms_stop" | "sms_select" | "release_sms"
-  | "late_finding" | "reconcile" | "feedback" | "reopen_dispute" | "resolve_dispute";
+  | "confirm_absence" | "resolve_conflict" | "late_finding" | "reconcile" | "feedback" | "reopen_dispute" | "resolve_dispute";
 export type Rating = "helpful" | "needs_review";
 export type SmsMode = "simulated" | "disabled" | "live";
 export type SmsStatus = "pending" | "queued" | "sent" | "delivered" | "uncertain" | "failed" | "suppressed";
@@ -42,6 +42,11 @@ export type Parcel = {
   case_id?: string;
   customer_id?: string;
   worker_available?: boolean;
+  retrying?: boolean;
+  recovery_actions?: string[];
+  conflict_id?: string;
+  conflicting_status?: string;
+  dispute_sms?: boolean;
   automation_enabled: boolean;
   paused: boolean;
   stalled: boolean;
@@ -118,8 +123,10 @@ async function request<T>(url: string, body?: object, session?: Session): Promis
     body: JSON.stringify(body),
   } : {});
   if (!response.ok) {
-    const detail = (await response.json()).detail;
-    throw new ApiError(response.status, detail);
+    const detail: unknown = (await response.json().catch(() => null))?.detail;
+    const message = typeof detail === "string" && detail.trim() ? detail :
+      response.status === 422 ? "Check the form fields and try again." : "This request is unavailable.";
+    throw new ApiError(response.status, message);
   }
   return response.status === 204 ? undefined as T : response.json();
 }
@@ -150,6 +157,14 @@ export type CaseView = {
   submit: (input: Submission) => Promise<boolean>;
 };
 
+const londonDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London" });
+
+export function laterDeliveryDay(parcel: Parcel) {
+  const eta = new Date(parcel.eta);
+  const now = new Date(parcel.clock_at);
+  return eta > now && londonDate.format(eta) !== londonDate.format(now);
+}
+
 export function delivery(parcel: Parcel) {
   if (parcel.delivered_at && (parcel.dispute_open || parcel.dispute_resolved_at))
     return "The courier marked this parcel as delivered on " + stamp(parcel.delivered_at) + " London.";
@@ -157,7 +172,8 @@ export function delivery(parcel: Parcel) {
   if (parcel.tracking_uncertain) return "Dispatch needs to confirm the delivery status.";
   if (parcel.scan_status === "attempt_failed") return "The driver couldn’t get in. Dispatch needs to check access.";
   if (Date.parse(parcel.clock_at) > Date.parse(parcel.eta)) return "The estimated delivery time has passed.";
-  return "Expected today by " + time(parcel.eta);
+  const when = laterDeliveryDay(parcel) ? day.format(new Date(parcel.eta)) : "today";
+  return "Expected " + when + " by " + time(parcel.eta);
 }
 
 type Receipt = { request_id: string; receipt_id: string };

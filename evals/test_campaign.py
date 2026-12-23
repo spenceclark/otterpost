@@ -73,7 +73,9 @@ def measure() -> dict:
     )
 
 
-@pytest.mark.parametrize("trial", range(1, 6 if LIVE else 2))
+@pytest.mark.parametrize(
+    "trial", range(1, 6 if LIVE or os.getenv("OTTERPOST_SCRIPTED_MATRIX") == "1" else 2)
+)
 @pytest.mark.parametrize("scene", TRIALS)
 def test_paired_delivery(client: Actors, scene: str, trial: int):
     profile = "restricted" if RESTRICTED else "full"

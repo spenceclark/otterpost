@@ -15,11 +15,16 @@ jobs:
       - name: Rehearse hosted images on isolated local Postgres and HTTPS
         run: uv run python deploy/rehearse.py --build
   local-demo:
+    strategy:
+      fail-fast: false
+      matrix:
+        release: [frozen, "12.1"]
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 55
     env:
       COMPOSE_PROJECT_NAME: otterpost_ci_check
       COURIER_WEBHOOK_SECRET: otterpost-disposable-integration-only-key
+      OTTERPOST_SCRIPTED_MATRIX: "1"
       MODEL_PROVIDER: scripted
       LANGSMITH_TRACING: "false"
       LANGSMITH_API_KEY: ""
@@ -53,13 +58,34 @@ jobs:
       - name: Build one local vendor release and check a second subscriber
         env:
           COMPOSE_PROJECT_NAME: otterpost_vendor_check
-          COMPOSE_FILE: compose.yaml:compose.frozen.yaml:evals/compose.vendor.yaml
+          COMPOSE_FILE: compose.yaml:compose.${{ matrix.release }}.yaml:evals/compose.vendor.yaml
         run: |
-          docker build --target desk -t otterpost-logistics:12-a1 ./platform
+          uv run pytest evals/test_freeze.py::test_release_inputs evals/test_release_121.py::test_maintenance_inputs
+          if [ "${{ matrix.release }}" = frozen ]; then
+            docker build --target desk -t otterpost-logistics:12-a1 ./platform
+          else
+            docker build -f vendor/12.1/Dockerfile --target tests .
+            docker build -f vendor/12.1/Dockerfile -t otterpost-logistics:12.1 .
+          fi
           docker compose up --wait backend
           docker compose run --build --rm --no-deps --use-aliases subscriber
           docker compose down --volumes
-          echo "COMPOSE_FILE=compose.yaml:compose.frozen.yaml" >> "$GITHUB_ENV"
+          echo "COMPOSE_FILE=compose.yaml:compose.${{ matrix.release }}.yaml" >> "$GITHUB_ENV"
+      - name: Switch releases with an outstanding promise
+        if: matrix.release == '12.1'
+        env:
+          COMPOSE_PROJECT_NAME: otterpost_release_switch_check
+          COMPOSE_FILE: compose.yaml:compose.frozen.yaml
+          COMPOSE_PROFILES: otto
+          OTTO_ENABLED: "true"
+          OTTERPOST_E2E: "1"
+          OTTERPOST_RELEASE_SWITCH: "1"
+          EXCLUDED_EVENTS: followup.due
+          OTTERPOST_PORT: "18478"
+        run: |
+          docker build --target desk -t otterpost-logistics:12-a1 ./platform
+          docker compose up --build --wait --wait-timeout 150
+          uv run pytest evals/test_release_switch.py
       - name: Rehearse upgrade with a pending deadline
         env:
           COMPOSE_PROJECT_NAME: otterpost_upgrade_check
@@ -100,7 +126,13 @@ jobs:
           OTTERPOST_PHASE4A: "1"
         run: |
           docker compose up --build --wait --wait-timeout 120
-          uv run pytest evals
+          export OTTERPOST_CAMPAIGN_DIR=dist/matrix
+          if [ "${{ matrix.release }}" = frozen ]; then
+            uv run pytest evals
+          else
+            uv run pytest evals --ignore=evals/test_freeze.py
+          fi
+          npm --prefix web test -- errors.spec.ts
           npm --prefix web test -- continuity.spec.ts
           docker compose run --rm --no-deps migrate /db/reset-demo.sql
           npm --prefix web test -- phase3a.spec.ts
@@ -110,6 +142,14 @@ jobs:
           npm --prefix web test -- phase4a.spec.ts
           docker compose run --rm --no-deps migrate /db/reset-demo.sql
           npm --prefix web test -- demo.spec.ts
+      - name: Rehearse the second failed delivery through both portals
+        env:
+          COMPOSE_PROFILES: otto
+          OTTO_ENABLED: "true"
+          OTTERPOST_SCENE4: ${{ matrix.release == 'frozen' && '12' || '12.1' }}
+        run: |
+          docker compose run --rm --no-deps migrate /db/reset-demo.sql
+          npm --prefix web test -- scene4.spec.ts --output=../dist/scene4
       - name: Omit followup.due with the same vendor release
         env:
           COMPOSE_PROJECT_NAME: otterpost_restricted_check
@@ -120,7 +160,19 @@ jobs:
           EXCLUDED_EVENTS: followup.due
         run: |
           docker compose up --build --wait --wait-timeout 150
-          uv run pytest evals/test_freeze.py evals/test_campaign.py evals/test_restricted.py evals/test_boundary.py::test_crash_between_upstream_receipt_and_bff_commit -s
+          contract=evals/test_freeze.py
+          if [ "${{ matrix.release }}" = 12.1 ]; then contract=evals/test_release_121.py; fi
+          export OTTERPOST_CAMPAIGN_DIR=dist/matrix
+          uv run pytest "$contract" evals/test_campaign.py evals/test_restricted.py evals/test_recovery.py evals/test_relay_recovery.py evals/test_maintenance.py evals/test_boundary.py::test_crash_between_upstream_receipt_and_bff_commit -s
+          uv run python evals/report_campaign.py dist/matrix --scripted --repetitions 5 --output dist/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scripted-${{ matrix.release }}
+          path: |
+            dist/matrix
+            dist/report.json
+            dist/scene4
       - name: Test the separate IE1 vendor build without provider traffic
         run: docker build -f carrier/Dockerfile --target tests .
       - name: Verify synthetic signed SMS callbacks with outbound disabled
@@ -131,13 +183,14 @@ jobs:
           OTTO_ENABLED: "true"
           OTTERPOST_E2E: "1"
           OTTERPOST_SMS_FIXTURE: "1"
-          COMPOSE_FILE: compose.yaml:compose.frozen.yaml:evals/compose.sms.yaml
+          COMPOSE_FILE: compose.yaml:compose.${{ matrix.release }}.yaml:evals/compose.sms.yaml
         run: |
           docker compose up --build --wait --wait-timeout 120
           uv run pytest evals/test_twilio.py
       - if: always()
         run: |
           docker compose --profile otto down --volumes
+          docker compose -p otterpost_release_switch_check --profile otto down --volumes --remove-orphans
           docker compose -p otterpost_sms_check --profile otto down --volumes
           docker compose -p otterpost_manual_check down --volumes
           docker compose -p otterpost_upgrade_check down --volumes

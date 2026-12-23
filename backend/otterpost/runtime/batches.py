@@ -1,7 +1,7 @@
 """Short transactions for case-scoped work. The caller owns each transaction."""
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -17,13 +17,6 @@ THREAD_TURNS = 12
 
 
 @dataclass(frozen=True)
-class Timer:
-    event_id: UUID
-    commitment_id: UUID
-    generation: int
-
-
-@dataclass(frozen=True)
 class Batch:
     key: CaseKey
     batch_id: UUID
@@ -31,9 +24,7 @@ class Batch:
     fence: int
     case: Investigation
     messages: tuple[CustomerMessage | OperationalEvent, ...]
-    timer: Timer | None
     previous_thread: UUID | None = None
-    review_date: date | None = None
     options: Options | None = None
     assignment: int = 1
 
@@ -125,7 +116,6 @@ class Work:
             self.fence,
             case,
             tuple(messages),
-            None,
             self.previous_thread,
             options=options,
             assignment=self.events[0]["assignment"],

@@ -48,9 +48,15 @@ async def grant(request: Request, reference: str) -> Eligible:
         for case in await workers.platform.eligible():
             if case.reference == reference:
                 return case
+        # The list omits assignments during polling. A scoped read can
+        # distinguish that temporary gap from loss of the grant.
+        await workers.platform.read(reference)
+        request.state.tracking_pending = True
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(404 if exc.response.status_code in (403, 404) else 503) from None
     except httpx.HTTPError:
         raise HTTPException(503) from None
-    raise HTTPException(404)
+    raise HTTPException(503, "Tracking refresh pending.", headers={"Retry-After": "2"})
 
 
 @router.post("", status_code=202)

@@ -1,0 +1,140 @@
+{
+  "release": "12.1",
+  "date": "2026-12-23",
+  "source_commit": "693914e78a06f93b98d08d6b10c3a7ff32a00a17",
+  "base_manifest": "docs/vendor-release.json",
+  "schema": 12,
+  "partner_schema": "vendor/12.1/partner.sql",
+  "tag": "otterpost-logistics:12.1",
+  "local_image_id": "sha256:b0062e16f010e3e51b591c16380bf73999fd142d0f60682a78630e9de2dcb830",
+  "dll_sha256": "0e4588f7b299f076e4727103e1c9d0698da85c6d9c4d0ef7148a49dc1057320c",
+  "configuration": {
+    "standalone": {
+      "service": "Depot desk",
+      "permissions": [
+        "read",
+        "assist",
+        "notes"
+      ],
+      "endpoint": "http://subscriber:9000/events",
+      "fixtures": false
+    },
+    "integrated": {
+      "service": "Otto",
+      "permissions": [
+        "read",
+        "schedule",
+        "reply",
+        "assist",
+        "send",
+        "premium",
+        "book",
+        "notes",
+        "cancel"
+      ],
+      "endpoint": "http://bff:8000/internal/notifications",
+      "full_exclusions": [],
+      "restricted_exclusions": [
+        "followup.due"
+      ],
+      "sms": "simulated",
+      "partner": "http://partner:8080"
+    }
+  },
+  "new_operator_actions": [
+    "confirm_absence",
+    "resolve_conflict"
+  ],
+  "subscriber_sample": {
+    "case_id": "30000000-0000-4000-8000-000000000001",
+    "payload": {},
+    "actor_id": null,
+    "event_id": "c0deb96a-a15e-42b3-b4d0-8ad075432af8",
+    "sequence": 10,
+    "reference": "OP-1047",
+    "actor_kind": "platform",
+    "assignment": 2,
+    "event_type": "booking.confirmed",
+    "occurred_at": "2026-12-21T14:00:00+00:00",
+    "case_version": 8,
+    "causation_id": "ea20c9d3-fcff-4f26-8efc-ddb0bf2f320a",
+    "workspace_id": "10000000-0000-4000-8000-000000000001",
+    "schema_version": 1
+  },
+  "vendor_inputs": {
+    "db/migrations/012_vendor.sql": "4d9415e5cdad3f1e621dac6459b08d988762be5902d2a6a854f2c95581254877",
+    "db/vendor/fixture.sql": "13608a0ac1fa4a97caecfc4c1a02cbcf8d17628c18724827cd160d95d9807f6c",
+    "db/vendor/install.sql": "682e1e849b72979750c75ca9f799e88506c269c4db270575face406cbadc7463",
+    "db/vendor/schema.sql": "0a4eab7287938b6e84ae09e11e084b49292d4cd38ffbd93f09deda348c773463",
+    "db/vendor/service.sql": "0b868dc6d58fef2f843037d9beb55ccf660a494debfd17acf52f4b4cc692186a",
+    "docs/vendor-12-openapi.json": "0d8c6df23a251b6db78d3db710f4dc4265793bd92fe0279c74a7adf0db65ed2f",
+    "platform/.dockerignore": "f377a034367049dfdf9137bc5f1a1e2d49e99a1beaabd9ff9ee5b85628d46d0c",
+    "platform/Actions.cs": "de4e0cc2d089ebde4ac16f10dc19e7d950b72ebfb661f62154b1cb18d1ddfc91",
+    "platform/Assistance.cs": "9459b2df513c6a73b9202830742cf9d80ba12c21242d2f1a0ab5534b17f72808",
+    "platform/Courier.cs": "58be3179ec753e5a676e00285172ec2201e406e6095c90d3aa2a373e3a3fb277",
+    "platform/Desk.cs": "dcd5bac08d784cf50ceab48f7fddf62e54774aa9c704430997cb87e35fde78ab",
+    "platform/Dockerfile": "ef6c032632f07d7e07574520469881ab74be73d013e56d86764642ae5c389ae2",
+    "platform/FollowThrough.cs": "162f76230d9d171e1116b541209dc24f1a5e70d43d6372ecb560d125baf878a8",
+    "platform/Integration.cs": "0e61f0960a30086a66aef1c87ad7fab258c46479427c2287fcb32b53be362d15",
+    "platform/Jobs.cs": "2255b79826262b0f5db58206d57d849fc1f79c2c0bc31c1d02f2eeab5d21f4e8",
+    "platform/OtterPost.csproj": "44a5b6b698a5105f45a50219612bd879315aec3b7131bcb0116d198083ab94b8",
+    "platform/Program.cs": "baf79ecd545dd900a8c8e460106841863f888179e313496b6feda491d9d99f32",
+    "platform/Sessions.cs": "3603240e7ba1f26aca2e6782fca4a89549dcde520f36e2110a36ee40e77bc770",
+    "platform/SmsChannel.cs": "c4df47e3cae4da820be29717f991a737bb6f4a34a55a2116723c09ecf4cbc7fc",
+    "platform/SmsInbound.cs": "29705b283b97fc0c451c4dbed11d09d2aef6f8add4fac9dc405b7b5f8bdabba9",
+    "platform/SmsOutbound.cs": "1513a9751d6011e0fb26fcf1ad889fb372cea34205cef716325cdd1deea47a10",
+    "platform/TwilioGateway.cs": "553d4bcf082b49b74a48ba47058015f250a63cae1c69675c5265a6be8c3dc0ec"
+  },
+  "sha256_lf": {
+    "docs/vendor-release.json": "09734345610eccad49e409a9bc66f2a640fafcfea7d75800999c84e5ffb393d2",
+    "docs/vendor-12.1-openapi.json": "a4caa835deced45cc42fbbaf49672b2bc2ade06868d50c9bf6ae375d1add0501",
+    "compose.12.1.yaml": "f7c4e90590a7f2b545ccbcc2d25793803af6335ea1b445e2790f71276949bc9f",
+    "vendor/12.1/Dockerfile": "68df73a4761574cfc98ec4f0ef8af9251b4e38efebbe04fbb0574667c56ce6cd",
+    "vendor/12.1/Dockerfile.dockerignore": "2db6d62aeb1ac7bebd878e434bd0b7f1d2f9122fed847bef0ab31e5f72c13f50",
+    "vendor/12.1/MaintenanceTests.cs": "64c59d8f4a17d97b95c5b010a8731a82aa6d0ed399eced111bf8a87c4c935be9",
+    "vendor/12.1/partner.sql": "c6e0a69a804feb5a1c49429ddb398db1eef981531a1acb02d3fb623c667d549d",
+    "vendor/12.1/vendor.patch": "a949b76522d993f0a0ff86f1cf208fddfdafedb06538aafc7f5c1cf014af6c16"
+  },
+  "release_notes": "docs/recovery-results.md",
+  "public_paths": 14,
+  "new_optional_action_fields": [
+    "courier_reference",
+    "selected_status"
+  ],
+  "new_agent_permissions": [],
+  "new_event_types": [],
+  "operator_receipt_samples": {
+    "confirm_absence": {
+      "due_at": null,
+      "status": "accepted",
+      "version": 7,
+      "assignment": null,
+      "generation": null,
+      "receipt_id": "b2a06a6b-5f3f-485d-b827-5edb0b9de654",
+      "request_id": "017f8ab9-8e27-41e9-a772-61589cf5154c",
+      "commitment_id": null
+    },
+    "resolve_conflict": {
+      "due_at": null,
+      "status": "accepted",
+      "version": 5,
+      "assignment": null,
+      "generation": null,
+      "receipt_id": "8934dd8a-0122-4b57-952f-fb1e93994f79",
+      "request_id": "f1659708-c7bb-4ec8-83a3-da5ca213dcb4",
+      "commitment_id": null
+    }
+  },
+  "verification": {
+    "scope": "isolated local Docker",
+    "dotnet_passed": 55,
+    "dotnet_skipped": 1,
+    "scripted_trials_passed": 20,
+    "scripted_trials_total": 20,
+    "scripted_report": "docs/recovery-12.1-results.json",
+    "standalone_subscriber": "passed",
+    "exact_image_and_dll": "passed",
+    "signed_sms": "offline only",
+    "populated_switch": "passed with no courier closures"
+  }
+}

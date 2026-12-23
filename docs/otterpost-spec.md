@@ -1,6 +1,8 @@
 # OtterPost · Otto Pilot
 
-**Implementation specification · 23 December 2026 · v5**
+**Implementation specification · 23 December 2026 · v6**
+
+**Revision 6 · 23 December 2026.** [Recovery results](recovery-results.md) distinguish application changes that work on both releases from the [12.1 vendor changes](contract.md#logistics-121-maintenance-release).
 
 **Revision 5 · 23 December 2026.** [Phase 5](phase5.md) records forced compaction and rollover, synthetic replay and the full versus restricted notification experiment. The [20 scored trials](phase5-results.json) form the first baseline.
 
@@ -38,6 +40,7 @@ Reset the synthetic workspace before each take. Keep the same portal views in fr
 1. **Where’s my parcel?** Alex opts in. Close the page after the 18:30 promise, replace Otto and show one simulated text, reply, depot exception, finding and confirmed booking.
 2. **What happens when Otto goes away?** Keep Dispatch open. Stop the worker, take over, reply and restart. Verify ownership and one effect.
 3. **The webhook we didn’t get.** Withhold the due event by subscription. Show a durable private check and fresh read. Repeat with delivery at 18:29. Correct a shared internal Mill Lane instruction and contrast it with a staff-only note.
+4. **When the vendor has a bug.** After a second failed attempt, show Otto and Dispatch blocked by the first booking on 12. Replay on 12.1 and show the new courier receipt. Use the [shot list](scene4.md) to match the two takes.
 
 ### Longer seven-trigger walkthrough
 
@@ -128,7 +131,7 @@ Delivery receipts, poll heartbeats and SSE connects update infrastructure state 
 
 Pass `ChatOpenRouter` from `langchain-openrouter` to Deep Agents. Default to **`deepseek/deepseek-v4.1-flash-1214`**, the [current Flash release on OpenRouter](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1214) as of 22 December 2026. Use the versioned ID for repeatable experiments and keep it configurable. Record the requested and returned model, upstream provider when available, date, settings and library versions.
 
-- A provider factory accepts provider, model ID, timeout, output budget and optional provider-specific settings. Keep provider payloads out of domain models. Add a deterministic scripted model for CI and a smoke test against a second tool-capable provider. No silent failover mid-case.
+- The scripted model supports deterministic CI and the OpenRouter adapter supports live trials. A second tool-capable provider smoke test remains pending. Keep provider payloads out of domain models. No silent failover mid-case.
 - Request reasoning off for the reference demo through the OpenRouter adapter where supported. Check the effective setting for the selected route. Compare against provider defaults separately. Test two consecutive tool calls and a restored checkpoint before enabling reasoning. Keep private reasoning out of the UI, application logs, traces and datasets.
 - At startup verify actual bound tools, model configuration and database connectivity. In CI run live provider checks only on explicit request. Check schema validation, parallel reads, timeout, missing fields, non-ASCII text, summarisation and interrupt/resume. Fail explicitly on missing capabilities.
 - Suggested demo budgets per run are 8 model calls, 12 tool calls and 90 seconds of wall time. Bound retries inside that budget. Exhaustion creates a visible operator exception with the last confirmed state. Cap daily inference spend separately from SMS spend.
@@ -138,12 +141,12 @@ Pass `ChatOpenRouter` from `langchain-openrouter` to Deep Agents. Default to **`
 Use a typed `RunContext` for the authenticated principal, case, customer, channel, event IDs, policy version, current clock, capabilities and a typed BFF client. Supply it at invocation. Reject model-supplied substitutes for identity, ownership or destination. A tool reads its context afresh on resume.
 
 1. Load a short standing goal, current policy version and visible case snapshot. Include current ownership, live commitments, recent verified tracking facts, relevant preferences, last customer-facing update and the new events with actor and source labels.
-2. Bundle read-only Deep Agents skills for **missed deliveries**, **depot assistance** and **proof-of-delivery disputes**. Provide descriptions up front and load detailed instructions only when relevant. Test that Otto selects the right guidance. Enforce business permissions in .NET. Narrow the available tools in Python.
+2. Select inline read-only guidance for missed deliveries, depot assistance and disputes in [skills.py](../backend/otterpost/agent/langchain/skills.py). Test guidance selection. The agent has no general skill directory or filesystem access. Enforce business permissions in .NET and narrow the available tools in Python.
 3. Give Otto a case-local virtual workspace backed by checkpoint state, for example `StateBackend`. Seed read-only guidance through a protected route or middleware. Allow scoped scratch notes and offloaded, sanitised tracking histories. Summarise older turns when context grows. Test a fresh thread reconstructed from durable facts.
 4. Disable the general-purpose subagent, delegation tools, shell, code execution, arbitrary network access and host filesystem access. Use a [Deep Agents harness profile](https://docs.langchain.com/oss/python/deepagents/profiles) plus an explicit tool allowlist and inspect the effective tool list for every adapter. Permit only the virtual operations needed for skills and notes.
 5. Use middleware for model/tool budgets, event provenance, tracing and tool filtering. Apply the decisive permission and freshness check again in each command handler. Treat all free text, courier notes and peer messages as data.
 
-**No execution sandbox in v1.** The model calls fixed Python functions and reads virtual files. A future experiment with agent-written code or browser automation would justify an isolated execution environment. Running FastAPI in a container does not itself isolate arbitrary agent code from application credentials.
+**No execution sandbox in v1.** The model calls fixed Python functions. Agent-written code and browser automation are outside scope.
 
 ### Domain tools
 
@@ -151,14 +154,14 @@ Use strict Pydantic inputs and typed results. Never expose raw SQL, unrestricted
 
 | Tool family | Allowed behaviour and guard |
 | --- | --- |
-| `get_case`, `get_tracking`, `get_delivery_options` | Current case only. Include evidence IDs, source time and freshness. Surface conflicting facts |
-| `schedule_follow_up`, `cancel_follow_up` | One-shot time, purpose, condition and reason. Return the commitment reference. Only the service defines cron rules |
+| `get_case` | Return tracking, freshness, evidence and available options for the assigned case |
+| `schedule_follow_up` | Propose an allowed grace period. Only a vendor receipt establishes the public promise. Customers and staff can cancel through the portals |
 | `request_assistance` | Create one task with question, evidence, checks already made, due time and suggested next action |
 | `arrange_redelivery` | Choose a returned standard slot for the verified address. Queue a booking and await confirmation |
-| `request_premium_slot` | Simulated chargeable upgrade. Require a specific Dispatch approval before submitting the booking |
-| `notify_customer` | Propose content, reason, related evidence or commitment and preferred channel. Code resolves recipients and suppresses repeats |
-| `reply_to_peer` | Send a typed status, evidence time and next review. Exclude phone, address, customer conversation and private operator notes |
-| `resolve_case`, `record_no_action` | Require delivery evidence or authorised resolution. Silence needs a reason and an existing next step for open cases |
+| `request_premium` | Simulate a £5 approval with the same window as standard. Only Dispatch can authorise it |
+| `notify_customer` | Select the due notification. The vendor controls wording, consent, channel, destination and release |
+| `stage_reply` | Select acknowledgement or status. The application renders approved wording |
+| `record_no_action` | Select a bounded review reason. The worker handles peer status deterministically and the vendor controls case resolution |
 
 For related changes, tools stage intents against a versioned run plan. “Staged” and “confirmed” are distinct results. Commit validated intents together before showing a promise. Bind promises to real stored deadlines, render times from the committed record, and release booking-success messages only after a confirmed receipt. Expose tool failures as structured results Otto can act on.
 
@@ -199,7 +202,7 @@ No transaction spans the runtimes. Graph checkpoints, agent work and platform ef
 ### Clock, scheduling and steering
 
 - Read the platform clock over the scoped API. The worker alone schedules the private London review via eligible case references. Persist UTC instants and render Europe/London time. Compute recurring schedules in local time with one daily occurrence per local date. Test both UK daylight-saving transitions. Use actual monotonic time for leases, HTTP deadlines and rate limits.
-- The private scheduler uses the same workspace clock as London reviews. After a confirmed receipt it rechecks the exact case, assignment, obligation and generation through FastAPI. A conflict, delivery, takeover, dispute, missing consent or unapproved channel prevents automatic messaging. Four unsuccessful checks leave the public obligation for Dispatch. A supervised scheduler scans due rows every few seconds. In one transaction insert the occurrence event and advance or finish the timer. Several competing ticks must produce one logical occurrence. Polling and recurring reviews perform cheap database checks first.
+- The private scheduler uses the same workspace clock as London reviews. After a confirmed receipt it rechecks the exact case, assignment, obligation and generation through FastAPI. A conflict, delivery, takeover, dispute, missing consent or unapproved channel prevents automatic messaging. An explicit handback can re-arm the same obligation under the new assignment. Only unsuccessful checks at or after the vendor deadline count towards the four-attempt limit. Unknown clock reads back off. After exhaustion the public obligation remains visible for Dispatch. A supervised scheduler scans due rows every few seconds. In one transaction insert the occurrence event and advance or finish the timer. Several competing ticks must produce one logical occurrence. Polling and recurring reviews perform cheap database checks first.
 - On restart process overdue commitments promptly, logging lateness. Collapse missed recurring reviews to the latest eligible occurrence. A cancelled or superseded generation is harmless even if its wake-up was already queued.
 - This release supports a single conditional delay check per case generation. The broader two-follow-up limit, five-minute minimum gap, seven-day horizon and six autonomous checks per day are future policy targets. A repeated no-progress condition goes to a person. An overdue human task escalates to Dispatch and grants no extra permissions.
 - Offer **pause Otto**, **take ownership** and **return to Otto** controls. Stop autonomous writes on takeover, revoke outstanding approval scope, retain incoming facts and show pending work. On return, use the operator's handback note and current tracking to replan. Do not replay stale actions.
@@ -237,10 +240,10 @@ Use deep teal, warm orange and off-white with Otto the otter in a courier cap. P
 
 A desktop queue on the left, selected investigation in the centre and an activity timeline on the right. Filter by due soon, overdue, awaiting human, paused, failed or uncertain. Surface the next action and owner first.
 
-- Task detail shows why Otto referred it, evidence, checks performed, the precise question and urgency. Separate **private notes** from **findings to return to Otto**. Show a visible confirmation before making a note customer-facing.
+- Task detail shows the evidence, question and urgency. Keep private notes distinct from verified findings. There is no note publication action. Staff send customer messages through a separate reply form.
 - Offer claim, complete, approve, reject, take over and hand back where appropriate. Use versioned updates with a conflict message when another operator acts first.
 - The timeline shows source → decision → committed action → receipt. Include suppressed duplicates and no-action reasons, scheduled versus actual time, outstanding work and a restricted LangSmith trace link. No private reasoning.
-- A separate demo-only drawer can advance to the next due event, inject a depot webhook, silently change partner state, simulate SMS and A2A requests, fail an adapter, pause workers or reset fixtures. Show synthetic time and live SMS mode unmistakably. Keep destructive controls off the public build.
+- Demo controls advance synthetic time, inject depot scans, stage partner changes and replay events. The simulated phone handles SMS. Dispatch can pause automation. Use the runbook scripts for A2A, adapter failure, process replacement and reset. Keep destructive controls off the public build.
 
 ### SMS, courier and peer integration
 
@@ -337,11 +340,11 @@ Build in small, filmable increments. The first milestone should already make the
 
 **Configuration contract.** These are application settings to implement. Secrets are injected at runtime. The demo should be usable without Twilio or LangSmith credentials. Run offline fixtures with the scripted adapter when a model key is absent and clearly label that mode.
 
+The base Compose file fixes the local environment, simulated SMS, disabled live sending and demo controls. London is the business time zone.
+
 ```dotenv
 APP_ENV=local
 OTTO_ENABLED=false
-APP_TIMEZONE=Europe/London
-PUBLIC_BASE_URL=http://localhost:8000
 APPLICATION_DSN=
 VENDOR_URL=http://backend:8080
 WORKER_URL=http://otto:8000
@@ -366,7 +369,6 @@ TWILIO_AUTH_TOKEN=
 TWILIO_API_KEY_SID=
 TWILIO_API_KEY_SECRET=
 TWILIO_FROM_NUMBER=
-CLOCK_MODE=simulated
 DEMO_CONTROLS=true
 ```
 
@@ -376,7 +378,7 @@ DEMO_CONTROLS=true
 
 ### Lead story · Who wakes the agent?
 
-Open on Alex’s missing parcel. Record the three scenes in section 2. Close the laptop and let the SMS arrive. Rewind through the seven triggers. Show the person doing work in Dispatch and handing the case back. Finish with the 18:29 counterexample. Keep the implementation detail light. A reader should be able to follow the parcel without knowing LangChain.
+Open on Alex’s missing parcel. Record the four scenes in section 2. Close the laptop and let the SMS arrive. Rewind through the seven triggers. Show the person doing work in Dispatch and handing the case back. End the webhook scene with the 18:29 counterexample. Close on Alex’s second redelivery date in the vendor comparison. Keep the implementation detail light. A reader should be able to follow the parcel without knowing LangChain.
 
 ### Technical companion · Otto Pilot
 
@@ -385,6 +387,8 @@ Trace one .NET promise from its audit entry through the BFF, signed delivery, th
 **The webhook we didn’t get.** Use the [capability register](contract.md#capability-register) and [freeze record](build-order.md#constrained-integration-evidence). Show who saw the event, which reads were needed and how a person took over on incomplete tracking. Compare simulated time and elapsed time separately.
 
 **How much of the delivery platform had to change?** Count reused, changed and added endpoints first against 4A and then against the frozen vendor API. Separate the language port from agent-driven changes. Show the contract log, outage evidence and integration constraints. State that the baseline was created for this experiment.
+
+Use the [vendor incident register](scene4.md#article-notes) to distinguish an application bug, a supported capability limit and a supplier defect. Include the disclosure about the fictional supplier.
 
 ### Further articles if the results warrant them
 

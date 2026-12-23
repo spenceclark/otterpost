@@ -28,7 +28,15 @@ def test_private_check_http_errors(code, attempt, expected):
         opened_at=now,
         clock_at=now,
     )
-    row = {**item.model_dump(), "id": uuid4(), "due_at": now, "reads": attempt}
+    row = {
+        **item.model_dump(),
+        "id": uuid4(),
+        "due_at": now,
+        "reads": attempt,
+        "due_attempts": attempt - 1,
+        "unknown_reads": 0,
+        "claim_version": attempt,
+    }
     db = Mock()
     db.execute = AsyncMock(
         side_effect=[

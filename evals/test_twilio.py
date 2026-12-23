@@ -85,6 +85,20 @@ def test_signed_sms_lifecycle(client: Actors) -> None:
     assert [item["source"] for item in timeline].count("Alex Morgan · SMS") == 1
     assert [item["source"] for item in timeline].count("Otto") == 1
 
+    if "compose.12.1.yaml" in os.getenv("COMPOSE_FILE", ""):
+        command(client, "depot_delivered").raise_for_status()
+        staff(client, "reopen_dispute", body="Review evidence").raise_for_status()
+        reply = fields | {"MessageSid": "SM" + uuid4().hex, "Body": "Check the garage"}
+        for _ in range(2):
+            assert (
+                post(INBOUND, data=reply, headers=signature(INBOUND, reply)).text == "<Response/>"
+            )
+        assert sum(m["body"] == reply["Body"] for m in state(client)["timeline"]) == 1
+        staff(client, "resolve_dispute", body="Proof reviewed").raise_for_status()
+        compose("run", "--rm", "--no-deps", "migrate", "/db/reset-demo.sql")
+        login(client.alex, "alex", "blue-gate")
+        login(client.dispatch, "dispatch", "mill-lane")
+
     notification = seed_outbox()
     # Run the real database release transaction with an in-memory HTTP handler.
     # Its timeout leaves the notification available to the signed callback below.

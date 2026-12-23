@@ -44,6 +44,19 @@ SELECT NOT EXISTS(SELECT FROM migrations WHERE version=3) AS timers \gset
       AND receipt->>'commitment_id' IS NOT NULL ON CONFLICT DO NOTHING;
     INSERT INTO migrations(version) VALUES(3);
 \endif
+SELECT NOT EXISTS(SELECT FROM migrations WHERE version=4) AS recovery \gset
+\if :recovery
+    ALTER TABLE private_checks ADD COLUMN due_attempts integer NOT NULL DEFAULT 0,
+      ADD COLUMN unknown_reads integer NOT NULL DEFAULT 0,
+      ADD COLUMN claim_version bigint NOT NULL DEFAULT 0;
+    ALTER TABLE private_checks DROP CONSTRAINT private_checks_pkey,
+      ADD PRIMARY KEY(workspace_id,case_id,commitment_id,generation,assignment);
+    DROP INDEX one_timer_occurrence;
+    CREATE UNIQUE INDEX one_timer_occurrence ON inbox(workspace_id,commitment_id,generation,assignment)
+      WHERE event_type='followup.due';
+    ALTER TABLE batches ADD COLUMN reported_at timestamptz;
+    INSERT INTO migrations(version) VALUES(4);
+\endif
 GRANT USAGE ON SCHEMA otto TO otto_app;
 GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA otto TO otto_app;
 REVOKE INSERT,UPDATE ON migrations FROM otto_app;

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Parcel, type QueueItem, ApiError, dispatch, read, readQueue } from "./demo";
 
 export function useParcel(reference: string) {
+  const [unavailable, setUnavailable] = useState("");
   const [parcel, setParcel] = useState<Parcel>();
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [offline, setOffline] = useState(false);
@@ -14,6 +15,17 @@ export function useParcel(reference: string) {
     let dirty = false;
     let timer: number;
     const stream = new EventSource("/api/events");
+
+    function stopReading(status: number) {
+      if (stopped) return;
+      stopped = true;
+      stream.close();
+      clearTimeout(timer);
+      setParcel(undefined);
+      setOffline(false);
+      if (status === 401) window.dispatchEvent(new Event("session-expired"));
+      else setUnavailable(status === 403 ? "You don’t have access to this parcel." : "This parcel is unavailable.");
+    }
 
     // Coalesce bursts and serialise snapshot reads. Never repeat a mutation
     // when EventSource reconnects with its last committed event ID.
@@ -37,7 +49,7 @@ export function useParcel(reference: string) {
       } catch (err) {
         if (stopped) return;
         if (err instanceof ApiError && [401, 403, 404].includes(err.status)) {
-          location.reload();
+          stopReading(err.status);
           return;
         }
         setOffline(true);
@@ -55,10 +67,10 @@ export function useParcel(reference: string) {
     for (const kind of ["timeline", "clock", "snapshot", "open"]) {
       stream.addEventListener(kind, () => schedule());
     }
-    stream.addEventListener("expired", () => { stream.close(); location.reload(); });
+    stream.addEventListener("expired", () => stopReading(401));
     stream.onerror = () => { setOffline(true); schedule(1000); };
     void refresh();
     return () => { stopped = true; stream.close(); clearTimeout(timer); };
   }, [reference]);
-  return { parcel, queue, offline, refreshing, refresh: () => invalidate.current() };
+  return { parcel, queue, unavailable, offline, refreshing, refresh: () => invalidate.current() };
 }

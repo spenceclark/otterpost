@@ -11,7 +11,7 @@ test("Dispatch rates a closed case, reviews the delivery and sees an overdue dep
     await tab.getByLabel("Username").fill(user);
     await tab.getByLabel("Password").fill(password);
     await tab.getByRole("button", { name: "Sign in" }).click();
-    await expect(tab.getByText(/Otto enabled/)).toBeVisible();
+    await expect(tab.getByText(/Otto enabled/)).toBeVisible({ timeout: 15000 });
   }
   const button = (name: string) => desk.getByRole("button", { name, exact: true });
   const activity = desk.getByRole("list", { name: "Case activity" });

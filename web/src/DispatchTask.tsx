@@ -65,6 +65,7 @@ export function DispatchTask({ id, parcel: p, business, busy }: CaseView & { id:
             business("complete", { body, evidence_id: id, slot: "premium-am" })}>Return for premium review</button>}
         </div>
       </>}
+      {premium && <p>Simulated £5 approval. The standard slot has the same window.</p>}
       {premium && p.task_status === "open" && <div>
         <button onClick={() => business("approve", proposal)}>Approve</button>
         <button onClick={() => business("reject", proposal)}>Reject</button>
@@ -86,7 +87,7 @@ export function Booking({ parcel: p, business, busy }: CaseView) {
       </button>
     </> : <p role="status">
       {p.booking_status === "confirmed" && p.confirmation ? "Courier receipt · " + p.confirmation :
-        p.booking_status === "suppressed" ? "Booking stopped before submission." : "Waiting for a courier receipt."}
+        p.booking_status === "suppressed" ? "Booking closed without confirmation." : "Waiting for a courier receipt."}
     </p>}
   </section>;
 }
