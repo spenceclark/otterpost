@@ -1,8 +1,8 @@
 # OtterPost amendment 01 · Generalise the vendor backend, then freeze it
 
-**Revision 2 · 23 December 2026 · Coding agent instructions · After 4A, before 4B**
+**23 December 2026 · Coding agent instructions · After 4A, before 4B**
 
-**This revision replaces the earlier instruction to freeze the 4A implementation as supplied.** Preserve 4A as the regression baseline. Remove the vendor’s dependencies on Otto, introduce a separately runnable FastAPI application layer, verify the generic .NET product and only then freeze it. Run the constrained integration exercise against that frozen build.
+Preserve 4A as the regression baseline. Remove the vendor’s dependencies on Otto, introduce a separately runnable FastAPI application layer, verify the generic .NET product and only then freeze it. Run the constrained integration exercise against that frozen build.
 
 **Do this next.** Update the canonical specification and build order first. Then implement, migrate and test both parts of **4A.1** in the same assignment. Do not stop at a revised plan. Do not start 4B, deploy publicly, send real SMS or activate the separate **DO NOT START** memory project.
 
