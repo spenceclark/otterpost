@@ -21,7 +21,7 @@ uv run python deploy/rehearse.py --build
 
 The check runs the pre-deploy job twice on TLS-enabled Postgres 17, then checks that a database with a changed account hash fails bootstrap. It sets the clock ten minutes behind before startup, checks recovery, rejects the public demo login and tests Secure cookies, CSRF, hidden routes, signed delivery and an Otto reply. A separate SDK caller discovers the private skill. It replays a message, polls, reads the completed task after replacing Otto and verifies the original portal session still works.
 
-For the [refund desk alone](../README.md#refund-desk-fixture), use the normal integrated demo. Its control panel and public fixture passwords are local only.
+For the [refund desk alone](runbook.md#refund-desk-fixture), use the normal integrated demo. Its control panel and public fixture passwords are local only.
 
 ## Review the deployment offline
 

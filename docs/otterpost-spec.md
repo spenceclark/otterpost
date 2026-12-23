@@ -332,7 +332,7 @@ Build in small, filmable increments. The first milestone should already make the
 | 4B · Verified | A2A SDK interoperability and [temporary cloud rehearsal](hosting.md). No permanent hosting | Discovery and replay |
 | 5 · Verified locally | [Reliability campaign](phase5.md), forced compaction, held-out evaluation and article evidence | Regression testing and synthetic replay |
 
-**Repository shape.** Keep ASP.NET Core in `platform/`, the independent FastAPI entry points in `backend/otterpost/api/bff.py` and `ingress.py`, Otto in `backend/otterpost/runtime/`, both portals in `web/`, migrations in `db/` and synthetic journeys in `evals/`. Use [the runbook](../README.md) for startup, rollback and recording.
+**Repository shape.** Keep ASP.NET Core in `platform/`, the independent FastAPI entry points in `backend/otterpost/api/bff.py` and `ingress.py`, Otto in `backend/otterpost/runtime/`, both portals in `web/`, migrations in `db/` and synthetic journeys in `evals/`. Use [the runbook](runbook.md) for startup, rollback and recording.
 
 **Python acceptance criteria.** Target Python 3.14 in the uv project, development environment, Docker image and CI. Set Ruff `target-version = "py314"` and configure Pyright for Python 3.14 with standard type checking. Use the project virtual environment in Pylance. All backend modules, tests and scripts must pass `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright` and `uv run pytest`. Resolve Pylance errors at source. Avoid blanket diagnostic suppressions.
 

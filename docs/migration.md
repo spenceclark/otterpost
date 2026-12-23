@@ -68,7 +68,7 @@ docker compose down
 
 The remaining inventory records earlier transitions. Use the procedure above for 4A.1.
 
-The independent platform is an experiment built alongside Otto. Baseline commit 3a5455c includes the 2B implementation and the relocated product brief. See the [legacy OpenAPI capture](phase2b-openapi.json), [spec](otterpost-spec.md) and [runbook](../README.md). Paths below refer to that baseline in Git.
+The independent platform is an experiment built alongside Otto. Baseline commit 3a5455c includes the 2B implementation and the relocated product brief. See the [legacy OpenAPI capture](phase2b-openapi.json), [spec](otterpost-spec.md) and [runbook](runbook.md). Paths below refer to that baseline in Git.
 
 | Feature and previous code | Characterisation | Target owner and action |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ In the outage drill, Robin took over and replied while Python was stopped. Deliv
 
 For a filming stack, preserve the database and avoid resetting fixtures while messages are outstanding. A reset retains provider intake keys, real opt-outs and spend, but removes case history and callback targets. Before a rollback, stop sends and reconcile provider activity since the backup. Restoring a snapshot can also roll back opt-outs, authorisations and spend. Restore these protections before enabling outbound again.
 
-For an empty demo use a new Compose project and the [runbook](../README.md#start-locally). The recording reset is destructive to its fixture. Never use it as an upgrade step.
+For an empty demo use a new Compose project and the [runbook](runbook.md#start-locally). The recording reset is destructive to its fixture. Never use it as an upgrade step.
 
 **Storage map.** Keep the existing operations schema name `otterpost` and SQL history 001–007. EF maps existing accounts. SQL remains the sole schema owner. [008](../db/migrations/008_platform.sql) moves the inbox, batches, runs, case sessions and inference ledger into `otto`, removes cross-service constraints, carries over lease generations, backfills trace references and mirrors outstanding inbox work as already delivered. Checkpoint rows stay in `checkpoints`. Otto's [own history](../db/otto.sql) starts at 1. There were no v7 approval tasks or pending native interrupts to transfer.
 
@@ -163,7 +163,7 @@ Invoke-RestMethod http://127.0.0.1:8000/health/ready
 
 Compare the saved totals again before reopening traffic. The owner job runs [local.sql](../db/local.sql) then [otto.sql](../db/otto.sql) and creates two private credentials in the keys volume. Only the platform and Otto mount these read-only. An independent peer volume contains the refund fixture token. The partner starts after migration. The platform starts after the partner. The optional Python service also waits for checkpoint setup. Starting in manual mode deliberately transfers unresolved automated cases to staff and advances their versions. Explicit handback is then required.
 
-**Recovery.** Keep one platform dispatcher active. Stop or replace Otto with the [scene commands](../README.md#2-what-happens-when-otto-goes-away). Staff can take over at any time. Check the due queue, pending events and timeline before replay. For a lost command response retry the identical request ID and body. For an ambiguous courier response the platform looks up the booking ID. If marked uncertain, staff must check the provider record before arranging another delivery. Never resubmit with a fresh key just to clear a timeout.
+**Recovery.** Keep one platform dispatcher active. Stop or replace Otto with the [scene commands](runbook.md#2-what-happens-when-otto-goes-away). Staff can take over at any time. Check the due queue, pending events and timeline before replay. For a lost command response retry the identical request ID and body. For an ambiguous courier response the platform looks up the booking ID. If marked uncertain, staff must check the provider record before arranging another delivery. Never resubmit with a fresh key just to clear a timeout.
 
 **Rollback.** Fence both new applications and the partner, retain the upgraded volume and export any post-cutover receipts and customer updates. Restore the v7 archive into a **new** database. The following assumes the backup name above and a free project name.
 

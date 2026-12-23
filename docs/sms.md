@@ -4,7 +4,7 @@ The schema 12 vendor owns all sends, STOP, TwiML, signature verification, one-us
 
 ## Local rehearsal
 
-The [base stack](../compose.yaml) uses simulated phones. No Twilio account is required. Start [Otto and Dispatch](../README.md#record-three-scenes) and sign in to each portal in a separate browser profile.
+The [base stack](../compose.yaml) uses simulated phones. No Twilio account is required. Start [Otto and Dispatch](runbook.md#record-four-scenes) and sign in to each portal in a separate browser profile.
 
 1. Alex requests a delay text. Once the promise appears, close My parcel, advance to the check in Dispatch and reopen My parcel. Alex’s phone and the shared conversation should show the same text. Reply in the phone inbox. The new message appears once in the case with an SMS label.
 2. Sam has two open parcels. Send a simulated message. Only Sam sees a waiting-text prompt. Choose OP-1061 and confirm the link. OP-1052 should have no copy of the message. If several messages are waiting, link them in arrival order.

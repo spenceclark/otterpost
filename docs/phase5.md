@@ -44,7 +44,7 @@ The requested and returned model was `deepseek/deepseek-v4.1-flash-1214` via Ope
 
 ## Repeat the experiment
 
-Use PowerShell in a fresh shell at the repository root. Follow the [single-image setup](../README.md#record-three-scenes) first. Keep the same `otterpost-logistics:12-a1` image for both profiles. On the machine with the original release, set `OTTERPOST_ORIGINAL_RELEASE=1` to enforce the original image and DLL hashes too.
+Use PowerShell in a fresh shell at the repository root. Follow the [single-image setup](runbook.md#record-four-scenes) first. Keep the same `otterpost-logistics:12-a1` image for both profiles. On the machine with the original release, set `OTTERPOST_ORIGINAL_RELEASE=1` to enforce the original image and DLL hashes too.
 
 The default below runs four offline trials. For a chargeable 20-trial run, use a fresh shell with `OPENROUTER_API_KEY` already available and change `$paid` to `$true`. The tests reset the selected projects' synthetic data. Use unused ports and disposable projects. Compose retains volumes on shutdown.
 
@@ -101,4 +101,4 @@ This recipe runs the two profiles in sequence. The recorded run used separate sh
 
 In Dispatch select **Rate decision**, **Needs review**, then **Save feedback**. For supported decisions choose **Download synthetic replay**. A file such as `{"schema":1,"decision":"schedule"}` selects a maintained synthetic test. It cannot reproduce the customer's exact conversation. Keep a regression set by saving the selectors together.
 
-With the [disposable scripted stack](../README.md#disposable-integration-checks) running, pass one or more files to `uv run python evals/replay.py .local-backups/otto-schedule.json`. The [runner](../evals/replay.py) deduplicates the selections and checks the worker mode. Each test resets the fixture. There is no automatic training or feedback upload from this command.
+With the [disposable scripted stack](runbook.md#disposable-integration-checks) running, pass one or more files to `uv run python evals/replay.py .local-backups/otto-schedule.json`. The [runner](../evals/replay.py) deduplicates the selections and checks the worker mode. Each test resets the fixture. There is no automatic training or feedback upload from this command.

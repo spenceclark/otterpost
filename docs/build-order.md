@@ -1,6 +1,6 @@
 # OtterPost build order
 
-Start with the [four recording scenes](otterpost-spec.md#2-the-story-to-record) and [local runbook](../README.md). The [migration inventory](migration.md) maps the prior Python prototype to the split implementation. [The API change log](contract.md) separates the language port from changes to integrate Otto.
+Start with the [four recording scenes](otterpost-spec.md#2-the-story-to-record) and [local runbook](runbook.md). The [migration inventory](migration.md) maps the prior Python prototype to the split implementation. [The API change log](contract.md) separates the language port from changes to integrate Otto.
 
 ## Historical integrated baseline through 4A
 
@@ -126,7 +126,7 @@ $env:OTTERPOST_URL = "http://127.0.0.1:8011"
 docker compose up --build --wait
 ```
 
-Use `otterpost_agent` on 8012, `otterpost_web` on 8013 and `otterpost_platform` on 8014. Set the matching `OTTERPOST_URL` for Vite and Playwright. Run destructive recording checks only on the separate disposable projects described in the [README](../README.md). Worktrees isolate files. They share the Docker daemon and any external accounts.
+Use `otterpost_agent` on 8012, `otterpost_web` on 8013 and `otterpost_platform` on 8014. Set the matching `OTTERPOST_URL` for Vite and Playwright. Run destructive recording checks only on the separate disposable projects described in the [runbook](runbook.md). Worktrees isolate files. They share the Docker daemon and any external accounts.
 
 ## Constrained integration evidence
 

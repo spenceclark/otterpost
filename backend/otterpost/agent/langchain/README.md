@@ -192,4 +192,4 @@ changed eligibility and approval across planner replacement.
 The [adapter tests](../../../tests/langchain/test_planner.py) replace the provider
 and trace transports, keeping tool binding, message conversion and trace serialisation real.
 The [recovery probe](../../../../evals/runtime_probe.py) uses separate processes
-and Postgres. Run it via the [disposable Compose checks](../../../../README.md#disposable-integration-checks).
+and Postgres. Run it via the [disposable Compose checks](../../../../docs/runbook.md#disposable-integration-checks).

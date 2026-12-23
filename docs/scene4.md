@@ -60,7 +60,7 @@ A first rehearsal exposed a shared display error. The banner said “Expected to
 
 ### Repeat the comparison
 
-From the repository root, use the two prebuilt images and the [local web test dependencies](../README.md#develop-and-test). On Windows with installed Chrome set `$env:PLAYWRIGHT_CHANNEL = "chrome"`. Use a fresh shell and keep this separate from the recording, hosted and carrier projects. These commands create a disposable project, build the application once and remove only this project's volumes between runs. Save any wanted shots before repeating a run.
+From the repository root, use the two prebuilt images and the [local web test dependencies](runbook.md#develop-and-test). On Windows with installed Chrome set `$env:PLAYWRIGHT_CHANNEL = "chrome"`. Use a fresh shell and keep this separate from the recording, hosted and carrier projects. These commands create a disposable project, build the application once and remove only this project's volumes between runs. Save any wanted shots before repeating a run.
 
 ```powershell
 $env:COMPOSE_PROJECT_NAME = "otterpost_scene4_$([guid]::NewGuid().ToString('N'))_check"
