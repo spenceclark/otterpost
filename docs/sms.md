@@ -53,12 +53,12 @@ Use the ignored `.env.twilio.local` file in the repository root. Keep it private
 | `LIVE_SMS_ALLOWLIST` | One distinct enrolled UK handset |
 | `TWILIO_CUSTOMER` | One demo customer, `alex` for the single-case rehearsal or `sam` for case selection |
 | `LIVE_SMS_ENABLED` and `LIVE_SMS_ARM_ID` | Keep false and blank in the file. Authorise a single release in a dedicated shell only. |
-| `SMS_DAILY_SEGMENT_LIMIT` | Leave at 1 across the persistent filming database |
+| `SMS_DAILY_SEGMENT_LIMIT` | Daily cap across the persistent filming database in UTC. Set 1 to 10 in the private file. Defaults to 1. Each release still needs its own arm and staff action. |
 | `TWILIO_PUBLIC_ORIGIN` | HTTPS origin with no path, query or fragment. Set for the current tunnel in the shell. |
 
 ### Temporary ingress
 
-In a fresh PowerShell session at the repository root, load [filming.ps1](../carrier/filming.ps1). It selects the persistent `otterpost_ie1_film` project, sets the portal to loopback port 18593 and normalises a missing + before 44 in memory. It does not edit the file. Keep this shell separate from all tests. Do not run reset scripts or remove this project's volumes.
+In a fresh PowerShell session at the repository root, load [filming.ps1](../carrier/filming.ps1). It selects the persistent `otterpost_ie1_film` project, sets the portal to loopback port 18593 and normalises a missing + before 44 in memory. It reads the daily cap from that file without editing it. Keep this shell separate from all tests. Do not run reset scripts or remove this project's volumes.
 
 The next block opens a temporary [Cloudflare Quick Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/) to the [route filter](../carrier/nginx.conf). Use it only for an approved live rehearsal. Keep both portals local.
 
@@ -111,6 +111,10 @@ Restore the original incoming webhook setting in IE1, checking that the current 
 ### Verified carrier rehearsal
 
 On 23 December 2026 the customer opted in through the local API and the scripted planner scheduled 18:30 London. The vendor clock reached the deadline. Dispatch released one segment using the staff command after tracking became fresh. The outbox recorded queued, sent and delivered. The signed receipt produced one public conversation entry and the parcel stayed open. One handset reply was routed to the correct case, appeared once in both portals and led to a portal response. No paid inference ran. The incoming URL was cleared, sending was disarmed and the temporary stack was removed with the database retained.
+
+A second rehearsal used a fresh synthetic parcel (OP-1074) on the retained database. With two open parcels the signed reply waited for customer selection. Linking it to OP-1074 through the customer API produced one inbound entry in each portal and an Otto response. Both parcels retained one delivered segment and one linked reply each. The incoming URL was verified empty, sending disabled and the tunnel stopped. The live carrier used the scripted planner with tracing off. OpenRouter and private LangSmith checks ran separately with simulated phones.
+
+For another take, allow several minutes for public DNS, verify the active hook routes and use a new eligible synthetic shipment. A successful tunnel registration alone does not establish public reachability. A consumed promise cannot send again. Keep the original cases, spend and opt-outs. When multiple parcels remain open, include customer selection in the recording.
 
 ### Recovery
 

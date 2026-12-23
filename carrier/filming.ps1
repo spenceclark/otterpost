@@ -12,7 +12,14 @@ $env:OTTO_ENABLED = "true"
 $env:OTTERPOST_PORT = "18593"
 $env:LIVE_SMS_ENABLED = "false"
 $env:LIVE_SMS_ARM_ID = ""
-$env:SMS_DAILY_SEGMENT_LIMIT = "1"
+$otterpostSmsCapSetting = Get-Content -LiteralPath $settings | Where-Object { $_ -match '^SMS_DAILY_SEGMENT_LIMIT=' }
+if ($null -eq $otterpostSmsCapSetting) {
+    $env:SMS_DAILY_SEGMENT_LIMIT = "1"
+} elseif ($otterpostSmsCapSetting -is [string] -and $otterpostSmsCapSetting -match '^SMS_DAILY_SEGMENT_LIMIT=([1-9]|10)$') {
+    $env:SMS_DAILY_SEGMENT_LIMIT = $Matches[1]
+} else {
+    throw "Set SMS_DAILY_SEGMENT_LIMIT once to a whole number from 1 to 10."
+}
 # Temporary non-routable setup value. Replace with the actual HTTPS origin
 # before bringing the backend up, even when receiving only.
 $env:TWILIO_PUBLIC_ORIGIN = "https://demo.example.org"
