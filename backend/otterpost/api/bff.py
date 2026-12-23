@@ -84,6 +84,19 @@ app.include_router(router)
 limits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 
 
+def request_limit(bucket: str) -> int:
+    # Disposable suites share one client IP across database resets.
+    project = os.getenv("COMPOSE_PROJECT_NAME", "")
+    if (
+        not hosted()
+        and os.getenv("OTTERPOST_E2E") == "1"
+        and project.startswith("otterpost_")
+        and project.endswith("_check")
+    ):
+        return {"login": 120, "POST": 360}.get(bucket, 2400)
+    return {"login": 20, "POST": 60}.get(bucket, 400)
+
+
 @app.middleware("http")
 async def limit(request: Request, call_next):
     if hosted():
@@ -97,7 +110,7 @@ async def limit(request: Request, call_next):
         times = limits[(request.client.host, bucket)]
         while times and times[0] < now - 60:
             times.popleft()
-        if len(times) >= {"login": 20, "POST": 60}.get(bucket, 400):
+        if len(times) >= request_limit(bucket):
             return JSONResponse({"detail": "Please wait before retrying."}, 429)
         times.append(now)
     response = await call_next(request)

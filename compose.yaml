@@ -92,6 +92,8 @@ services:
       MODEL_PROVIDER: ${MODEL_PROVIDER:-scripted}
       TRACE_ORIGIN: ${TRACE_ORIGIN:-https://eu.smith.langchain.com}
       DEMO_CONTROLS: "true"
+      OTTERPOST_E2E: ${OTTERPOST_E2E:-0}
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=3)"]
       interval: 4s
