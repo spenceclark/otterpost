@@ -35,9 +35,9 @@
 <text x="119" y="510" text-anchor="start" fill="#405f61" font-size="21" font-weight="400" letter-spacing="0" data-max="405">as an upcoming delivery.</text>
 <circle cx="84" cy="554" r="16" fill="#ffe5ce" stroke="none" stroke-width="2"/>
 <text x="84" y="561" text-anchor="middle" fill="#913a08" font-size="19" font-weight="700" letter-spacing="0" data-max="1100">2</text>
-<text x="119" y="562" text-anchor="start" fill="#003f43" font-size="24" font-weight="700" letter-spacing="-0.25" data-max="410">Otto stops</text>
-<text x="119" y="594" text-anchor="start" fill="#405f61" font-size="21" font-weight="400" letter-spacing="0" data-max="405">Otto sees no way to request</text>
-<text x="119" y="621" text-anchor="start" fill="#405f61" font-size="21" font-weight="400" letter-spacing="0" data-max="405">a new check with the depot.</text>
+<text x="119" y="562" text-anchor="start" fill="#003f43" font-size="24" font-weight="700" letter-spacing="-0.25" data-max="410">Otto can’t rebook</text>
+<text x="119" y="594" text-anchor="start" fill="#405f61" font-size="21" font-weight="400" letter-spacing="0" data-max="405">Logistics gives Otto no way to</text>
+<text x="119" y="621" text-anchor="start" fill="#405f61" font-size="21" font-weight="400" letter-spacing="0" data-max="405">request another depot check.</text>
 <circle cx="84" cy="665" r="16" fill="#ffe5ce" stroke="none" stroke-width="2"/>
 <text x="84" y="672" text-anchor="middle" fill="#913a08" font-size="19" font-weight="700" letter-spacing="0" data-max="1100">3</text>
 <text x="119" y="673" text-anchor="start" fill="#003f43" font-size="24" font-weight="700" letter-spacing="-0.25" data-max="410">A dispatcher takes over</text>
@@ -73,6 +73,6 @@
 <path d="M4 12L10 18L21 6" fill="none" stroke="#00685f" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"  />
 </g>
 <text x="657" y="795" text-anchor="start" fill="#00685f" font-size="25" font-weight="700" letter-spacing="0" data-max="1150">Wednesday confirmed</text>
-<text x="44" y="887" text-anchor="start" fill="#003f43" font-size="25" font-weight="700" letter-spacing="0" data-max="1150">Both runs use the same Otto worker and application.</text>
-<text x="44" y="926" text-anchor="start" fill="#405f61" font-size="22" font-weight="400" letter-spacing="0" data-max="1150">The 12.1 run starts from a clean case. It shows the fix on a replay of the same events.</text>
+<text x="44" y="887" text-anchor="start" fill="#003f43" font-size="25" font-weight="700" letter-spacing="0" data-max="1150">Both runs used Otto’s first version. Logistics 12 still behaves this way.</text>
+<text x="44" y="926" text-anchor="start" fill="#405f61" font-size="22" font-weight="400" letter-spacing="0" data-max="1150">The 12.1 run started from a clean case. It shows the fix on a replay of the same events.</text>
 </svg>
