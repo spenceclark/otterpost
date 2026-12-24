@@ -34,6 +34,8 @@ The final build in this table has no graded story conversations, because the cre
 - [His worst conversations replayed in LangSmith, and five faults fixed](langsmith.md)
 - [Late parcels and unanswered doors](late.md)
 - [Asked or done](asked.md)
+- [The first three stories, 22 takes through the app](stories.md)
+- [Promises that are over, and an unwanted text](ended-promises.md)
 
 ## What happened to the runs
 

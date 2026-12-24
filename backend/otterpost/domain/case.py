@@ -478,7 +478,7 @@ def start_texts(s: Data, a: Data, basis: str) -> None:
 
 
 def end_follow_up(s: Data, f: Data, state: str, note: str, source: str = "Service") -> None:
-    f.update(state=state, ended=s["now"])
+    f.update(state=state, ended=s["now"], ended_by=source)
     s["reasons"] = [r for r in s["reasons"] if r.get("follow_up") != f["id"]]
     log(s, f"Follow-up {f['id']} {note}", source, follow_up=f["id"])
 
@@ -857,6 +857,26 @@ def follow_up_view(f: Data) -> Data:
     return row
 
 
+ENDED = {
+    "kept": "you were in touch as promised",
+    "late": "not until after the time you promised",
+    "not needed": "it was only if undelivered, and the courier recorded delivery first",
+    "standby sent": "you couldn't write in time, so your standby message was sent",
+    "missed": "you couldn't write in time, so the customer got an automatic message",
+}
+
+
+def ended_view(f: Data) -> Data:
+    """A promise that is over. Without it he can't see what the customer was told to expect."""
+    by = "the customer" if f.get("ended_by") == "Customer" else "you"
+    return {
+        "id": f["id"],
+        "terms_the_customer_saw": describe(f),
+        "ended": london(f["ended"]),
+        "how": ENDED.get(f["state"], f"cancelled by {by}"),
+    }
+
+
 def brief(s: Data, internal_notes: list[str] | None = None) -> Data:
     """Everything Otto needs, from an allowlist. Staff-only text never enters this view."""
     shown = messages(s)
@@ -894,6 +914,12 @@ def brief(s: Data, internal_notes: list[str] | None = None) -> Data:
             for n in active(s, "notes")
         ],
         "follow_ups_promised": [follow_up_view(f) for f in active(s, "follow_ups")],
+        # A changed promise lives on as the one that replaced it.
+        "follow_ups_ended": [
+            ended_view(f)
+            for f in s["follow_ups"]
+            if f.get("ended") and f["state"] not in ("active", "changed")
+        ][-3:],
         "offer_waiting_for_an_answer": next((follow_up_view(o) for o in active(s, "offers")), None),
         "texts": "Agreed. You can text this customer."
         if can_text(s)

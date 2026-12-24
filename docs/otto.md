@@ -1,6 +1,6 @@
 # Otto · agent contract
 
-**This page decides what Otto is and how he is built and judged. Where any other document, test, eval or existing code disagrees with it, this page wins.** The [specification](otterpost-spec.md) and amendments still govern Logistics, the portals, persistence and recovery.
+**This page decides what Otto is and how he is built and judged. Where any other document, test, eval or existing code disagrees with it, this page wins.** [The Logistics contract](contract.md) covers the supplier's side.
 
 [Where the code stands](#where-the-code-stands) says what has been built and what is still weak.
 
@@ -82,7 +82,7 @@ Give him a few general tools, with free text wherever the content is open-ended.
 
 | Capability | What it must allow |
 | --- | --- |
-| Read the case | Tracking, scans, estimate, history, promises, requests, findings, and how fresh each one is |
+| Read the case | Tracking, scans, estimate, history, promises and how past ones ended, requests, findings, and how fresh each one is |
 | Look things up | A short service guide covering what OtterPost can and can't do: safe places, neighbours, address changes, damage, missing parcels, refunds |
 | Stop texts | Record that the customer no longer wants them, in whatever words they used |
 | Remember | Anything the customer said that matters later, in Otto's words, linked to the message. Availability is one example. |
@@ -147,6 +147,7 @@ Rebuilt on 24 December 2026. The pilot, the investigation pipeline and the tests
 | Storage, turns, retries and Logistics | [api/cases.py](../backend/otterpost/api/cases.py) |
 | Real texts, receipts, replies and STOP | [api/texts.py](../backend/otterpost/api/texts.py), [adapters/twilio.py](../backend/otterpost/adapters/twilio.py) |
 | Live conversations and their graders | [evals/scenarios.py](../evals/scenarios.py), [evals/live.py](../evals/live.py) |
+| The article stories through the running app | [evals/stories.py](../evals/stories.py) |
 | Conversations he got wrong, and LangSmith experiments | [evals/troublesome.json](../evals/troublesome.json), [evals/experiment.py](../evals/experiment.py) |
 
 **In [live conversations](evaluation/otto-2026-12-24/README.md) he fully helped most customers and never broke a release gate. His weak point is accuracy:** about a third of the conversations in [the latest runs](evaluation/otto-2026-12-24/late.md#still-wrong) contain a sentence that could mislead. The most common say something has been done when it has only been asked for, or promise what someone else will find out. [Clearer wording didn't fix that](evaluation/otto-2026-12-24/asked.md). The optional skills haven't yet shown a benefit of their own. Follow [When Otto gets one wrong](#when-otto-gets-one-wrong).

@@ -436,6 +436,23 @@ def test_conversation_continues_after_delivery():
     assert active(case.s, "requests") and active(case.s, "follow_ups")
 
 
+def test_otto_sees_the_promises_that_are_over_and_how_each_ended():
+    case = Case()
+    case.says("Only message me if it hasn't come. And check in tomorrow whatever happens.")
+    case.does(
+        ("make_follow_up", follow_up(case, only_if_undelivered=True)),
+        ("make_follow_up", follow_up(case)),
+        REPLY,
+    )
+    assert brief(projection(case.s))["follow_ups_ended"] == []
+    events.customer_command(case.s, {"operation": "cancel", "id": 2})
+    case.read(delivered_at=case.parcel["clock_at"], scan_status="delivered")
+    unneeded, cancelled = brief(projection(case.s))["follow_ups_ended"]
+    assert "only if undelivered" in unneeded["terms_the_customer_saw"]
+    assert "courier recorded delivery first" in unneeded["how"]
+    assert cancelled["how"] == "cancelled by the customer"
+
+
 # Time
 
 

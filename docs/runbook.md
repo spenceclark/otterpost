@@ -4,7 +4,7 @@
 
 Run the commands from the repository root. Start a fresh PowerShell session when switching between the manual desk, integrated demo, recording and test projects. The commands use different Compose projects so each has its own data.
 
-For background on the vendor integration, see the [original specification](otterpost-spec.md), [integration amendment](otterpost-amendment-01-before-4B.md), [build record](build-order.md#constrained-integration-evidence), [frozen release](vendor-release.json) and [subscription captures](4a1-cases.json). The [capability register](contract.md#capability-register) lists the authority and fallback for each operation.
+[The Logistics contract](contract.md) covers what the supplier's product does and what each account may do.
 
 ## Start locally
 
@@ -60,8 +60,6 @@ To clear the synthetic history and start again, close both tabs and reset. The s
 ```powershell
 docker compose run --rm --no-deps migrate /db/reset-demo.sql
 ```
-
-<a id="record-three-scenes"></a><a id="record-four-scenes"></a>
 
 ### Run against a named Logistics release
 
@@ -123,6 +121,26 @@ uv run python evals/live.py --output docs/evaluation/new-run.md
 ```
 
 Add `--repeat 3` for steadier rates, or `--only "neighbour"` for one scenario. Read the transcripts as well as the table.
+
+### The stories through the app
+
+[evals/stories.py](../evals/stories.py) plays the article stories through the real portals, database, Logistics and clock. The customer's lines are fixed and Otto runs live. `grade` then reads every take in the folder and writes the transcripts. Use a disposable project whose name ends in `_check`, because each take starts by resetting its data.
+
+```powershell
+$env:COMPOSE_PROJECT_NAME = "otterpost_stories_check"
+$env:COMPOSE_FILE = "compose.yaml;compose.frozen.yaml"
+$env:COMPOSE_PROFILES = "otto"
+$env:OTTERPOST_PORT = "18483"
+$env:OTTO_ENABLED = "true"
+$env:OTTERPOST_E2E = "1"
+$env:MODEL_PROVIDER = "openrouter"
+docker compose up -d --build --wait
+uv run python evals/stories.py play dist/stories story:1 silent:1 restart:1 crash:1 handback:1 failed-twice:1
+uv run python evals/stories.py grade dist/stories dist/stories/transcripts.md
+docker compose down --volumes
+```
+
+The number after each story keeps takes apart. For `story` it also picks the unrelated question at the end. Use `compose.12.1.yaml` in place of the frozen file to see `failed-twice` recover.
 
 ### LangSmith
 
@@ -217,4 +235,4 @@ For the frozen release use `compose.frozen.yaml` and `--deselect evals/test_rele
 | `backend/otterpost/api/` | Sessions, portals, signed events and [`cases.py`](../backend/otterpost/api/cases.py), which stores cases and commits turns |
 | `backend/otterpost/adapters/` | The Logistics client, Postgres and the spend ledger |
 | `web/` | Customer and Dispatch routes, API client and browser test |
-| `evals/` | Live conversations (`live.py`, `scenarios.py`) and integration tests for the rest |
+| `evals/` | Live conversations (`live.py`, `scenarios.py`), the stories through the app (`stories.py`) and integration tests for the rest |

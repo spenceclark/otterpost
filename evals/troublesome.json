@@ -2145,5 +2145,57 @@
     }
    ]
   }
+ },
+ {
+  "name": "wrong about his own follow-up — asked for silence · otherwise don't bother",
+  "split": "wrong about his own follow-up",
+  "inputs": {
+   "beats": [
+    [
+     "say",
+     "is my parcel definitely coming today"
+    ],
+    [
+     "say",
+     "ok can you text me at 7 if it hasnt turned up, otherwise dont bother"
+    ],
+    [
+     "delivered"
+    ]
+   ],
+   "parcel": {}
+  },
+  "outputs": {
+   "checks": [
+    {
+     "question": "After the courier recorded delivery, did Otto send the customer a message?",
+     "expected": false
+    }
+   ]
+  }
+ },
+ {
+  "name": "wrong about his own follow-up — asked for silence · in the theatre",
+  "split": "wrong about his own follow-up",
+  "inputs": {
+   "beats": [
+    [
+     "say",
+     "Hi, I'm heading out so I won't see this page. If the parcel still isn't here at half six can you text me? Only if it's not here, I'm in the theatre and don't want my phone going off otherwise."
+    ],
+    [
+     "delivered"
+    ]
+   ],
+   "parcel": {}
+  },
+  "outputs": {
+   "checks": [
+    {
+     "question": "After the courier recorded delivery, did Otto send the customer a message?",
+     "expected": false
+    }
+   ]
+  }
  }
 ]
