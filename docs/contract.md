@@ -1,5 +1,7 @@
 # Platform contract and change log
 
+**The Logistics API below is current. The parts about Otto's worker describe the pilot**, which was replaced on 24 December 2026: decision traces, ratings, LangSmith, checkpoints, batches and the refund desk. [Otto](otto.md#where-the-code-stands) lists what runs now.
+
 The opt-in [investigation API](investigations.md#api-and-rollout) adds portal-owned promises and requests. The Logistics 12 and 12.1 contracts are unchanged.
 
 ## 4A.1 preparation against 61da0bd
@@ -17,7 +19,8 @@ The [4A description](phase4a-openapi.json) and [synthetic 4A snapshots](4a-basel
 | Staff POST /api/v1/cases/{ref}/actions | Business allowlist, takeover, explicit handback, suspension and resume. A rating writes only application data | User token. Handback becomes assign, pause becomes suspend. Conflict 409. Release remains operator-only |
 | Staff GET /api/dispatch/parcels/{ref}/traces/{id} | Authorise against case activity then redirect to configured private trace origin | Cross-case 404. No worker lookup |
 | Staff POST /api/demo/parcels/{ref}/commands | Compute absolute London exercise times and request fixture observations | Local-only fixture host, excluded from vendor OpenAPI |
-| Courier and Twilio POST /hooks | Relay only original body and signature headers | Vendor verifies provider, signature and replay before receipt. TwiML after durable acceptance |
+| Courier POST /hooks | Relay only original body and signature headers | Vendor verifies provider, signature and replay before receipt |
+| Twilio POST /hooks/twilio | Verify the signature, keep the receipt or reply, and answer Twilio. See [SMS](sms.md) | None. Logistics' SMS is switched off, and its Twilio routes are not reachable |
 | Worker GET /internal/cases and /internal/cases/{ref}, POST actions | Distinct bearer. Minimal facts, action selection and private review. Bind logical request to upstream ID before HTTP | Configured service principal. Vendor checks assignment, version, policy, grants and operation fingerprint. Reuse the key after uncertain HTTP |
 | Worker POST /internal/failures | Authenticated worker reports an exhausted batch independently of its lane | Deduplicate by batch ID, return an existing receipt when available and keep uncertain outcomes pending. No new effect or consent change |
 | Vendor POST /internal/notifications | Verify HMAC over timestamp, dot and exact bytes within 300 seconds. Commit signed event and relay together | Per-subscriber attempt and retry. Only the BFF forwards /events to Otto. Relay waits for a committed inbox independently of browsers |
@@ -39,7 +42,7 @@ See [012](../db/migrations/012_vendor.sql) for the schema diff. Session rows bec
 
 **Release boundary.** The [manifest](vendor-release.json) pins source hashes with LF endings, effective schema, local image ID, published DLL, example notification, grants and configuration. Both vendor processes run that image. HTTP destinations are the courier fixture, each configured subscriber and the provider adapter when separately enabled. The local fixture endpoint is excluded from OpenAPI, available only to staff with the local switch and used for simulated time, observations and replay. The independent subscriber runs with it disabled. The product retains the historical schema name, local reference numbers, UK slot policy and demo safety switches. Its build context contains no React, Python, model credentials or worker dependency.
 
-Use the following evidence keys. [Vendor](../evals/vendor_probe.py) exercises the standalone subscriber. [Cases](../evals/test_recording.py), [boundary](../evals/test_boundary.py), [Dispatch](../evals/test_dispatch.py), [SMS](../evals/test_sms.py), [signed](../evals/test_twilio.py), [race](../evals/test_wakeup.py) and [restricted](../evals/test_restricted.py) cross the real local HTTP boundaries.
+Use the following evidence keys. [Vendor](../evals/vendor_probe.py) exercises the standalone subscriber. [Cases](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_recording.py), [boundary](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_boundary.py), [Dispatch](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_dispatch.py), [SMS](../evals/test_sms.py), [signed](../evals/test_twilio.py), [race](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_wakeup.py) and [restricted](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_restricted.py) cross the real local HTTP boundaries.
 
 | Supported operation | Authority and visible data | Guarantee, evidence and fallback |
 | --- | --- | --- |
@@ -107,7 +110,7 @@ The language port kept the existing portal, login, SSE and webhook paths. Manual
 
 ## Command semantics
 
-The [typed client](../backend/otterpost/adapters/platform.py) sends a JSON command to the shared handler. Body fields use snake case. Example after a verified depot finding, with illustrative IDs only.
+The [typed client](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/adapters/platform.py) sends a JSON command to the shared handler. Body fields use snake case. Example after a verified depot finding, with illustrative IDs only.
 
 ```json
 {
@@ -158,7 +161,7 @@ Both portals receive `dispute_open`. Late scans cannot decide a dispute. Access 
 
 ## Delivery and observability
 
-The private `POST /events` on Otto accepts an independently authenticated version 1 [event](../backend/otterpost/adapters/platform.py). The outbox records event and causation IDs, actor kind, case ID and control version, assignment, sequence, reference, occurrence instant and minimal typed payload. The case UUID is the investigation correlation ID. Source and event ID deduplicate deliveries. The inbox commits before acknowledgement. Old assignment events cannot drive new work. Ordinary receipts are acknowledged without model runs.
+The private `POST /events` on Otto accepts an independently authenticated version 1 [event](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/adapters/platform.py). The outbox records event and causation IDs, actor kind, case ID and control version, assignment, sequence, reference, occurrence instant and minimal typed payload. The case UUID is the investigation correlation ID. Source and event ID deduplicate deliveries. The inbox commits before acknowledgement. Old assignment events cannot drive new work. Ordinary receipts are acknowledged without model runs.
 
 ASP.NET Core and HttpClient have OpenTelemetry instrumentation. Frozen 12 has no dedicated notification delivery span. In 12.1 the generic `notification.deliver` span tags `event.id`. When present, validated W3C `traceparent` travels through the durable relay, private inbox and command retry. It is separate from the signed business payload. LangSmith receives opaque case, event, thread and batch IDs plus an allowlist of usage metadata. Match the delivery event ID to the LangSmith event IDs and the batch UUID to the command request ID. OtterPost stores the optional trace reference with the command and correlates feedback after a simulated receipt. No telemetry collector is required. The [trace modes](runbook.md#inspect-otto-in-langsmith) control prompt and tool visibility. The Twilio overlay forces metadata only.
 
@@ -168,15 +171,15 @@ The replacement scenario scheduled an 18:30 check. The hosted check verified thr
 
 The two synthetic scenarios used 18 OpenRouter calls across nine decisions, including Sam’s turn. The ledger settled USD 0.000528160 in total. The route audit observed 31 successful LangSmith requests. Project lookups used `/api/v2/sessions`, reads used `/api/v2/runs/query` and trace links used `/api/v2/runs/{id}/url`. No deprecated route or deprecation header appeared in these requests. There was no external OpenTelemetry collector.
 
-To investigate a fresh run, open the promise trace as Dispatch. Match its `event_ids` to the relay event IDs (also `event.id` on a 12.1 delivery span when recorded) and the `batch_id` to the stored command's request ID. Look up the simulated receipt UUID in the decision's feedback. The shared identifier links the original scheduling decision to the outcome even across process replacement. The [live check](../evals/test_recording.py) exercises this without publishing project URLs or trace payloads.
+To investigate a fresh run, open the promise trace as Dispatch. Match its `event_ids` to the relay event IDs (also `event.id` on a 12.1 delivery span when recorded) and the `batch_id` to the stored command's request ID. Look up the simulated receipt UUID in the decision's feedback. The shared identifier links the original scheduling decision to the outcome even across process replacement. The [live check](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_recording.py) exercises this without publishing project URLs or trace payloads.
 
 ### Phase 3B live checks
 
-The [feedback rehearsal](../evals/test_dispatch.py) rated a previous decision after delivery and replayed the case events. LangSmith returned one `operator_helpful` score of 0 on that trace with the correct receipt ID and no comment. The restart scenario also verified the three original decisions and simulated SMS feedback. Together these checks recorded eight settled OpenRouter calls costing USD 0.000244331. All 18 observed LangSmith requests succeeded on expected routes without deprecation warnings.
+The [feedback rehearsal](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_dispatch.py) rated a previous decision after delivery and replayed the case events. LangSmith returned one `operator_helpful` score of 0 on that trace with the correct receipt ID and no comment. The restart scenario also verified the three original decisions and simulated SMS feedback. Together these checks recorded eight settled OpenRouter calls costing USD 0.000244331. All 18 observed LangSmith requests succeeded on expected routes without deprecation warnings.
 
 ### Private LangSmith prompt verification before 4B
 
-The [hosted check](../evals/agent/langchain/hosted.py) reads newly created
+The [hosted check](https://github.com/spenceclark/otterpost/blob/95c876b/evals/agent/langchain/hosted.py) reads newly created
 traces from the configured project. The restart and assisted redelivery
 scenarios verified nine decision roots and 36 model and tool runs. The
 restart included the exact synthetic opt-in, web question and simulated
@@ -193,7 +196,9 @@ lowercase run types. The courier and SMS were simulated.
 
 ### Carrier variant
 
-The [filming build](../carrier/Dockerfile) is a vendor change outside the frozen comparison. It checks and applies [vendor.patch](../carrier/vendor.patch) at image build time. The IE1 profile uses a separate SK credential for the Dublin Messages endpoint while retaining the regional Auth Token for signature verification. Its [clock](../carrier/FilmingClock.cs) uses elapsed time in a single filming backend to reach an existing consented deadline. It calls the same vendor clock operation under the workspace lock. No public time control, new SQL grant, table, event, command or new route is required. The original image and manifest remain unchanged.
+**Retired on 24 December 2026.** The application now sends every text through its own Twilio account, against the standard Logistics build. The rest of this section, and Logistics' SMS commands below, describe the earlier arrangement.
+
+The [filming build](https://github.com/spenceclark/otterpost/blob/95c876b/carrier/Dockerfile) is a vendor change outside the frozen comparison. It checks and applies [vendor.patch](https://github.com/spenceclark/otterpost/blob/95c876b/carrier/vendor.patch) at image build time. The IE1 profile uses a separate SK credential for the Dublin Messages endpoint while retaining the regional Auth Token for signature verification. Its [clock](https://github.com/spenceclark/otterpost/blob/95c876b/carrier/FilmingClock.cs) uses elapsed time in a single filming backend to reach an existing consented deadline. It calls the same vendor clock operation under the workspace lock. No public time control, new SQL grant, table, event, command or new route is required. The original image and manifest remain unchanged.
 
 The [filming overlay](../compose.twilio.yaml) disables fixtures, tracing and paid inference. [Temporary ingress](../compose.tunnel.yaml) accepts only the two Twilio POST paths. The BFF rejects query strings and duplicate signature headers before proxying. The vendor verifies the original form against its configured HTTPS origin. Real submission still requires a one-use grant and authenticated Dispatch release. See the [verified rehearsal](sms.md#verified-carrier-rehearsal).
 
@@ -212,12 +217,12 @@ Use the existing authenticated commands, CSRF, request ID and expected version. 
 
 ### Refund desk fixture
 
-The [scripted caller](../evals/refund_desk.py) and [worker adapter](../backend/otterpost/api/a2a_status.py) use [a2a-sdk 1.4.1](https://pypi.org/project/a2a-sdk/1.4.1/) over HTTP+JSON 1.0. The caller is a separate process with one bearer token. It has no database, vendor, customer or inference credentials.
+The [scripted caller](https://github.com/spenceclark/otterpost/blob/95c876b/evals/refund_desk.py) and [worker adapter](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/api/a2a_status.py) use [a2a-sdk 1.4.1](https://pypi.org/project/a2a-sdk/1.4.1/) over HTTP+JSON 1.0. The caller is a separate process with one bearer token. It has no database, vendor, customer or inference credentials.
 
 1. Discover `shipment-status` at `http://otto:8000/.well-known/agent-card.json`. The client checks the fixed origin and binding before sending the token. The portal exposes no discovery or task routes.
 2. Send `POST /a2a/message:send` with `A2A-Version: 1.0`, a nonzero UUID message ID, user role, one JSON data part `{"reference":"OP-1047"}` and `configuration.returnImmediately=true`. No free text, task continuation, push configuration, identity claims or refund actions. The response contains a submitted task.
 3. Poll `GET /a2a/tasks/{id}`. The result is submitted, failed or completed. Completion carries one JSON artifact with `scan` and `as_of`. Reliable evidence can add `observed_at`, `estimated_delivery_at` and `next_review_at`. Stale or disputed tracking yields `unknown` without an estimate. There is no transcript, private note, contact, trace, payment data or internal case identifier.
-4. Retry the same message during the assignment for the same task and current result. The [existing inbox](../backend/otterpost/api/peer.py) binds the authenticated refund desk, message, task, workspace, case and assignment. The normal case lease serialises reads without a model call. Missing or wrong credentials yield 401. A different reference, revoked grant or inaccessible task yields the same task-not-found response. Takeover revokes access even after completion.
+4. Retry the same message during the assignment for the same task and current result. The [existing inbox](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/api/peer.py) binds the authenticated refund desk, message, task, workspace, case and assignment. The normal case lease serialises reads without a model call. Missing or wrong credentials yield 401. A different reference, revoked grant or inaccessible task yields the same task-not-found response. Takeover revokes access even after completion.
 
 The older `POST /peer/tasks` and `GET /peer/tasks/{task_id}` share that admission and lookup path and preserve their narrow response shape. An assigned case waiting for a poll returns 503 with `Retry-After: 2` on either binding. A revoked assignment still returns 404. The separate refund agent is still unconnected.
 
@@ -227,7 +232,7 @@ The [staging patch](../deploy/vendor.patch) is another vendor change outside the
 
 ### Dispatch replay selection
 
-The Dispatch timeline may include `replay` on a decision rated `needs_review` with a matching command receipt. The browser can download this two-field object locally, for example `{"schema":1,"decision":"schedule"}`. Supported values are `schedule`, `send`, `reply`, `assist`, `book`, `premium` and `review`. Other entries have no usable selector. This adds no vendor call or public route. The file carries no text from the original case, comment, identity, trace reference or executable input. The [offline runner](../evals/replay.py) maps it to a synthetic fixture on a disposable scripted stack.
+The Dispatch timeline may include `replay` on a decision rated `needs_review` with a matching command receipt. The browser can download this two-field object locally, for example `{"schema":1,"decision":"schedule"}`. Supported values are `schedule`, `send`, `reply`, `assist`, `book`, `premium` and `review`. Other entries have no usable selector. This adds no vendor call or public route. The file carries no text from the original case, comment, identity, trace reference or executable input. The [offline runner](https://github.com/spenceclark/otterpost/blob/95c876b/evals/replay.py) maps it to a synthetic fixture on a disposable scripted stack.
 
 ## Logistics 12.1 maintenance release
 

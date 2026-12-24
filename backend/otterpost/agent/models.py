@@ -1,0 +1,135 @@
+"""Build the model. The scripted one is an offline stand-in for UI and recovery tests."""
+
+import json
+import re
+from collections.abc import Callable, Sequence
+from decimal import Decimal
+from typing import Any, Literal
+from uuid import uuid4
+
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import Runnable
+from langchain_core.tools import BaseTool
+from langchain_openrouter import ChatOpenRouter
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from otterpost.domain.case import Data, active, dt, messages, reply_channel
+
+DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+# USD per million tokens. The same ceilings drive routing and reservations.
+MAX_PRICE = {"prompt": 1, "completion": 4, "request": 0}
+
+
+class AgentSettings(BaseSettings):
+    """Keys are read only by the server. A configured key alone never enables spend."""
+
+    model_config = SettingsConfigDict(hide_input_in_errors=True)
+    model_provider: Literal["scripted", "openrouter"] = "scripted"
+    inference_daily_limit_usd: Decimal = Field(default=Decimal("1.00"), ge=0, allow_inf_nan=False)
+    model_id: str = Field(default=DEFAULT_MODEL, min_length=1)
+    openrouter_api_key: SecretStr | None = None
+    model_reasoning: Literal["disabled", "low", "medium", "high"] = "low"
+    model_timeout_seconds: int = Field(default=45, ge=1, le=90)
+    model_output_tokens: int = Field(default=4000, ge=64, le=8000)
+    turn_timeout_seconds: int = Field(default=90, ge=5, le=100)
+
+
+class ScriptedChat(BaseChatModel):
+    """Runs the calls a test wrote into the customer's message, then acknowledges it.
+
+    It never interprets language. `[[tool {json}]]` in the latest message is run as written, with
+    "$message" standing for that message's id. Says nothing about how Otto behaves.
+    """
+
+    plan: list[Data]
+    model_name: str = "otto-fixture"
+
+    @property
+    def _llm_type(self) -> str:
+        return "scripted"
+
+    def _get_ls_params(self, stop: list[str] | None = None, **kwargs: Any) -> Any:
+        return {"ls_provider": "scripted", "ls_model_name": self.model_name}
+
+    def bind_tools(
+        self,
+        tools: Sequence[dict[str, Any] | type | Callable[..., Any] | BaseTool],
+        *,
+        tool_choice: str | None = None,
+        **kwargs: Any,
+    ) -> Runnable[LanguageModelInput, AIMessage]:
+        return self.bind()
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        done = sum(isinstance(m, AIMessage) for m in messages)
+        if done >= len(self.plan):
+            raise ValueError("The scripted plan was refused")
+        call = {**self.plan[done], "id": uuid4().hex, "type": "tool_call"}
+        return ChatResult(
+            generations=[ChatGeneration(message=AIMessage(content="", tool_calls=[call]))]
+        )
+
+
+def scripted_plan(case: Data) -> list[Data]:
+    last = next((m for m in reversed(messages(case)) if m.get("inbound")), None)
+    asked = any(r["kind"] == "customer" for r in case["reasons"])
+    plan = []
+    if asked and last:
+        for name, raw in re.findall(r"\[\[(\w+) (\{.*?\})\]\]", last["body"], re.DOTALL):
+            plan.append(
+                {"name": name, "args": json.loads(raw.replace('"$message"', str(last["id"])))}
+            )
+    if plan and plan[-1]["name"] in ("reply", "stay_quiet"):
+        return plan
+    due = [
+        f
+        for f in active(case, "follow_ups")
+        if dt(f["check_at"]) <= dt(case["now"]) and not f.get("blocked")
+    ]
+    if due:
+        channel = due[0]["channel"]
+        keeps = [f["id"] for f in due if f["channel"] == channel]
+        body = "[scripted] Here is the update you were promised."
+        plan.append(
+            {"name": "reply", "args": {"body": body, "channel": channel, "keeps_follow_ups": keeps}}
+        )
+    elif asked or any(r["kind"] == "answer" for r in case["reasons"]):
+        body = (
+            "[scripted] Your message has been read."
+            if asked
+            else "[scripted] Dispatch has answered."
+        )
+        plan.append({"name": "reply", "args": {"body": body, "channel": reply_channel(case)}})
+    else:
+        plan.append({"name": "stay_quiet", "args": {"reason": "[scripted] Nothing to add."}})
+    return plan
+
+
+def build_model(settings: AgentSettings, case: Data) -> BaseChatModel:
+    """A failed live request never switches models."""
+    if settings.model_provider == "scripted":
+        return ScriptedChat(plan=scripted_plan(case))
+    if not settings.openrouter_api_key:
+        raise ValueError("OpenRouter mode requires OPENROUTER_API_KEY")
+    effort = "none" if settings.model_reasoning == "disabled" else settings.model_reasoning
+    return ChatOpenRouter(
+        model=settings.model_id,
+        api_key=settings.openrouter_api_key,
+        timeout=settings.model_timeout_seconds * 1000,
+        max_tokens=settings.model_output_tokens,
+        # The portal retries whole turns. Turn off the SDK's own retries and backoff.
+        max_retries=0,
+        model_kwargs={"retries": None},
+        openrouter_provider={"max_price": MAX_PRICE},
+        reasoning={"effort": effort},
+        temperature=0,
+    )

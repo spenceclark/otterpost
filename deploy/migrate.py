@@ -1,15 +1,12 @@
-"""Pre-deploy job. The migration login and checkpoint owner never serve traffic."""
+"""Pre-deploy job. The migration login never serves traffic."""
 
-import asyncio
 import os
 import subprocess
 from pathlib import Path
 
 from argon2 import PasswordHasher, Type, extract_parameters
 from argon2.exceptions import VerifyMismatchError
-from otterpost.agent.langchain.checkpoints import setup
-from otterpost.hosting import database, secret
-from psycopg.conninfo import conninfo_to_dict
+from otterpost.hosting import ca_file, secret
 
 
 def main() -> None:
@@ -33,16 +30,10 @@ def main() -> None:
             except VerifyMismatchError:
                 continue
             raise ValueError("Public demo passwords are forbidden")
-    env["OTTO_DSN"] = database("OTTO_DSN", "otto_setup")
-    checkpoint = conninfo_to_dict(env["OTTO_DSN"])
-    if (
-        checkpoint.get("host") != env["PGHOST"]
-        or checkpoint.get("dbname") != env["PGDATABASE"]
-        or not env["PGUSER"]
-        or not env["PGPASSWORD"]
-    ):
-        raise ValueError("Expected matching migration and checkpoint databases")
+    if not env["PGUSER"] or not env["PGPASSWORD"]:
+        raise ValueError("Expected a migration login")
     env["PGSSLMODE"] = "verify-full"
+    env["PGSSLROOTCERT"] = ca_file()
     # Avoid psql echoing SQL with secret substitutions on a failed migration.
     result = subprocess.run(
         [
@@ -63,7 +54,6 @@ def main() -> None:
         line = re.search(rb"psql:([/a-zA-Z0-9_.-]+:\d+):", result.stderr)
         location = line[1].decode() if line else "connection or setup"
         raise RuntimeError(f"Staging migration failed at {location}")
-    asyncio.run(setup())
 
 
 if __name__ == "__main__":

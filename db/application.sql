@@ -57,6 +57,53 @@ ALTER TABLE commands ADD COLUMN traceparent text, ADD COLUMN rejected_at timesta
 ALTER TABLE activity ADD COLUMN failure_id uuid UNIQUE, ADD COLUMN resolved_at timestamptz;
 INSERT INTO migrations(version) VALUES(3);
 \endif
+-- Versions 1 to 4 held the retired pilot. Its tables stay in place so old workspaces keep their
+-- history, and nothing reads them. One document per parcel, its command receipts and Otto's turns.
+SELECT NOT EXISTS(SELECT FROM migrations WHERE version=5) AS cases \gset
+\if :cases
+CREATE TABLE otto_cases (
+ workspace_id uuid NOT NULL, reference text NOT NULL,
+ customer_id uuid NOT NULL, customer_name text NOT NULL,
+ revision bigint NOT NULL DEFAULT 0, document jsonb NOT NULL,
+ lease uuid, lease_until timestamptz, retry_at timestamptz, failures int NOT NULL DEFAULT 0,
+ PRIMARY KEY(workspace_id,reference)
+);
+CREATE TABLE otto_receipts (
+ request_id uuid PRIMARY KEY, workspace_id uuid NOT NULL, reference text NOT NULL,
+ actor_id uuid NOT NULL, fingerprint text NOT NULL, result jsonb NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ FOREIGN KEY(workspace_id,reference) REFERENCES otto_cases ON DELETE CASCADE
+);
+CREATE TABLE otto_turns (
+ id uuid PRIMARY KEY, workspace_id uuid NOT NULL, reference text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(), clock_at timestamptz NOT NULL,
+ outcome text NOT NULL CHECK(outcome IN ('committed','superseded','failed')), trace jsonb NOT NULL,
+ FOREIGN KEY(workspace_id,reference) REFERENCES otto_cases ON DELETE CASCADE
+);
+CREATE INDEX turns_by_case ON otto_turns(workspace_id,reference,created_at DESC);
+INSERT INTO migrations(version) VALUES(5);
+\endif
+-- Real texts. No body or number is kept here, except a reply still waiting for its parcel.
+-- These rows have no link to a case, so a demo reset keeps the spend, the opt-outs and the SIDs.
+SELECT NOT EXISTS(SELECT FROM migrations WHERE version=6) AS texts \gset
+\if :texts
+CREATE TABLE texts (
+ id uuid PRIMARY KEY, workspace_id uuid NOT NULL, reference text NOT NULL, customer_id uuid NOT NULL,
+ segments int NOT NULL CHECK(segments>0), sid text UNIQUE,
+ status text NOT NULL CHECK(status IN ('submitting','uncertain','queued','sent','delivered','failed')),
+ billing_day date NOT NULL DEFAULT (now() AT TIME ZONE 'UTC')::date,
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX texts_by_day ON texts(billing_day);
+CREATE TABLE text_inbound (
+ sid text PRIMARY KEY, customer_id uuid NOT NULL, body text,
+ received_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE text_optouts (
+ customer_id uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO migrations(version) VALUES(6);
+\endif
 GRANT USAGE ON SCHEMA application TO portal_app;
 GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA application TO portal_app;
 GRANT DELETE ON commands,sessions TO portal_app;

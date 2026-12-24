@@ -106,6 +106,7 @@ small { color: var(--muted) }
 .conversation li + li { margin-top: 16px }
 .byline { font-size: .85rem; color: var(--muted); margin-bottom: 4px; flex-wrap: wrap; gap: 6px }
 .byline strong { color: var(--teal) }
+.receipt { display: block; margin-top: 4px; font-size: .8rem; color: var(--muted) }
 li p { white-space: pre-wrap; overflow-wrap: anywhere }
 .conversation li p { background: #edf5f2; padding: 11px 14px; border-radius: 4px 14px 14px; width: fit-content }
 .conversation .mine { margin-left: auto }
@@ -193,8 +194,18 @@ details[open] summary::after { content: "−" }
 .shift .ownership { flex-wrap: wrap; font-size: .91rem }
 .ownership span { border-radius: 6px; padding: 3px 8px; background: #e9f4ed; color: var(--teal); font-weight: 600 }
 .shift .deadline span, .resolution span { margin-left: auto; font-size: .9rem }
-.shift .availability { margin-top: 12px; padding-top: 12px; gap: 5px 14px }
-.shift .availability a { text-underline-offset: 3px }
+.shift .remembered { margin-top: 12px; padding-top: 12px; gap: 5px 14px }
+.shift .remembered a { text-underline-offset: 3px }
+.offer { border: 1px solid #98bcb9; border-radius: 14px; padding: 12px 14px; margin-top: 8px }
+.conversation .offer p { background: none; padding: 0; margin-bottom: 10px }
+.entries { margin-top: 12px; display: grid; gap: 10px }
+.entries p, .turns p { color: inherit; display: block }
+.turns article { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; font-size: .88rem }
+.turns .byline span { margin-left: auto }
+.turns ol { display: grid; gap: 8px; margin-top: 8px }
+.turns li { border-left: 3px solid #98bcb9; padding-left: 10px }
+.turns li.refused { border-color: #b03812 }
+.turns code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .78rem; color: var(--muted) }
 .handover, .resolution { margin-top: 14px; background: #edf6f2; border-radius: 12px; padding: 14px 16px }
 .handover blockquote { margin: 4px 0; line-height: 1.42 }
 .handover small { font-weight: 650; color: #16645f }
@@ -253,30 +264,10 @@ body:has(.handset) .account { margin: 0; min-height: 42px; font-size: .8rem }
 .activity li:first-child::after { background: #f5741c }
 .activity time { margin-left: auto }
 .activity a { font-size: .85rem }
-.rating, .feedback .rate {
-  display: flex; align-items: center; width: fit-content; gap: 5px; margin-top: 8px;
-  font-size: .82rem; background: #eff5f2; color: var(--teal); border-radius: 8px; padding: 6px 9px;
-}
-.rating { font-weight: 600 }
-.feedback fieldset { border: 1px solid var(--line); border-radius: 12px; min-width: 0; margin: 8px 0 0; padding: 12px }
-.feedback legend { font-weight: 650; padding: 0 4px }
-.feedback fieldset div { display: flex; flex-wrap: wrap; gap: 6px }
-.feedback fieldset button { padding: 9px; border-radius: 8px; font-size: .86rem; gap: 5px }
-.feedback fieldset button[aria-pressed] { flex: 1 0 auto; color: var(--teal); background: #eff5f2 }
-.feedback fieldset button[aria-pressed="true"] { background: var(--teal); color: white }
-.feedback fieldset button[aria-pressed="false"]:hover:enabled, .feedback .rate:hover:enabled { background: #cce9df }
-.feedback fieldset > button { width: 100%; margin-top: 12px }
-.feedback label { font-size: .9rem; margin-top: 12px }
-.feedback p { color: var(--muted); font-size: .83rem }
 .dispute h2 + p { margin-top: 10px }
 .dispute details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px }
 .task { border-top: 4px solid var(--orange) }
 .task.escalated { border-top-color: #b03812 }
-.release { border: 2px solid #d65919 }
-.release h2 { color: #902f08 }
-.release h2 + p { margin-top: 10px }
-.release .send-live { background: #ad380a }
-.release .send-live:hover:enabled { background: #882d0a }
 .task .escalation { color: #932b10; background: #fff0eb; padding: 10px 12px; border-radius: 10px }
 .escalation time { display: inline-block; font-size: .85rem }
 .task h2 span { margin-left: auto; font-size: .875rem; font-weight: 500; color: var(--muted); text-transform: capitalize }

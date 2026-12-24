@@ -1,0 +1,5 @@
+# The recording fixture: one parcel, two shifts and an evening clock. Data only, same Otto.
+# Apply to a new project, after compose.frozen.yaml or compose.12.1.yaml.
+services:
+  migrate:
+    command: ["/db/story.sql"]

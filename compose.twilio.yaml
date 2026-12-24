@@ -1,40 +1,20 @@
-# Explicit overlay for the isolated filming stack. Publish ONLY the two
-# webhook routes through the configured HTTPS origin. The portal stays local.
+# Otto's own words to one real phone. The application holds the credentials. Logistics is the
+# standard build with its own SMS off. Publish ONLY the two webhook routes, through compose.tunnel.yaml.
 services:
   bff:
     environment:
-      DEMO_CONTROLS: "false"
-      MODEL_PROVIDER: scripted
-  otto:
-    environment:
-      LANGSMITH_TRACE_MODE: metadata
-      LANGSMITH_TRACING: "false"
-      LANGSMITH_API_KEY: ""
-      OPENROUTER_API_KEY: ""
-      MODEL_PROVIDER: scripted
-  backend:
-    build:
-      context: .
-      dockerfile: carrier/Dockerfile
-      target: desk
-    environment:
-      FIXTURES: "false"
-      FILMING_CLOCK: scheduled
-      TWILIO_REGION: ie1
-      TWILIO_API_KEY_SID: ${TWILIO_API_KEY_SID:?Set the IE1 API key SID}
-      TWILIO_API_KEY_SECRET: ${TWILIO_API_KEY_SECRET:?Set the IE1 API key secret}
-      APP_ENV: filming
       SMS_PROVIDER: twilio
       LIVE_SMS_ENABLED: ${LIVE_SMS_ENABLED:-false}
-      LIVE_SMS_ALLOWLIST: ${LIVE_SMS_ALLOWLIST:?Set one enrolled phone}
-      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:?Set the two-way UK number}
-      TWILIO_CUSTOMER: ${TWILIO_CUSTOMER:?Choose alex or sam}
-      TWILIO_PUBLIC_ORIGIN: ${TWILIO_PUBLIC_ORIGIN:?Set the public HTTPS origin}
+      SMS_DAILY_SEGMENT_LIMIT: ${SMS_DAILY_SEGMENT_LIMIT:-10}
+      TWILIO_REGION: ie1
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:?Set the Twilio account}
       TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:?Set the webhook signing secret}
-      LIVE_SMS_ARM_ID: ${LIVE_SMS_ARM_ID:-}
-      SMS_DAILY_SEGMENT_LIMIT: ${SMS_DAILY_SEGMENT_LIMIT:-1}
+      TWILIO_API_KEY_SID: ${TWILIO_API_KEY_SID:?Set the IE1 API key SID}
+      TWILIO_API_KEY_SECRET: ${TWILIO_API_KEY_SECRET:?Set the IE1 API key secret}
+      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:?Set the two-way UK number}
+      LIVE_SMS_ALLOWLIST: ${LIVE_SMS_ALLOWLIST:?Set one enrolled phone}
+      TWILIO_CUSTOMER: ${TWILIO_CUSTOMER:?Choose alex or sam}
+      TWILIO_PUBLIC_ORIGIN: ${TWILIO_PUBLIC_ORIGIN:?Set the public HTTPS origin}
       CI: ${CI:-}
       GITHUB_ACTIONS: ${GITHUB_ACTIONS:-}
       OTTERPOST_REPLAY: ${OTTERPOST_REPLAY:-}
-      OTTERPOST_E2E: ${OTTERPOST_E2E:-}

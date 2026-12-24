@@ -1,5 +1,7 @@
 # Otto’s two-day conversation with DeepSeek
 
+**Historical results.** In this build the application rendered Otto’s replies from templates. [The agent contract](otto.md) describes what we are building now.
+
 24 December 2026 · OpenRouter · `deepseek/deepseek-v4.1-flash-1214` · Logistics 12 · Simulated SMS
 
 **Alex switched from the website to SMS with one request.** He received both promised updates and the case closed on delivery. He still had to ask when he’d hear back the next morning. In the [original test](deepseek-investigation-results.md), the evening update stayed on the website and every reply carried a disclaimer.
@@ -96,8 +98,8 @@ The two live evaluation scripts ran in the worker with the same model, using new
 
 | Final checks | Outcome |
 | --- | --- |
-| [Short conversations](../evals/investigation_choices.py) | 5/5 passed. A takeover request, a guarantee question, a sign-off, an ambiguous yes and a depot enquiry. |
-| [Conversation and timing](../evals/investigation_conversations.py) | 9/9 passed. Five identical conditional requests, an explicit 20:30 request, a message containing two times, missing availability on review and a different departure time. |
+| [Short conversations](https://github.com/spenceclark/otterpost/blob/95c876b/evals/investigation_choices.py) | 5/5 passed. A takeover request, a guarantee question, a sign-off, an ambiguous yes and a depot enquiry. |
+| [Conversation and timing](https://github.com/spenceclark/otterpost/blob/95c876b/evals/investigation_conversations.py) | 9/9 passed. Five identical conditional requests, an explicit 20:30 request, a message containing two times, missing availability on review and a different departure time. |
 | Further repeats with no depot answer | 2/2 passed. Each case received one holding text at 08:25, with no duplicate by 08:30. |
 
 For “Thanks, that's everything.” Otto replied “You’re welcome.” For an unprompted “Yes please!” he asked “What would you like me to check?” Neither created any work. When explicitly asked for a guarantee, he said “I can’t promise what time the driver will arrive. The courier’s aiming for 15:30.”

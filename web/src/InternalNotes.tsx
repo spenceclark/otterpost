@@ -35,7 +35,7 @@ export function InternalNotes({ parcel, busy, submit }: CaseView) {
       <fieldset disabled={busy}>
         <select aria-label="Note applies to" value={scope} disabled={!!previous}
           onChange={e => setScope(e.target.value as OperationalNote["scope"])}>
-          <option value="case">This investigation</option>
+          <option value="case">This case</option>
           <option value="delivery">This delivery</option>
           <option value="customer">This customer’s parcels</option>
         </select>

@@ -198,14 +198,19 @@ def test_dispute_channel(client: Actors):
             },
         )
 
-    assert message().status_code == 409
+    # Otto keeps talking after delivery. Dispatch then takes the case for the review.
+    message().raise_for_status()
     staff(client, "reopen_dispute", body="Check proof").raise_for_status()
     message().raise_for_status()
     assert "Please check the garage." in client.dispatch.get(DESK).text
     staff(client, "resolve_dispute", body="Proof verified").raise_for_status()
-    assert message().status_code == 409
+    message().raise_for_status()
 
 
+@pytest.mark.skipif(
+    os.getenv("OTTO_ENABLED") == "true",
+    reason="The Logistics delay text is for a desk without Otto",
+)
 def test_staff_cancellation(client: Actors):
     client.alex.post(
         PARCEL + "/commands",

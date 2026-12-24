@@ -20,7 +20,7 @@
 
 **Worker owner · First regression** · Schedule at 14:00 for 18:30, take over at 17:00 and return the case at 17:30. Wait for handback processing before advancing the clock. Withhold `followup.due` throughout. The offline probe produced a monitoring review at handback and classified the original timer as superseded at the deadline. Confirm the missing send through Compose before treating it as reproduced end to end.
 
-The [vendor changes assignment](../platform/Actions.cs#L196) while the public commitment survives. The [old timer](../backend/otterpost/runtime/timers.py#L14) correctly loses authority. Only a [schedule receipt](../backend/otterpost/runtime/commit.py#L59) currently creates a timer, and the [timer key](../db/otto.sql#L29) already exists for this generation.
+The [vendor changes assignment](../platform/Actions.cs#L196) while the public commitment survives. The [old timer](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/runtime/timers.py#L14) correctly loses authority. Only a [schedule receipt](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/runtime/commit.py#L59) currently creates a timer, and the [timer key](../db/otto.sql#L29) already exists for this generation.
 
 - On explicit handback, read current vendor facts. If the existing promise remains eligible, durably re-arm the private check for the new assignment before acknowledging the handback. Use the existing commitment, generation and deadline. Never issue a second schedule. Preserve supersession history and fence delayed responses from the old assignment.
 - Cover handback before, at and after the deadline, repeated handbacks, worker replacement and a late webhook racing the timer. Check the existing inbox uniqueness rule when an old assignment already claimed the occurrence. Reconcile any previous send before permitting another decision.
@@ -30,11 +30,11 @@ The [vendor changes assignment](../platform/Actions.cs#L196) while the public co
 
 **Worker owner** · Separate total observations, the lease or claim counter and attempts made when the vendor clock confirms the deadline has arrived. Keep retry backoff for unknown clocks, bound prolonged outages and surface them to Dispatch. Never infer that a promise is due from host time.
 
-Extend [restricted tests](../evals/test_restricted.py) with more than four early reads, a missing clock, a delayed first poll and recovery. Verify one send on recovery, no send on persistent stale evidence, and an actionable overdue case after four unsuccessful due checks. Race two schedulers and a delayed read. Preserve the historical meaning of the Phase 5 read count.
+Extend [restricted tests](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_restricted.py) with more than four early reads, a missing clock, a delayed first poll and recovery. Verify one send on recovery, no send on persistent stale evidence, and an actionable overdue case after four unsuccessful due checks. Race two schedulers and a delayed read. Preserve the historical meaning of the Phase 5 read count.
 
 ### F2 and F5 · Make failures recoverable across both queues
 
-**BFF and worker owners** · The [relay](../backend/otterpost/api/delegation.py#L65) orders events per case. The [worker](../backend/otterpost/runtime/batches.py#L136) also prioritises an existing batch. Test recovery through both.
+**BFF and worker owners** · The [relay](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/api/delegation.py#L65) orders events per case. The [worker](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/runtime/batches.py#L136) also prioritises an existing batch. Test recovery through both.
 
 - Record definite rejection separately from an unknown submission outcome. A confirmed assignment rejection must stop blocking unrelated receipts. For a lost response, reconcile the original request ID and payload. Never infer rejection from elapsed time or discard a pending approval handle.
 - Bound waits for unmatched receipts. Persist unresolved correlations for reconciliation, expose them to staff and allow unrelated work to proceed without reordering dependent effects. Include a repair path for existing orphan rows.
@@ -51,14 +51,14 @@ Use additive, independently versioned [application](../db/application.sql) and [
 
 ## 3. Qualify Logistics 12.1 independently
 
-**Vendor owner** · Build from verified Logistics 12 inputs in an isolated build directory. Keep a reviewed patch, Dockerfile and tests under `vendor/12.1/`, following the separate [carrier build](../carrier/Dockerfile) pattern. Run .NET tests against the patched source. Give backend and partner the same new image, proposed tag `otterpost-logistics:12.1`, via a separate `compose.12.1.yaml`. Retain schema 12 if practical. If persistence must change, ship a separate forward migration, effective schema snapshot and tested rollback procedure. Never edit a frozen migration.
+**Vendor owner** · Build from verified Logistics 12 inputs in an isolated build directory. Keep a reviewed patch, Dockerfile and tests under `vendor/12.1/`, following the separate [carrier build](https://github.com/spenceclark/otterpost/blob/95c876b/carrier/Dockerfile) pattern. Run .NET tests against the patched source. Give backend and partner the same new image, proposed tag `otterpost-logistics:12.1`, via a separate `compose.12.1.yaml`. Retain schema 12 if practical. If persistence must change, ship a separate forward migration, effective schema snapshot and tested rollback procedure. Never edit a frozen migration.
 
 Use the [contract register](contract.md#logistics-121-maintenance-release) to drive standalone checks with no Otto or BFF. Then run the same journeys through the portals.
 
 | Finding | Acceptance test for 12.1 |
 | --- | --- |
 | F1 | Confirm redelivery, apply a distinct later failure, obtain fresh depot evidence and confirm a second booking. Replay duplicate, unchanged, late and conflicting scans. None may retire a live booking or reuse the first approval. Confirm the Dispatch buttons and Otto's options agree with the vendor. |
-| F3 | Compare customer, operator and service cancellation. Extend the [outage test](../evals/test_recording.py#L770) to inspect the customer timeline. No false attribution, invented promise, internal error or text. |
+| F3 | Compare customer, operator and service cancellation. Extend the [outage test](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_recording.py#L770) to inspect the customer timeline. No false attribution, invented promise, internal error or text. |
 | F4 | Simulate no submission, a lost confirmation and a late confirmation racing staff resolution. A timeout or lookup miss alone leaves the booking uncertain. Only verified absence permits a new attempt. Replaying resolution never posts to the courier. |
 | F6 | Reverse arrival order for equal-time conflicts. Exercise a later same-status scan from each source, stale proof, staff resolution and intervening delivery. Require an auditable outcome, preserve proof and never restore cancelled consent. |
 | F13 | Exercise simulated and signed offline inbound SMS before, during and after a dispute. Test two eligible cases, explicit selection, STOP and a repeated provider ID. Only the selected open conversation gets the message once. |

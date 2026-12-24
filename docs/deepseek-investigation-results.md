@@ -1,5 +1,7 @@
 # Otto in conversation with DeepSeek
 
+**Historical results.** In this build the application rendered Otto’s replies from templates. [The agent contract](otto.md) describes what we are building now.
+
 [Read the follow-up test and transcript](deepseek-conversation-retest.md) for the changes after this baseline.
 
 24 December 2026 · OpenRouter · `deepseek/deepseek-v4.1-flash-1214` · Logistics 12 · Simulated SMS
@@ -126,7 +128,7 @@ I replayed the same 08:00 state twice with tool validation logged. Both attempts
 
 ### Five single-turn checks
 
-All five passed [the existing automated criteria](../evals/investigation_choices.py). Reviewing the actual replies revealed things the scores miss.
+All five passed [the existing automated criteria](https://github.com/spenceclark/otterpost/blob/95c876b/evals/investigation_choices.py). Reviewing the actual replies revealed things the scores miss.
 
 | Customer | Result | Conversation quality |
 | --- | --- | --- |

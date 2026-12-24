@@ -1,5 +1,7 @@
 # Can Alex close the laptop and leave the rest to Otto?
 
+**Historical results.** In this build the application rendered Otto’s replies from templates. [The agent contract](otto.md) describes what we are building now.
+
 24 December 2026 · OpenRouter · `deepseek/deepseek-v4.1-flash-1214` · Logistics 12 · Simulated SMS
 
 **Alex didn’t have to chase Otto.** In the final two-day run, he told Otto when he would be home. Otto chose an 08:00 review and a 09:00 SMS deadline in the same reply. Terri’s estimate reached Alex at 08:12. The old 14:00 scan stayed in the case record and never appeared in this customer conversation.
@@ -47,8 +49,8 @@ The chat tools keep old out-for-delivery scans out of routine messages. They ret
 
 | Final suite | Passed | Outcome |
 | --- | --- | --- |
-| [Short conversations](../evals/investigation_choices.py) | 6/6 | Arrival estimate, human takeover, guarantee, sign-off, ambiguous acceptance and a depot ETA request |
-| [Conversation and timing](../evals/investigation_conversations.py) | 14/14 | Six conditional checks including early delivery, two no-answer cases, five proactive responses and one direct scan question |
+| [Short conversations](https://github.com/spenceclark/otterpost/blob/95c876b/evals/investigation_choices.py) | 6/6 | Arrival estimate, human takeover, guarantee, sign-off, ambiguous acceptance and a depot ETA request |
+| [Conversation and timing](https://github.com/spenceclark/otterpost/blob/95c876b/evals/investigation_conversations.py) | 14/14 | Six conditional checks including early delivery, two no-answer cases, five proactive responses and one direct scan question |
 
 For the three identical noon messages, the contact deadlines were 09:30, 09:30 and 09:00. For an 11:00 departure, Otto chose 09:00. For a depot opening at 10:15 and a 14:00 departure, he chose an 11:00 update. All five cases saved the commitment on the first reply. The six conditional texts omitted the old scan. When specifically asked for the last scan, Otto gave its actual time of 14:00. Each silent-depot case produced one holding message at 08:25.
 

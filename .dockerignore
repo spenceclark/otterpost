@@ -2,6 +2,7 @@
 !pyproject.toml
 !uv.lock
 !backend/otterpost/**/*.py
+!backend/otterpost/agent/guide.md
 !web/package*.json
 !web/index.html
 !web/tsconfig.json

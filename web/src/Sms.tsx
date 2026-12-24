@@ -1,7 +1,7 @@
 import { useState, useRef, useLayoutEffect } from "react";
-import { BellOff, MessageSquareText, Send, Smartphone, TriangleAlert } from "lucide-react";
+import { BellOff, MessageSquareText, Send, Smartphone } from "lucide-react";
 import head from "../../artwork/Otter head with tangerine cap-3.png";
-import { time, stamp, type CaseView, type Parcel, type SmsMode } from "./demo";
+import { time, stamp, type CaseView, type Entry, type Parcel, type SmsMode } from "./demo";
 
 // These are SMS outcomes, independent of the parcel scan and the status of
 // the original scheduled check. A terminal commitment can still be uncertain.
@@ -14,6 +14,16 @@ const outcomes = {
   uncertain: "Text delivery unconfirmed",
   suppressed: "Delay text stopped",
 };
+
+// What the phone network has told us about one real text.
+const receipts: Record<NonNullable<Entry["delivery"]>, string> = {
+  waiting: "Sending", submitting: "Sending", queued: "With the phone network", sent: "Sent",
+  delivered: "Delivered to the phone", failed: "Not delivered", uncertain: "Delivery unconfirmed",
+  stopped: "Not sent. Texts were stopped",
+};
+
+export const Receipt = ({ entry }: { entry: Entry }) => entry.delivery ?
+  <small className="receipt">{receipts[entry.delivery]}</small> : null;
 
 export function smsOutcome(p: Parcel) {
   if (p.status !== "queued" && p.status !== "sent") return null;
@@ -66,11 +76,11 @@ export function PhoneInbox({ parcel: p, busy, business }: CaseView) {
   useLayoutEffect(()=>{
     if (list.current && location.pathname==="/phone") list.current.scrollTop=list.current.scrollHeight;
   },[p.timeline.at(-1)?.sequence]);
-  if (p.delivered_at && !p.dispute_sms && !p.investigation) return null;
+  if (p.delivered_at && !p.dispute_sms && !p.support) return null;
   if (p.sms_opted_out) return <p className="sms-off"><BellOff size={17} />Texts are off for all your parcels.</p>;
   if (!p.sms_contact) return null;
   const simulated = p.sms_mode === "simulated";
-  const handset = !!p.investigation && location.pathname === "/phone";
+  const handset = !!p.support && location.pathname === "/phone";
   const day = new Intl.DateTimeFormat("en-GB", {weekday:"long",day:"numeric",month:"short",timeZone:"Europe/London"});
   const incoming = p.customer_name + " · SMS";
   const messages = p.timeline.filter(m => m.source === "Simulated SMS" || m.source === incoming);
@@ -88,7 +98,7 @@ export function PhoneInbox({ parcel: p, busy, business }: CaseView) {
           {handset && (!index || day.format(new Date(messages[index-1].occurred_at)) !== day.format(new Date(m.occurred_at))) && <div className="sms-day">{day.format(new Date(m.occurred_at))}</div>}
           <div className="byline">
             <strong>{m.source === incoming ? "You" : "OtterPost"}</strong>
-            <time dateTime={m.occurred_at}>{p.investigation && !handset ? stamp(m.occurred_at) : time(m.occurred_at)}</time>
+            <time dateTime={m.occurred_at}>{p.support && !handset ? stamp(m.occurred_at) : time(m.occurred_at)}</time>
           </div>
           <p>{m.body}</p>
         </li>)}
@@ -105,29 +115,7 @@ export function PhoneInbox({ parcel: p, busy, business }: CaseView) {
           <button disabled={busy || !draft.trim()}><span className={handset?"sr-only":""}>{hasText ? "Reply by SMS" : "Send simulated SMS"}</span><Send size={18} /></button>
         </form>}
     </details> : <p><strong>Phone · {p.sms_contact}</strong><br />{p.sms_mode === "live"
-      ? "Reply to a text on your phone to continue here." : "Outbound texts are switched off."}</p>}
+      ? "Otto’s texts go to this phone. Reply there and it joins this conversation." : "Outbound texts are switched off."}</p>}
     <StopTexts business={business} busy={busy} />
-  </section>;
-}
-
-export function SmsRelease({ parcel: p, business, busy }: CaseView) {
-  const [confirm, setConfirm] = useState(false);
-  if (p.sms_mode !== "live" || p.status !== "queued" || p.sms_status !== "pending" ||
-      !p.sms_contact || !p.sms_consent || p.sms_opted_out || p.delivered_at) return null;
-  return <section className="notes work release" aria-labelledby="sms-release">
-    <h2 id="sms-release"><TriangleAlert size={20} />Live SMS pending</h2>
-    <p>One real delay text for {p.reference} to {p.sms_contact}.</p>
-    <fieldset disabled={busy}>
-      {confirm ? <>
-        <p>Send this text now? Carrier charges may apply. You can’t undo this.</p>
-        <div>
-          <button onClick={() => setConfirm(false)}>Go back</button>
-          <button className="send-live" onClick={() => {
-            setConfirm(false);
-            void business("release_sms", { generation: p.generation });
-          }}>Send one live SMS</button>
-        </div>
-      </> : <button onClick={() => setConfirm(true)}>Review live SMS</button>}
-    </fieldset>
   </section>;
 }

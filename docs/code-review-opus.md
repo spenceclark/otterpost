@@ -35,7 +35,7 @@ After a confirmed redelivery fails, Dispatch sees "Check entrance with depot", b
 
 - **Observed:** `assist` returned 409 before and after takeover, and `book` returned 409. The case stayed at one task and one booking.
 - **Cause:** [`NeedsRedelivery`](../platform/Assistance.cs#L5-L7) requires no booking or a suppressed one. [The case query](../platform/Desk.cs#L117-L118) always joins the latest booking, so the first `confirmed` booking blocks the case permanently. Blocking while a booking is live is intended and [tested](../platform.tests/PolicyTests.cs). The gap is that a newer failed scan does not retire it: [the scan handler](../platform/Courier.cs#L104) suppresses only `pending` bookings.
-- **Also affected:** Dispatch hides the buttons through [`canArrange`](../web/src/Dispatch.tsx#L74). Otto stays silent because [its scan rule](../backend/otterpost/runtime/operations.py#L30-L40) ignores failures while a booking is confirmed.
+- **Also affected:** Dispatch hides the buttons through [`canArrange`](../web/src/Dispatch.tsx#L74). Otto stays silent because [its scan rule](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/runtime/operations.py#L30-L40) ignores failures while a booking is confirmed.
 - **Fix:** treat a booking as spent once a newer failed attempt is applied. Tie eligibility to the current failed scan, then add a test with two failed attempts.
 
 ## Medium
@@ -46,10 +46,10 @@ After a confirmed redelivery fails, Dispatch sees "Check entrance with depot", b
 
 If a takeover lands between the BFF saving Otto's command and the vendor receiving it, the saved command is never completed or removed. That does no harm until a later receipt waits for it.
 
-1. The vendor returns [403 "Assignment ended"](../platform/Actions.cs#L78-L83). The BFF deletes the saved command [only on 409](../backend/otterpost/api/delegation.py#L303-L310).
-2. The worker marks a 403 [as superseded](../backend/otterpost/runtime/worker.py#L294-L299) and never retries it.
-3. When staff later schedule a text and it is sent, the relay finds the unreceipted `schedule` command and [returns without delivering the receipt](../backend/otterpost/api/delegation.py#L89-L104).
-4. Events are [strictly ordered per case](../backend/otterpost/api/delegation.py#L65), so everything behind that receipt waits too.
+1. The vendor returns [403 "Assignment ended"](../platform/Actions.cs#L78-L83). The BFF deletes the saved command [only on 409](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/api/delegation.py#L303-L310).
+2. The worker marks a 403 [as superseded](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/runtime/worker.py#L294-L299) and never retries it.
+3. When staff later schedule a text and it is sent, the relay finds the unreceipted `schedule` command and [returns without delivering the receipt](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/api/delegation.py#L89-L104).
+4. Events are [strictly ordered per case](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/api/delegation.py#L65), so everything behind that receipt waits too.
 
 - **Observed:** after handback, the `sms.receipt` had six attempts and the customer's new message had none. Otto never replied. Dispatch showed "Review failed work" but had no action that cleared it. Deleting the orphaned row fixed it at once.
 - **Forced conditions:** Otto was stopped and a script sent its command to the BFF, while I held a workspace lock for ten seconds to make the race reliable. Step 2 is from reading the worker code. A vendor timeout followed by a takeover before the retry should produce the same state, though I did not test that route.
@@ -61,7 +61,7 @@ If a takeover lands between the BFF saving Otto's command and the vendor receivi
 
 With the model unavailable, the customer's timeline read "You cancelled the check. The delay text has been cancelled." They had asked for the text and had not cancelled it.
 
-- **Cause:** on a worker failure the BFF [submits a vendor `cancel`](../backend/otterpost/api/delegation.py#L298-L299), and the vendor [hard-codes that sentence](../platform/Actions.cs#L117-L121) for every caller. Staff cancellations use the same text.
+- **Cause:** on a worker failure the BFF [submits a vendor `cancel`](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/api/delegation.py#L298-L299), and the vendor [hard-codes that sentence](../platform/Actions.cs#L117-L121) for every caller. Staff cancellations use the same text.
 - **Test gap:** the model outage test checks Dispatch but not the customer's wording.
 - **Fix:** choose the wording from the actor who cancelled.
 
@@ -79,12 +79,12 @@ Refusing to rebook automatically is deliberate and [documented](contract.md#capa
 
 *Otto · Fakes, except where noted*
 
-The spec asks for retries of known retryable failures, then surfacing after three attempts. [The outcome rules](../backend/otterpost/runtime/worker.py#L294-L303) differ:
+The spec asks for retries of known retryable failures, then surfacing after three attempts. [The outcome rules](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/runtime/worker.py#L294-L303) differ:
 
 | Failure | Result | Sent to Dispatch |
 | --- | --- | --- |
 | Repeated 409 | `failed` after the limit | Nothing |
-| Premium review graph fails three times | `failed`. That the error escapes [the premium branch](../backend/otterpost/runtime/worker.py#L120-L136) is from reading | Nothing |
+| Premium review graph fails three times | `failed`. That the error escapes [the premium branch](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/runtime/worker.py#L120-L136) is from reading | Nothing |
 | 422, 429 or 500 from the BFF | Still `retry` with 50 failures recorded | Nothing |
 
 A waiting customer message may still show as stalled in Dispatch. Operational events have no such signal from the worker. An ordinary planning failure is surfaced correctly.
@@ -106,7 +106,7 @@ Two different scans with the same timestamp set the conflict flag. It then refus
 
 *Otto · Reproduced in part*
 
-With `followup.due` withheld, the private check allows four reads. Reads made before the deadline also count, because [the query](../backend/otterpost/runtime/timers.py#L43-L53) runs whenever the workspace clock is missing from the current list.
+With `followup.due` withheld, the private check allows four reads. Reads made before the deadline also count, because [the query](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/runtime/timers.py#L43-L53) runs whenever the workspace clock is missing from the current list.
 
 - **Natural run:** stepping the clock from 14:00 to 18:30, the counter reached 11 before the deadline. The text **was still sent**, because the first read after the deadline succeeded.
 - **Forced run:** with four reads already recorded and a delayed courier poll, the first unsuccessful read ended the check as `unresolved` and no text was sent. The same delay with zero prior reads recovered and sent it.
@@ -119,7 +119,7 @@ So the promise loses its retry allowance rather than failing outright. The vendo
 
 *BFF · Read*
 
-[`relay_loop`](../backend/otterpost/api/delegation.py#L137-L150) handles only database errors and timeouts. Any other exception ends the task, and events stop reaching Otto while the site looks healthy. [`/health/ready`](../backend/otterpost/api/bff.py#L122-L129) does not check it. The spec asks for loop heartbeat age.
+[`relay_loop`](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/api/delegation.py#L137-L150) handles only database errors and timeouts. Any other exception ends the task, and events stop reaching Otto while the site looks healthy. [`/health/ready`](../backend/otterpost/api/bff.py#L122-L129) does not check it. The spec asks for loop heartbeat age.
 
 - **Fix:** log and continue on unexpected errors, and include the relay's last heartbeat in readiness.
 
@@ -145,7 +145,7 @@ The spec asks for OpenTelemetry across the platform and HTTP boundary. [The cont
 
 | ID | Finding | Owner | Checked |
 | --- | --- | --- | --- |
-| F11 | The refund desk can get "Task not found" for a valid task while a courier poll is due, because [`grant`](../backend/otterpost/api/peer.py#L42-L53) looks only at currently eligible cases. I held the poll open to see it. A retryable error would be more accurate. | Otto | Reproduced |
+| F11 | The refund desk can get "Task not found" for a valid task while a courier poll is due, because [`grant`](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/api/peer.py#L42-L53) looks only at currently eligible cases. I held the poll open to see it. A retryable error would be more accurate. | Otto | Reproduced |
 | F12 | A customer cannot dispute a delivery from the portal. A message after delivery returns 409. [The contract](contract.md) gives reopening to staff, so this is a product gap rather than a bug. | Vendor, web | Reproduced |
 | F13 | During an open dispute web chat works, but an SMS reply is refused as "SMS unavailable". The same customer's texts were accepted before delivery. [The check](../platform/SmsInbound.cs#L67) ignores open disputes. For real inbound texts, [the case list](../platform/SmsInbound.cs#L108-L110) also excludes delivered parcels. From reading, those would be dropped without a reply. | Vendor | Reproduced (simulated SMS) |
 | F14 | The £5 premium slot shows the [same 09:00–12:00 window](../platform/Assistance.cs#L26) as the [standard booking](../platform/Jobs.cs#L183). The customer benefit is unclear. | Vendor | Read |
@@ -155,7 +155,7 @@ The spec asks for OpenTelemetry across the platform and HTTP boundary. [The cont
 | F18 | [`request`](../web/src/demo.ts#L120-L123) assumes `detail` is text. FastAPI returns a list for its own 422 errors, which React cannot render. The current forms are unlikely to trigger it. | Web | Read |
 | F19 | Each open browser [polls the vendor every 0.35 seconds](../backend/otterpost/api/bff.py#L437), and the queue makes several calls per parcel. All of it shares [one vendor rate limit](../platform/Program.cs#L40-L52). Fine for a demo, not for many users. | BFF | Read |
 | F20 | [`database`](../backend/otterpost/hosting.py) writes a new temporary certificate file on each call and never deletes it. | Python | Read |
-| F21 | Trace metadata always reports [`environment: local`](../backend/otterpost/agent/langchain/traces.py#L41), including when hosted. | Otto | Read |
+| F21 | Trace metadata always reports [`environment: local`](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/agent/langchain/traces.py#L41), including when hosted. | Otto | Read |
 
 ## Adherence to the spec
 
@@ -185,9 +185,9 @@ Some of these look like deliberate simplifications. Where that is so, the spec s
 
 | Spec | Implementation | Suggestion |
 | --- | --- | --- |
-| Tools include `get_tracking`, `get_delivery_options`, `cancel_follow_up`, `reply_to_peer` and `resolve_case` | [Eight tools](../backend/otterpost/agent/langchain/tools.py). Facts and options are folded into `get_case`. Otto cannot cancel or resolve | Update the spec |
-| Skills loaded through Deep Agents | [Inline text in Python](../backend/otterpost/agent/langchain/skills.py), explained in [the skills note](../skills/README.md) | Update the spec |
-| Conversational replies | The model picks one of two reply types and [the wording is fixed](../backend/otterpost/agent/harness.py#L96-L107) | A sound safety choice. State it plainly in the article |
+| Tools include `get_tracking`, `get_delivery_options`, `cancel_follow_up`, `reply_to_peer` and `resolve_case` | [Eight tools](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/agent/langchain/tools.py). Facts and options are folded into `get_case`. Otto cannot cancel or resolve | Update the spec |
+| Skills loaded through Deep Agents | [Inline text in Python](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/agent/langchain/skills.py), explained in [the skills note](https://github.com/spenceclark/otterpost/blob/95c876b/skills/README.md) | Update the spec |
+| Conversational replies | The model picks one of two reply types and [the wording is fixed](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/agent/harness.py#L96-L107) | A sound safety choice. State it plainly in the article |
 | Confirmation before making a note customer-facing | I found no such step. Customer replies use a separate form | Confirm whether the separate form is enough |
 | Demo drawer can simulate A2A, fail an adapter, pause workers and reset | The drawer covers the clock, webhook and partner state. The rest are scripts | Update the spec or add the controls |
 | `PUBLIC_BASE_URL`, `CLOCK_MODE` and `APP_TIMEZONE` settings | Not read by any code | Remove or implement |
@@ -201,10 +201,10 @@ Some of these look like deliberate simplifications. Where that is so, the spec s
 
 | Item | Evidence |
 | --- | --- |
-| `Principal`, `Accepted` and `DeliveryReceipt` in [contracts.py](../backend/otterpost/domain/contracts.py) | No uses |
-| `DemoCommand` in [promise.py](../backend/otterpost/domain/promise.py#L67) | No uses |
-| `local_time` in [fixture.py](../backend/otterpost/simulation/fixture.py) | No uses. Its `LONDON` constant is used by [production code](../backend/otterpost/runtime/reviews.py#L10), so move that out of `simulation` |
-| `Timer`, `Batch.timer` and `Batch.review_date` in [batches.py](../backend/otterpost/runtime/batches.py#L19-L36) | `timer` is always `None` and neither field is read |
+| `Principal`, `Accepted` and `DeliveryReceipt` in [contracts.py](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/domain/contracts.py) | No uses |
+| `DemoCommand` in [promise.py](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/domain/promise.py#L67) | No uses |
+| `local_time` in [fixture.py](../backend/otterpost/simulation/fixture.py) | No uses. Its `LONDON` constant is used by [production code](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/runtime/reviews.py#L10), so move that out of `simulation` |
+| `Timer`, `Batch.timer` and `Batch.review_date` in [batches.py](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/runtime/batches.py#L19-L36) | `timer` is always `None` and neither field is read |
 | `APP_TIMEZONE` and `CLOCK_MODE` in [.env.example](../.env.example) | Not read anywhere |
 | `OtterPost logo with cheerful cap-wearing otter-1.png` in `artwork/` | Not referenced. Check you don't want it for the article |
 
@@ -212,8 +212,8 @@ Some of these look like deliberate simplifications. Where that is so, the spec s
 
 These give a false sense of coverage, because the tests exercise models the application does not use.
 
-- `TextInput` and `NotificationKey`, used only in [test_access.py](../backend/tests/test_access.py)
-- `Investigation.may_send`, used only in [test_promise.py](../backend/tests/test_promise.py). The real send rule is `Policy.Sendable` in the vendor
+- `TextInput` and `NotificationKey`, used only in [test_access.py](https://github.com/spenceclark/otterpost/blob/95c876b/backend/tests/test_access.py)
+- `Investigation.may_send`, used only in [test_promise.py](https://github.com/spenceclark/otterpost/blob/95c876b/backend/tests/test_promise.py). The real send rule is `Policy.Sendable` in the vendor
 - `Entry` and `Snapshot`, used only in the LangChain tests
 
 ### Leftovers that need more care

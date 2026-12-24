@@ -25,7 +25,7 @@ The [alternative transcript](rehearsal/alternative/transcript.json) includes the
 
 ## Where the decisions live
 
-- **DeepSeek** selects tools, interprets the customer’s request, chooses whether to ask for help, proposes review and contact times, and chooses the facts and actions to put in the reply. Its [goal and tool loop](../backend/otterpost/agent/langchain/investigator.py) receive case evidence. The browser script and evaluation answers stay outside the planner.
+- **DeepSeek** selects tools, interprets the customer’s request, chooses whether to ask for help, proposes review and contact times, and chooses the facts and actions to put in the reply. Its [goal and tool loop](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/agent/langchain/investigator.py) receive case evidence. The browser script and evaluation answers stay outside the planner.
 - **The application** authorises the channel, checks evidence and dates, replays a plan against current case state, records commitments and renders one or two approved claims. When an authorised customer needs a useful contact time, a vague acknowledgement can be rejected. Otto must choose workable terms or clarify uncertainty. This is bounded autonomy. Some phrasing will recur.
 - **The deadline service** runs independently of the model. In the alternate take it sent the holding message. A later verified finding could still reach Alex. An earlier delivery can retire a conditional text silently.
 - **People** supply verified depot information and can take over if needed. They do not take ownership just by claiming a question. **Logistics** remains authoritative for scans, delivery and permissions. The depot finding sits alongside the old scan. No new supplier status was added.
@@ -40,8 +40,8 @@ The [architecture and rules](investigations.md#decisions-and-persistence) cover 
 | Conversation checks | 14/14 | [Follow-ups and early delivery](evaluation/confirmation/investigation_conversations.jsonl) |
 | Broader scorecard | 18/23 initially, 23/23 on the last build | [Baseline](evaluation/baseline.jsonl) and [confirmation](evaluation/confirmation/investigation_scorecard.jsonl) |
 | Impatient opening | 10/10 after feedback changes | [Ten replies](evaluation/impatient.jsonl) |
-| Browser | Both stories passed, including a repeat of each | [Browser test](../web/tests/live-investigation.spec.ts) and [screenshots](rehearsal/README.md) |
-| Local verification | 210 backend tests passed. Six default eval tests passed, 70 opt-in tests skipped. | [Regression cases](../backend/tests/test_shift_continuity.py) |
+| Browser | Both stories passed, including a repeat of each | [Browser test](https://github.com/spenceclark/otterpost/blob/95c876b/web/tests/live-investigation.spec.ts) and [screenshots](rehearsal/README.md) |
+| Local verification | 210 backend tests passed. Six default eval tests passed, 70 opt-in tests skipped. | [Regression cases](https://github.com/spenceclark/otterpost/blob/95c876b/backend/tests/test_shift_continuity.py) |
 
 The 43 checks include repeated prompts and one service-only STOP check. The other 42 exercise the live model. The scores describe this synthetic suite. They cannot establish a population success rate or learning across customers.
 
@@ -53,7 +53,7 @@ The 43 checks include repeated prompts and one service-only STOP check. The othe
 - The first green suite was followed by scorecard repeats of [22](evaluation/repeat-1.jsonl), [23](evaluation/repeat-2.jsonl) and [23](evaluation/repeat-3.jsonl) out of 23. An impatient opening intermittently failed. Diagnostics showed attempts to fit an apology and estimate into a reply that also owed an offer. Tool feedback now exposes required confirmations and remaining space using the same rule as the portal. In ten further attempts Otto offered a text nine times and apologised once. All ten included the ETA.
 - A supplier error on one case could interrupt the remaining deadline checks in that sweep. I isolated expected supplier and data failures per case and added a regression test after the browser runs. The full backend suite covers this last change.
 
-For chronology, [candidate](evaluation/candidate.jsonl) and [scorecard](evaluation/scorecard.jsonl) are intermediate runs. [Overnight](evaluation/overnight/) precedes the first fully green [final](evaluation/final/) directory. **[Confirmation](evaluation/confirmation/) is the latest full suite.** The [runner](../evals/run-investigation-evals.ps1) refuses to overwrite results and checks the live provider and simulated transport.
+For chronology, [candidate](evaluation/candidate.jsonl) and [scorecard](evaluation/scorecard.jsonl) are intermediate runs. [Overnight](evaluation/overnight/) precedes the first fully green [final](evaluation/final/) directory. **[Confirmation](evaluation/confirmation/) is the latest full suite.** The [runner](https://github.com/spenceclark/otterpost/blob/95c876b/evals/run-investigation-evals.ps1) refuses to overwrite results and checks the live provider and simulated transport.
 
 ## Spend and boundaries
 

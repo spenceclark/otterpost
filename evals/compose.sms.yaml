@@ -1,16 +1,24 @@
-# Synthetic signatures for disposable stacks only. No provider requests.
+# Real texts against a stand-in for Twilio, with synthetic credentials. Nothing leaves the stack.
 services:
-  db:
-    # Only the integration fixture exposes Postgres, on a random loopback port.
-    ports: ["127.0.0.1::5432"]
-  backend:
+  twilio:
+    image: ${COMPOSE_PROJECT_NAME}-otto
+    build:
+      context: .
+      target: runtime
+    volumes: ["./evals/twilio_double.py:/double.py:ro"]
+    command: ["python", "/double.py"]
+  bff:
     environment:
       SMS_PROVIDER: twilio
-      LIVE_SMS_ENABLED: "false"
+      LIVE_SMS_ENABLED: "true"
+      SMS_DAILY_SEGMENT_LIMIT: "${OTTERPOST_SMS_LIMIT:-50}"
+      TWILIO_TEST_DOUBLE: http://twilio:8000
+      TWILIO_REGION: ie1
       TWILIO_ACCOUNT_SID: AC00000000000000000000000000000000
       TWILIO_AUTH_TOKEN: "00000000000000000000000000000000"
+      TWILIO_API_KEY_SID: SK00000000000000000000000000000000
+      TWILIO_API_KEY_SECRET: "00000000000000000000000000000000"
       TWILIO_FROM_NUMBER: "+447700900456"
       LIVE_SMS_ALLOWLIST: "+447700900123"
-      TWILIO_CUSTOMER: alex
+      TWILIO_CUSTOMER: "${OTTERPOST_SMS_CUSTOMER:-alex}"
       TWILIO_PUBLIC_ORIGIN: https://demo.example.org
-      CI: "true"

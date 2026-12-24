@@ -2,7 +2,7 @@
 
 from uuid import uuid4
 
-from recording import Actors, command, expect_sql, login, receipts, sql, staff, state
+from recording import Actors, expect_sql, login, sql, staff, state
 
 
 def test_inbox_never_guesses_a_case(client: Actors) -> None:
@@ -42,23 +42,11 @@ def test_inbox_never_guesses_a_case(client: Actors) -> None:
     assert sql("SELECT status FROM otterpost.sms_inbound WHERE body IS NULL") == "routed"
 
 
-def test_stop_cancels_scheduled_sms(client: Actors) -> None:
+def test_provider_routes_stay_closed_on_a_simulated_phone(client: Actors) -> None:
     assert state(client)["sms_mode"] == "simulated"
     inbound = "/hooks/twilio/inbound"
-    # The BFF checks the signed envelope before the vendor sees the request.
-    assert client.sam.post(inbound).status_code == 403
+    assert client.sam.post(inbound).status_code == 404
     headers = {"X-Twilio-Signature": "synthetic"}
     assert client.sam.post(inbound, headers=headers, data={"Body": "STOP"}).status_code == 404
-    command(client, "subscribe").raise_for_status()
     assert staff(client, "release_sms", generation=1).status_code == 409
-    stop = {
-        "action": "sms_stop",
-        "request_id": str(uuid4()),
-        "expected_version": state(client)["control_version"],
-    }
-    client.alex.post("/api/me/parcels/OP-1047/commands", json=stop).raise_for_status()
-    assert state(client)["sms_opted_out"] and not state(client)["sms_consent"]
-    assert command(client, "subscribe").status_code == 409
-    command(client, "advance").raise_for_status()
-    assert state(client)["status"] == "cancelled" and receipts() == 0
     assert sql("SELECT count(*) FROM otterpost.sms_segment_spend") == "0"

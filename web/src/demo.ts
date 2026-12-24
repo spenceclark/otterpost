@@ -9,11 +9,10 @@ export type QueueItem = {
   next_action: string;
   deadline: string | null;
 };
-export type BusinessAction = "investigate" | "clock" | "clock_delivery" | "cancel" | "schedule" | "reply" | "takeover" | "handback" | "send" | "pause" | "resume"
+export type BusinessAction = "case" | "clock" | "clock_delivery" | "cancel" | "schedule" | "reply" | "takeover" | "handback" | "send" | "pause" | "resume"
   | "claim" | "complete" | "assist" | "book" | "premium" | "approve" | "reject" | "replay"
-  | "sms_reply" | "sms_stop" | "sms_select" | "release_sms"
-  | "confirm_absence" | "resolve_conflict" | "late_finding" | "reconcile" | "feedback" | "reopen_dispute" | "resolve_dispute";
-export type Rating = "helpful" | "needs_review";
+  | "sms_reply" | "sms_stop" | "sms_select"
+  | "confirm_absence" | "resolve_conflict" | "late_finding" | "reconcile" | "reopen_dispute" | "resolve_dispute";
 export type SmsMode = "simulated" | "disabled" | "live";
 export type SmsStatus = "pending" | "queued" | "sent" | "delivered" | "uncertain" | "failed" | "suppressed";
 export type Entry = {
@@ -22,11 +21,10 @@ export type Entry = {
   source: string;
   body: string;
   audience?: "dispatch" | "shared";
-  author?: string; covers?: number | null; finding_id?: number | null;
-  trace_id?: string | null;
-  can_rate?: boolean;
-  rating?: Rating | null;
-  replay?: { schema: 1; decision: string } | null;
+  author?: string;
+  keeps?: number[];
+  automatic?: boolean;
+  delivery?: "waiting" | "submitting" | "queued" | "sent" | "delivered" | "failed" | "uncertain" | "stopped";
 };
 export type OperationalNote = {
   id: string;
@@ -38,24 +36,38 @@ export type OperationalNote = {
   current: boolean;
   author_name: string;
 };
-export type Commitment = { id: number; kind: "check" | "late" | "monitor" | "watch" | "update";
-  review: string; deadline: string; channel: "sms" | "web"; state: string; checked?: string; blocked?: boolean };
-type Report = { id: number; shared?:number; at: string; depot: string; author: string; summary: string;
-  review?: string; start?: string; end?: string; state: string };
-export type Investigation = {
-  revision: number; offer: Commitment | null; promise: Commitment | null; finding: Report | null;
-  closed: boolean; channel?: string; risk?: string; outcomes?: Commitment[]; reports?: Report[]; checked_at: string;
-  task?: { id: number; title: string; question: string; revision: number; due: string; claimant?: string; escalated?: string; attempted?: string; escalate_at: string };
-  constraints?: {id: number; relation: string; time: string; message: number; sequence: number}[];
+export type FollowUp = {
+  id: number; about: string; check_at: string; contact_by: string; channel: "sms" | "web";
+  only_if_undelivered: boolean; state: string; blocked?: boolean; stage?: number;
+};
+export type Answer = {
+  id: number; state: string; author: string; at: string; depot: string; summary: string; private?: string;
+  review?: string; start?: string; end?: string;
+};
+export type SupportRequest = {
+  id: number; title: string; revision: number; due: string; escalate_at: string; urgent: boolean; transfer: boolean;
+  claimant: string | null; escalated?: string; attempted?: string; entries: { at: string; by: string; body: string }[];
+};
+/** Otto's side of the case. The second group is only sent to Dispatch. */
+export type Support = {
+  revision: number; checked_at: string; offer: FollowUp | null; follow_ups: FollowUp[]; texts: boolean;
+  answer: Pick<Answer, "summary" | "at" | "depot" | "start" | "end"> | null;
+  request?: SupportRequest | null; notes?: { id: number; at: string; note: string; sequence: number }[];
+  answers?: Answer[]; history?: FollowUp[]; reminders?: { id: number; at: string; note: string }[];
+  risk?: string | null; channel?: "sms" | "web";
+};
+export type Turn = {
+  id: string; clock_at: string; outcome: "committed" | "superseded" | "failed";
+  trace: { woken_by: string[]; model_calls: number; seconds: number;
+    steps: { tool: string; args: object; result: { refused?: string } }[] };
 };
 export type Parcel = {
-  investigation?: Investigation;
+  support?: Support;
   notes?: OperationalNote[];
   delivery_id?: string;
   case_id?: string;
   customer_id?: string;
   worker_available?: boolean;
-  retrying?: boolean;
   recovery_actions?: string[];
   conflict_id?: string;
   conflicting_status?: string;
@@ -153,6 +165,8 @@ const parcelPath = (reference: string) =>
   `/api/${dispatch ? "dispatch" : "me"}/parcels/${encodeURIComponent(reference)}`;
 export const readQueue = () => request<QueueItem[]>("/api/dispatch/queue");
 export const read = (reference: string) => request<Parcel>(parcelPath(reference));
+export const readTurns = (reference: string) =>
+  request<Turn[]>("/api/dispatch/parcels/" + encodeURIComponent(reference) + "/turns");
 export type Submission = {
   request_id: string;
   body: string;
@@ -205,8 +219,8 @@ export function send(session: Session, parcel: Parcel, action: Action, requestId
 
 export function operate(session: Session, parcel: Parcel, action: BusinessAction, args: object, request_id: string) {
   const ref = encodeURIComponent(parcel.reference);
-  if (action === "investigate") return request<Receipt>("/api/investigations/" + ref, {
-    request_id, action, expected_version: parcel.control_version, revision: parcel.investigation?.revision, ...args
+  if (action === "case") return request<Receipt>("/api/cases/" + ref, {
+    request_id, revision: parcel.support?.revision, ...args
   }, session);
   const path = action === "sms_reply" || action === "sms_stop" || action === "sms_select"
     ? parcelPath(parcel.reference) + "/commands"

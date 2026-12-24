@@ -15,7 +15,6 @@ PRIVATE = {
     "DEMO_CONTROLS": "false",
     "LIVE_SMS_ENABLED": "false",
     "MODEL_PROVIDER": "scripted",
-    "LANGSMITH_TRACING": "false",
 }
 # App Platform probes the two internal-only services by dynamic IP.
 # Business calls authenticate independently of the Host header.
@@ -59,26 +58,22 @@ SECRETS = {
             "APPLICATION_DSN",
             "VENDOR_TOKEN",
             "SUBSCRIPTION_SECRET",
-            "WORKER_TOKEN",
             "EVENT_TOKEN",
         )
     },
-    "otto": {k: k for k in ("OTTO_DSN", "WORKER_TOKEN", "EVENT_TOKEN", "REFUND_TOKEN")},
+    "otto": {k: k for k in ("OTTO_DSN", "EVENT_TOKEN")},
     "migrate": {
-        **{
-            k: k
-            for k in (
-                "PGHOST",
-                "PGUSER",
-                "PGPASSWORD",
-                "VENDOR_TOKEN",
-                "SUBSCRIPTION_SECRET",
-                "ALEX_HASH",
-                "SAM_HASH",
-                "DISPATCH_HASH",
-            )
-        },
-        "OTTO_DSN": "CHECKPOINT_DSN",
+        k: k
+        for k in (
+            "PGHOST",
+            "PGUSER",
+            "PGPASSWORD",
+            "VENDOR_TOKEN",
+            "SUBSCRIPTION_SECRET",
+            "ALEX_HASH",
+            "SAM_HASH",
+            "DISPATCH_HASH",
+        )
     },
 }
 IMAGES = {

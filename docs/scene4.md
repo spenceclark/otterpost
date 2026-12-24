@@ -1,5 +1,7 @@
 # Scene 4 · When the vendor has a bug
 
+**Historical.** Recorded with the pilot, which was replaced on 24 December 2026. The Logistics defect and the 12.1 fix are unchanged.
+
 **On-screen title — The vendor strikes back**
 
 Alex gets a redelivery for Tuesday. On Tuesday the driver can’t get in. Why won’t the system let anyone book Wednesday?
@@ -29,11 +31,11 @@ Insert these cards between shots 4 and 5, within the fictional engagement.
 
 Closing line after shot 6 — **Same Otto. Same application. Different vendor release.**
 
-On 12 there is no rejected booking pop-up to film. Otto sees an apparently active booking and stops before submitting another. Dispatch has the same limitation. The [browser test](../web/tests/scene4.spec.ts) checks the operator request separately after takeover. The second take starts from the same initial conditions. It does not demonstrate automatic repair of a historical booking.
+On 12 there is no rejected booking pop-up to film. Otto sees an apparently active booking and stops before submitting another. Dispatch has the same limitation. The [browser test](https://github.com/spenceclark/otterpost/blob/95c876b/web/tests/scene4.spec.ts) checks the operator request separately after takeover. The second take starts from the same initial conditions. It does not demonstrate automatic repair of a historical booking.
 
 ## Rehearsal
 
-The [Playwright test](../web/tests/scene4.spec.ts) signs into both portals, runs the steps above and captures each turn. It waits for Otto’s second scan outcome before takeover. It uses the operator’s session to verify the refusal separately. Only the test harness reads the inbox. The [CI matrix](../.github/workflows/ci.yml) runs this on each release and retains the screenshots.
+The [Playwright test](https://github.com/spenceclark/otterpost/blob/95c876b/web/tests/scene4.spec.ts) signs into both portals, runs the steps above and captures each turn. It waits for Otto’s second scan outcome before takeover. It uses the operator’s session to verify the refusal separately. Only the test harness reads the inbox. The [CI matrix](../.github/workflows/ci.yml) runs this on each release and retains the screenshots.
 
 ### Captured browser evidence · 23 December 2026
 

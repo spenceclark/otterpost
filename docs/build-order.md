@@ -1,5 +1,7 @@
 # OtterPost build order
 
+**For work on Otto himself, start with [the agent contract](otto.md).** This page records how the platform was built.
+
 For the two-day *Meet Otto* journey, see [Amendment 02](otterpost-amendment-02-investigations.md) and the [implemented investigation profile](investigations.md).
 
 For the existing pilot, start with the [four recording scenes](otterpost-spec.md#2-the-story-to-record) and [local runbook](runbook.md). The [migration inventory](migration.md) maps the prior Python prototype to the split implementation. [The API change log](contract.md) separates the language port from changes to integrate Otto.
@@ -34,13 +36,13 @@ The baseline at `9fb41b9` covered the first two milestones and the core manual a
 ### Verification
 
 - The .NET suite passed 15 tests. The offline Python suite passed 75. Ruff, Pyright, TypeScript and the production web build passed.
-- The [recording suite](../evals/test_recording.py) passed all 22 scenarios on disposable Postgres. Seven were repeated on the final worker image, including approval and rejection with customer chat already queued. The worker resumes the decision before processing the ordinary thread. The uncertain-booking drill seeds an ambiguous operation and tests recovery with and without a provider receipt.
-- All five Chrome tests passed across manual and integrated stacks. The [Dispatch journey](../web/tests/phase3a.spec.ts) checks private handback decisions, redelivery confirmation and a delivery that supersedes a call while the operator is typing.
+- The [recording suite](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_recording.py) passed all 22 scenarios on disposable Postgres. Seven were repeated on the final worker image, including approval and rejection with customer chat already queued. The worker resumes the decision before processing the ordinary thread. The uncertain-booking drill seeds an ambiguous operation and tests recovery with and without a provider receipt.
+- All five Chrome tests passed across manual and integrated stacks. The [Dispatch journey](https://github.com/spenceclark/otterpost/blob/95c876b/web/tests/phase3a.spec.ts) checks private handback decisions, redelivery confirmation and a delivery that supersedes a call while the operator is typing.
 - Two [live synthetic scenarios](contract.md#phase-3a-live-checks) passed with OpenRouter and LangSmith. SMS and courier delivery remained simulated. The route audit found no deprecated requests.
 
 ## Phase 3B · Dispatch follow-through · integrated and verified
 
-All three branches started from the shared plan at `68569f7` and are integrated on `codex/runtime`. The [Dispatch journey](../web/tests/phase3b.spec.ts) demonstrates rating an earlier decision, reopening a disputed delivery, checking the original proof, exchanging messages and recording a resolution. The [service rehearsals](../evals/test_dispatch.py) also leave a depot call unanswered while Otto is down. Dispatch receives one escalation and retains the same authority when Otto returns.
+All three branches started from the shared plan at `68569f7` and are integrated on `codex/runtime`. The [Dispatch journey](https://github.com/spenceclark/otterpost/blob/95c876b/web/tests/phase3b.spec.ts) demonstrates rating an earlier decision, reopening a disputed delivery, checking the original proof, exchanging messages and recording a resolution. The [service rehearsals](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_dispatch.py) also leave a depot call unanswered while Otto is down. Dispatch receives one escalation and retains the same authority when Otto returns.
 
 | Worktree | Owner and scope | Acceptance |
 | --- | --- | --- |
@@ -82,7 +84,7 @@ The three worktrees started from the shared plan at `6a2324b` and are integrated
 
 ### Verification
 
-- The [browser journeys](../web/tests/phase4a.spec.ts) cover a simulated delay text, SMS reply, choosing between two open cases, account-wide STOP and the Dispatch release flow. The release journey intercepts API calls in the browser.
+- The [browser journeys](https://github.com/spenceclark/otterpost/blob/95c876b/web/tests/phase4a.spec.ts) cover a simulated delay text, SMS reply, choosing between two open cases, account-wide STOP and the Dispatch release flow. The release journey intercepts API calls in the browser.
 - The [signed rehearsal](../evals/test_twilio.py) uses real Postgres and an in-memory provider transport. Concurrent retries produced one HTTP submission and one charge. A signed callback reconciled a lost response. Duplicate and older statuses left one sent message and no parcel proof. Demo reset retained the charge, used arm, provider deduplication keys and opt-out.
 - The v7 to v11 upgrade preserved the pending commitment. All 22 recording scenarios, three Dispatch scenarios, two simulated SMS scenarios, the signed rehearsal and eight browser journeys passed. The offline suites passed 52 .NET tests and 92 Python tests. The separate .NET release test ran inside the signed rehearsal.
 - The live OpenRouter and LangSmith redelivery scenario verified five metadata-only decision traces and simulated receipt feedback. Across Alex and Sam, 12 settled calls cost USD 0.000321005. SMS and courier effects stayed simulated.
@@ -134,7 +136,7 @@ Use `otterpost_agent` on 8012, `otterpost_web` on 8013 and `otterpost_platform` 
 
 **23 December 2026 · local exercise.** This was a fictional engagement on codex/runtime starting from f9bcf17. The two added briefs after 61da0bd changed no executable inputs. The old schema 11 stack ran db, migrate, partner and backend with optional checkpoints and otto. Its ASP.NET process served the browser. The [22-path capture](phase4a-openapi.json) and [synthetic browser and event samples](4a-baseline.json) preserve Alex’s confirmed promise, Dispatch visibility, the original sequence and consent event. The dated 4A results above are the original benchmark.
 
-The fresh baseline produced 52 regular .NET passes and 92 offline Python passes. Two initial integration invocations overlapped on a shared disposable project, so their results were discarded. An isolated archived run stopped after six passes at an HTTP 429. The separate archived recording run passed 21 of 22. The failed equality check observed the independent tracking poll changing only the freshness flag. The current [rehearsal](../evals/test_recording.py) checks protected state while allowing the poll to finish. The old checkout was left intact.
+The fresh baseline produced 52 regular .NET passes and 92 offline Python passes. Two initial integration invocations overlapped on a shared disposable project, so their results were discarded. An isolated archived run stopped after six passes at an HTTP 429. The separate archived recording run passed 21 of 22. The failed equality check observed the independent tracking poll changing only the freshness flag. The current [rehearsal](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_recording.py) checks protected state while allowing the poll to finish. The old checkout was left intact.
 
 ### What changed before the freeze
 

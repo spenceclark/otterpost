@@ -4,6 +4,9 @@ BEGIN;
 TRUNCATE application.approvals;
 DELETE FROM otto.private_checks WHERE workspace_id='10000000-0000-4000-8000-000000000001';
 DELETE FROM otto.case_notes WHERE workspace_id='10000000-0000-4000-8000-000000000001';
+DELETE FROM application.otto_cases WHERE workspace_id='10000000-0000-4000-8000-000000000001';
+-- Keep real opt-outs, spend and SIDs. A waiting reply belongs to the take that is ending.
+UPDATE application.text_inbound SET body=NULL WHERE body IS NOT NULL;
 TRUNCATE application.sessions, application.relay, application.commands, application.activity, application.ratings;
 DELETE FROM otterpost.notes WHERE workspace_id='10000000-0000-4000-8000-000000000001';
 -- Match only this demo's opaque thread IDs, leaving other workspaces alone.

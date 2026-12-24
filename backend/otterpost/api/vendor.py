@@ -1,15 +1,12 @@
 """Finite vendor client. No inbound headers or browser-supplied actor IDs cross this boundary."""
 
 import re
-from contextvars import ContextVar
 from typing import Any
 from uuid import UUID
 
 import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel
-
-trace_parent: ContextVar[str | None] = ContextVar("trace_parent", default=None)
 
 
 class Facts(BaseModel):
@@ -46,10 +43,7 @@ class Vendor:
             method or ("GET" if body is None else "POST"),
             path,
             json=body,
-            headers={
-                **self.headers,
-                **({"traceparent": parent} if (parent := trace_parent.get()) else {}),
-            },
+            headers=self.headers,
         )
         if not response.is_success:
             if response.status_code >= 500:

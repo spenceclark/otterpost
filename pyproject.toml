@@ -3,15 +3,12 @@ name = "otterpost"
 version = "0.1.0"
 requires-python = ">=3.14,<3.15"
 dependencies = [
-    "a2a-sdk[fastapi]==1.4.1",
     "argon2-cffi>=25.1.0",
     "deepagents>=0.7.55",
     "fastapi>=0.120,<1",
     "httpx>=0.28,<1",
     "langchain>=1.7.1",
     "langchain-openrouter>=0.3.1",
-    "langgraph-checkpoint-postgres>=3.3.0",
-    "langsmith>=0.18.2",
     "psycopg[binary,pool]>=3.2,<4",
     "pydantic-settings>=2.10,<3",
     "tzdata",
@@ -20,6 +17,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "anthropic>=2.24,<3",
     "pyright>=1.1.405",
     "pytest>=9,<10",
     "ruff>=0.14",
@@ -41,7 +39,7 @@ extend-select = ["I", "UP", "B", "ASYNC"]
 
 [tool.pyright]
 include = ["backend", "evals", "deploy"]
-extraPaths = ["backend"]
+extraPaths = ["backend", "backend/tests"]
 pythonVersion = "3.14"
 typeCheckingMode = "standard"
 venvPath = "."

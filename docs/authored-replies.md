@@ -1,5 +1,7 @@
 # Otto’s own words
 
+**Dated evidence, 24 December 2026.** Results for the build reviewed in [the agent contract](otto.md#where-the-code-stands). Every case follows the parcel-is-late story. The pass counts say little about other conversations.
+
 Two browser rehearsals and a live evaluation with `deepseek/deepseek-v4.1-flash-1214` through OpenRouter. SMS went to a simulated inbox. The original Logistics 12 release supplied the tracking events. The cast, clock, parcel and depot reports were test inputs. Otto received no transcript to follow.
 
 [Main story](#main-story) · [Alternative story](#alternative-story) · [Results](#results) · [Run the checks](recording-investigation.md#automated-checks)
@@ -12,7 +14,7 @@ Otto can offer a conditional text, schedule an authorised update even if nothing
 
 For a deadline without fresh news, Otto writes a separate message in advance. That writing call receives only the language and the conditions. The deadline service checks the live case, releases the appropriate complete draft once and records the sender as `Service`. The receipt distinguishes it from an immediate model reply. An obligation with no usable backup stays visible to Dispatch.
 
-The [planner and writer](../backend/otterpost/agent/langchain/investigator.py), [case rules](../backend/otterpost/domain/investigations.py) and [deadline service](../backend/otterpost/api/investigations.py) use no English phrase lists, sentence assembly or regular expressions to compose or assess Otto’s replies. The offline UI fixture uses placeholders. This change covers the investigation workflow. The original pilot remains separate.
+The [planner and writer](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/agent/langchain/investigator.py), [case rules](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/domain/investigations.py) and [deadline service](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/api/investigations.py) use no English phrase lists, sentence assembly or regular expressions to compose or assess Otto’s replies. The offline UI fixture uses placeholders. This change covers the investigation workflow. The original pilot remains separate.
 
 ## Main story
 
@@ -91,4 +93,4 @@ The writer, reader and evidence reviewer are three uses of the same model in dif
 * The [earlier scorecard](evaluation/verified-arrival/investigation_scorecard.jsonl) failed when the depot opened after Alex had to leave. The [separate repeat](evaluation/verified-arrival/previous-failures.jsonl) passed. Both are retained. The planner now gets explicit guidance to clarify later contact when no useful check fits.
 * An early backup implied the parcel was on hold. The contingency writer now sees only the language and notification conditions. A second reader checks that the draft doesn't invent a status, time or follow-up.
 
-The [local tests](../backend/tests/test_shift_continuity.py) cover replay, rejected promises, privacy, stale evidence, backup handling, deadlines and handover. The backend suite passed 228 tests. Six default evaluation tests passed and 70 opt-in tests were skipped by that command. The two live Logistics freeze tests passed separately. Ruff, Pyright and the web production build passed.
+The [local tests](https://github.com/spenceclark/otterpost/blob/95c876b/backend/tests/test_shift_continuity.py) cover replay, rejected promises, privacy, stale evidence, backup handling, deadlines and handover. The backend suite passed 228 tests. Six default evaluation tests passed and 70 opt-in tests were skipped by that command. The two live Logistics freeze tests passed separately. Ruff, Pyright and the web production build passed.

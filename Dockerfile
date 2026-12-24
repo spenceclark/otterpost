@@ -8,7 +8,7 @@ RUN npm run build
 
 FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim AS runtime
 WORKDIR /app
-ENV OTEL_INSTRUMENTATION_A2A_SDK_ENABLED=false UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never PATH="/app/.venv/bin:$PATH"
+ENV LANGSMITH_TRACING=false UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never PATH="/app/.venv/bin:$PATH"
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY backend/otterpost/ backend/otterpost/

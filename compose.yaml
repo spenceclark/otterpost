@@ -22,7 +22,6 @@ services:
       - ./db:/db:ro
       - keys:/keys
       - worker:/worker
-      - peer:/peer
     environment:
       OTTO_ENABLED: ${OTTO_ENABLED:-false}
       SERVICE_ID: &principal "${SERVICE_ID:-40000000-0000-4000-8000-000000000001}"
@@ -90,7 +89,6 @@ services:
       WORKER_URL: http://otto:8000
       OTTO_ENABLED: ${OTTO_ENABLED:-false}
       MODEL_PROVIDER: ${MODEL_PROVIDER:-scripted}
-      TRACE_ORIGIN: ${TRACE_ORIGIN:-https://eu.smith.langchain.com}
       DEMO_CONTROLS: "true"
       OTTERPOST_E2E: ${OTTERPOST_E2E:-0}
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
@@ -99,17 +97,6 @@ services:
       interval: 4s
       timeout: 5s
       retries: 25
-  checkpoints:
-    networks: [agent]
-    profiles: [otto]
-    image: ${COMPOSE_PROJECT_NAME}-otto
-    pull_policy: never
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    environment:
-      - OTTO_DSN=postgresql://otto_setup:local-checkpoints@db/otterpost
-    command: ["python", "-m", "otterpost.agent.langchain.checkpoints"]
   otto:
     networks: [agent]
     profiles: [otto]
@@ -120,43 +107,25 @@ services:
     depends_on:
       bff:
         condition: service_healthy
-      checkpoints:
-        condition: service_completed_successfully
     volumes:
       - worker:/keys:ro
-      - peer:/peer:ro
     environment:
       - OTTO_DSN=postgresql://otto_app:local-otto@db/otterpost
       - OPENROUTER_API_KEY
       - MODEL_PROVIDER=${MODEL_PROVIDER:-scripted}
       - MODEL_ID=${MODEL_ID:-deepseek/deepseek-v4.1-flash-1214}
-      - MODEL_REASONING=disabled
-      - MODEL_TIMEOUT_SECONDS=${MODEL_TIMEOUT_SECONDS:-25}
-      - MODEL_OUTPUT_TOKENS=${MODEL_OUTPUT_TOKENS:-384}
+      - MODEL_REASONING=${MODEL_REASONING:-low}
+      - MODEL_TIMEOUT_SECONDS=${MODEL_TIMEOUT_SECONDS:-45}
+      - MODEL_OUTPUT_TOKENS=${MODEL_OUTPUT_TOKENS:-4000}
       - INFERENCE_DAILY_LIMIT_USD=${INFERENCE_DAILY_LIMIT_USD:-1.00}
-      - LANGSMITH_TRACE_MODE=${LANGSMITH_TRACE_MODE:-redacted}
-      - LANGSMITH_TRACING=${LANGSMITH_TRACING:-false}
-      - LANGSMITH_PROJECT=${LANGSMITH_PROJECT:-otterpost-dev}
-      - LANGSMITH_ENDPOINT=${LANGSMITH_ENDPOINT:-https://eu.api.smith.langchain.com}
-      - LANGSMITH_API_KEY
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=2)"]
       interval: 4s
       timeout: 4s
       retries: 25
-  refund:
-    networks: [agent]
-    profiles: [peer]
-    image: ${COMPOSE_PROJECT_NAME}-otto
-    pull_policy: never
-    volumes:
-      - peer:/peer:ro
-      - ./evals/refund_desk.py:/refund_desk.py:ro
-    entrypoint: ["python", "/refund_desk.py"]
 volumes:
   pgdata:
   keys:
   worker:
-  peer:
 networks:
   agent:

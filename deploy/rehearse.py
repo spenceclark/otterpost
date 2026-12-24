@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import secrets
 import ssl
 import subprocess
@@ -41,7 +42,11 @@ def compose(*args: str) -> str:
         # Never dump the rendered spec, response bodies or the database environment.
         if "Staging migration failed at /deploy/bootstrap.sql:" in result.stderr:
             raise BaselineRejected("Staging bootstrap rejected the database")
-        raise RuntimeError(f"{args[0]} failed for {PROJECT}")
+        # The job reports a file and line, or its own fixed message. Both are safe to repeat.
+        where = re.search(
+            r"Staging migration failed at [/\w.:-]+|(?:ValueError|KeyError): .{0,80}", result.stderr
+        )
+        raise RuntimeError(f"{args[0]} failed for {PROJECT}. {where[0] if where else ''}")
     return result.stdout.strip()
 
 
@@ -85,10 +90,8 @@ def populate(ca: str, login: str) -> None:
             "VENDOR_TOKEN",
             "SUBSCRIPTION_SECRET",
             "EVENT_TOKEN",
-            "WORKER_TOKEN",
             "COURIER_WEBHOOK_SECRET",
             "PARTNER_TOKEN",
-            "REFUND_TOKEN",
         )
     }
     password = secrets.token_hex(32)
@@ -102,7 +105,8 @@ def populate(ca: str, login: str) -> None:
         "VENDOR_DSN": "otterpost_app",
         "APPLICATION_DSN": "portal_app",
         "OTTO_DSN": "otto_app",
-        "CHECKPOINT_DSN": "otto_setup",
+        # The frozen migrations grant to this role. Nothing signs in as it any more.
+        "UNUSED_DSN": "otto_setup",
     }.items():
         pwd = secrets.token_hex(32)
         sql(f"CREATE ROLE {role} LOGIN PASSWORD '{pwd}'")
@@ -140,13 +144,6 @@ def populate(ca: str, login: str) -> None:
                 "retries": 16,
             }
         SERVICES[name] = service
-    SERVICES["refund"] = {
-        "image": "otterpost-4b-runtime:local",
-        "pull_policy": "never",
-        "environment": {"REFUND_TOKEN": values["REFUND_TOKEN"]},
-        "volumes": [f"{(ROOT / 'evals/refund_desk.py').as_posix()}:/refund.py:ro"],
-        "entrypoint": ["python", "/refund.py"],
-    }
     SERVICES["edge"] = {
         "image": NGINX,
         "ports": ["127.0.0.1::443"],
@@ -178,7 +175,7 @@ def check(login: str) -> None:
     else:
         raise AssertionError("Adopted an unexpected staging login")
     print(
-        "Replayed non-superuser migration and checkpoint setup, rejected changed credentials",
+        "Replayed non-superuser migration, rejected changed credentials",
         flush=True,
     )
     # Prove that the hosted clock recovers missed minutes, even on a fast run.
@@ -235,13 +232,9 @@ def check(login: str) -> None:
             "Verified private routes, TLS, clock, login, CSRF, signed relay and portal reply",
             flush=True,
         )
-        peer = ("run", "--rm", "--no-deps", "-T", "refund")
-        task_id, scan = compose(*peer).split()
-        assert scan == "out_for_delivery"
         compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "otto")
-        compose(*peer, "--read", task_id)
         assert client.get(parcel).is_success
-        print("A2A task and portal session survived worker replacement", flush=True)
+        print("The portal session survived worker replacement", flush=True)
 
 
 def main() -> None:

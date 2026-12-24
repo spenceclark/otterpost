@@ -85,7 +85,6 @@ def validate_hosted() -> None:
         os.getenv("DEMO_CONTROLS") != "false"
         or os.getenv("LIVE_SMS_ENABLED") != "false"
         or os.getenv("MODEL_PROVIDER") != "scripted"
-        or os.getenv("LANGSMITH_TRACING") != "false"
         or os.getenv("OTTO_ENABLED") != "true"
     ):
         raise ValueError("Unsafe hosted staging configuration")

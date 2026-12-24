@@ -1,0 +1,471 @@
+"""Run Otto on every case. Persist first, think outside the locks, commit effects and words together."""
+
+import asyncio
+import hashlib
+import json
+import logging
+from copy import deepcopy
+from time import monotonic
+from typing import Any
+from uuid import UUID, uuid4
+
+import httpx
+from fastapi import HTTPException
+from psycopg.types.json import Jsonb
+
+from otterpost.adapters.twilio import present
+from otterpost.api.vendor import Facts, Vendor
+from otterpost.domain import events
+from otterpost.domain.case import (
+    Data,
+    Refused,
+    dt,
+    initial,
+    log,
+    projection,
+    replay,
+    require,
+    wake,
+)
+
+logger = logging.getLogger(__name__)
+ATTEMPTS = 3
+PATIENCE = 45  # Seconds a customer waits for an unreachable Otto before a person is asked.
+FAULTS = (HTTPException, httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError)
+
+
+# Storage
+
+
+async def lookup(db: Any, workspace: Any, ref: str, lock: bool = False) -> Data | None:
+    sql = "SELECT * FROM otto_cases WHERE workspace_id=%s AND reference=%s"
+    return await (
+        await db.execute(sql + (" FOR UPDATE" if lock else ""), (workspace, ref))
+    ).fetchone()
+
+
+async def save(db: Any, row: Data, s: Data) -> None:
+    """A new reason to wake Otto interrupts any turn in progress, so he thinks again with it in view."""
+    fresh = s["reasons"] != row["document"]["reasons"]
+    await db.execute(
+        """UPDATE otto_cases SET document=%s, revision=revision+1,
+        lease=CASE WHEN %s THEN NULL ELSE lease END,
+        lease_until=CASE WHEN %s THEN NULL ELSE lease_until END,
+        retry_at=CASE WHEN %s THEN NULL ELSE retry_at END,
+        failures=CASE WHEN %s THEN 0 ELSE failures END
+        WHERE workspace_id=%s AND reference=%s""",
+        (Jsonb(s), *[fresh] * 4, row["workspace_id"], row["reference"]),
+    )
+    if fresh:
+        row["failures"] = 0
+    row["revision"] += 1
+    row["document"] = s
+
+
+async def record(db: Any, row: Data, turn: Data, outcome: str) -> None:
+    await db.execute(
+        """INSERT INTO otto_turns(id,workspace_id,reference,clock_at,outcome,trace)
+        VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+        (
+            turn["id"],
+            row["workspace_id"],
+            row["reference"],
+            row["document"]["now"],
+            outcome,
+            Jsonb(turn["trace"]),
+        ),
+    )
+
+
+async def turns(state: Any, workspace: Any, ref: str) -> list[Data]:
+    async with state.pool.connection() as db:
+        return await (
+            await db.execute(
+                """SELECT id,created_at,clock_at,outcome,trace FROM otto_turns
+                WHERE workspace_id=%s AND reference=%s ORDER BY created_at DESC LIMIT 50""",
+                (workspace, ref),
+            )
+        ).fetchall()
+
+
+# Portal
+
+
+async def attach(state: Any, p: Data, user: Data, staff: bool, customer_id: Any) -> None:
+    """Add Otto's side of the case to a portal read, and learn from it what he can't see himself.
+
+    Logistics hides a case from Otto once it is delivered or a person takes over. Only a
+    signed-in read of the same parcel can then bring the document up to date.
+    """
+    if not state.enabled:
+        return
+    async with state.pool.connection() as db:
+        row = await lookup(db, user["workspace_id"], p["reference"], True)
+        if not row:
+            row = await (
+                await db.execute(
+                    """INSERT INTO otto_cases(workspace_id,reference,customer_id,customer_name,document)
+                    VALUES(%s,%s,%s,%s,%s) RETURNING *""",
+                    (
+                        user["workspace_id"],
+                        p["reference"],
+                        customer_id,
+                        p["customer_name"],
+                        Jsonb(initial()),
+                    ),
+                )
+            ).fetchone()
+        s = deepcopy(row["document"])
+        present(p, state.phone, state.stopped, customer_id)
+        events.observe(s, p, row["customer_name"], p["owner"])
+        del p["phone"]
+        if state.phone and not staff:
+            sql = "SELECT 1 FROM text_inbound WHERE customer_id=%s AND body IS NOT NULL"
+            p["sms_clarification"] = bool(await (await db.execute(sql, (customer_id,))).fetchone())
+        if s != row["document"]:
+            await save(db, row, s)
+    state.clock = p["clock_at"]
+    p["support"] = events.view(s, row["revision"], staff)
+    p["pending_messages"] = sum(r["kind"] == "customer" for r in s["reasons"])
+    merge(p, s, staff)
+
+
+def merge(p: Data, s: Data, staff: bool) -> None:
+    """Put Otto's messages into the Logistics timeline, keeping cause before effect."""
+    order: dict[int, tuple[int, int]] = {}
+    prior = 0
+    for m in s["history"]:
+        if m.get("sequence"):
+            prior = m["sequence"]
+            continue
+        if not m["shared"] and not staff:
+            continue
+        source = m["source"]
+        text = m.get("channel") == "sms"
+        if m.get("inbound"):
+            source = p["customer_name"] + (" · SMS" if text else "")
+        elif text:
+            source = "SMS" if m.get("text") else "Simulated SMS"
+        order[-m["id"]] = (prior, m["id"])
+        p["timeline"].append(
+            {
+                "sequence": -m["id"],
+                "source": source,
+                "body": m["body"],
+                "occurred_at": m["at"],
+                **({"delivery": m["text"]["status"]} if m.get("text") else {}),
+                **({"automatic": True} if m["shared"] and m["source"] == events.SYSTEM else {}),
+                **(
+                    {
+                        "audience": "shared" if m["shared"] else "dispatch",
+                        "author": m["source"],
+                        "keeps": m.get("keeps") or [],
+                    }
+                    if staff
+                    else {}
+                ),
+            }
+        )
+    p["timeline"].sort(
+        key=lambda r: (dt(r["occurred_at"]), order.get(r["sequence"], (r["sequence"], 0)))
+    )
+
+
+async def command(state: Any, client: Vendor, user: Data, ref: str, b: Data) -> Data:
+    """A button press in either portal. The caller has already refreshed the case."""
+    if not state.enabled:
+        raise HTTPException(404)
+    staff = user["role"] == "operator"
+    name = (await client.request("/api/v1/identity"))["actor"]["name"]
+    return await receipted(
+        state,
+        user,
+        ref,
+        b,
+        lambda s: (
+            events.staff_command(s, b, str(user["account_id"]), name)
+            if staff
+            else events.customer_command(s, b)
+        ),
+    )
+
+
+async def message(state: Any, user: Data, ref: str, b: Data, channel: str = "web") -> Data:
+    """Hold a customer's message here once Logistics stops taking them."""
+    body = b.get("body")
+    if not isinstance(body, str) or not body.strip() or len(body) > 2000:
+        raise HTTPException(422, "Enter a message.")
+    return await receipted(state, user, ref, b, lambda s: events.receive(s, body, channel))
+
+
+async def receipted(state: Any, user: Data, ref: str, b: Data, change: Any) -> Data:
+    actor = str(user["account_id"])
+    fingerprint = hashlib.sha256(json.dumps([ref, actor, b], sort_keys=True).encode()).hexdigest()
+    async with state.pool.connection() as db:
+        row = await lookup(db, user["workspace_id"], ref, True)
+        if not row or (user["role"] == "customer" and row["customer_id"] != user["account_id"]):
+            raise HTTPException(404)
+        old = await (
+            await db.execute("SELECT * FROM otto_receipts WHERE request_id=%s", (b["request_id"],))
+        ).fetchone()
+        if old:
+            if old["fingerprint"] != fingerprint:
+                raise HTTPException(409, "Request ID already used.")
+            return old["result"]
+        s = deepcopy(row["document"])
+        try:
+            if "revision" in b:
+                require(
+                    b["revision"] == row["revision"], "The case changed. Review it and try again."
+                )
+            change(s)
+        except Refused as exc:
+            raise HTTPException(409, str(exc)) from None
+        except KeyError, TypeError, AttributeError:
+            raise HTTPException(422, "Check the request fields.") from None
+        await save(db, row, s)
+        result = {
+            "request_id": b["request_id"],
+            "receipt_id": str(uuid4()),
+            "revision": row["revision"],
+            "status": "accepted",
+        }
+        await db.execute(
+            """INSERT INTO otto_receipts(workspace_id,reference,actor_id,request_id,fingerprint,result)
+            VALUES(%s,%s,%s,%s,%s,%s)""",
+            (user["workspace_id"], ref, actor, b["request_id"], fingerprint, Jsonb(result)),
+        )
+        return result
+
+
+async def briefed(state: Any, user: Data, ref: str, note: str) -> None:
+    """Keep the reason a person gave when they handed the case back."""
+    async with state.pool.connection() as db:
+        row = await lookup(db, user["workspace_id"], ref, True)
+        if row:
+            await save(db, row, {**row["document"], "briefing": note.strip()[:1000]})
+
+
+async def proof(state: Any, event: Data) -> None:
+    """Signed delivery proof still arrives after Logistics has hidden the case from Otto."""
+    async with state.pool.connection() as db:
+        row = await lookup(db, event["workspace_id"], event["reference"], True)
+        if not row or "now" not in row["document"]:
+            return
+        s = deepcopy(row["document"])
+        if s["delivered_at"] or event["case_version"] < s["version"]:
+            return
+        s["version"] = event["case_version"]
+        events.delivered(s, event["occurred_at"])
+        await save(db, row, s)
+
+
+# Otto
+
+
+def absorb(state: Any, s: Data, row: Data, facts: Facts | None) -> None:
+    if facts:
+        if facts.workspace != row["workspace_id"] or facts.customer_id != row["customer_id"]:
+            raise ValueError("Case scope mismatch")
+        present(facts.parcel, state.phone, state.stopped, facts.customer_id)
+        events.observe(s, facts.parcel, row["customer_name"], "otto", facts.model_dump(mode="json"))
+    elif state.clock and dt(state.clock) > dt(s["now"]):
+        s["now"] = state.clock
+
+
+async def think(state: Any, row: Data, lease: UUID) -> None:
+    """One turn. The worker works on a copy, then the same actions are committed here under lock."""
+    ref = row["reference"]
+    before = row["document"]
+    turn: Data | None = None
+    outcome = "failed"
+    try:
+        notes = []
+        if not before["delivered_at"]:
+            notes = [
+                n["body"]
+                for n in await state.service.notes(ref)
+                if n["visibility"] == "internal" and n["current"] and n["verified"]
+            ]
+        response = await state.worker.post(
+            "/turn",
+            headers=state.event_headers,
+            json={"case": projection(before), "notes": notes},
+            timeout=105,
+        )
+        response.raise_for_status()
+        turn = response.json()
+        assert turn
+        if turn["error"]:
+            raise ValueError(turn["error"])
+        async with state.gate:
+            facts = None if before["delivered_at"] else await state.service.facts(ref)
+            async with state.pool.connection() as db:
+                saved = await lookup(db, row["workspace_id"], ref, True)
+                if not saved or saved["lease"] != lease:
+                    outcome = "superseded"
+                else:
+                    s = deepcopy(saved["document"])
+                    absorb(state, s, row, facts)
+                    if s["reasons"] != before["reasons"] or s["owner"] != "otto":
+                        # Something new happened while he was thinking. Start again with it in view.
+                        outcome = "superseded"
+                    else:
+                        replay(s, turn["calls"])
+                        outcome = "committed"
+                    await save(db, saved, s)
+                await record(db, row, turn, outcome)
+        return
+    except HTTPException as exc:
+        # Delivered or taken over during the turn. The next read of the case explains which.
+        failed = exc.status_code not in (403, 404)
+        reason = type(exc).__name__
+    except Exception as exc:  # noqa: BLE001 - background work must always release its lease
+        failed = True
+        reason = str(exc) if isinstance(exc, Refused) else type(exc).__name__
+    logger.warning("Turn not committed (%s)", reason)
+    async with state.pool.connection() as db:
+        saved = await lookup(db, row["workspace_id"], ref, True)
+        if turn:
+            turn["trace"]["not_committed"] = reason
+            await record(db, row, turn, outcome)
+        if saved and saved["lease"] == lease:
+            await db.execute(
+                """UPDATE otto_cases SET lease=null, lease_until=null, failures=failures+%s,
+                retry_at=now()+(failures+1)*interval '3 seconds', revision=revision+1
+                WHERE workspace_id=%s AND reference=%s""",
+                (int(failed), row["workspace_id"], ref),
+            )
+
+
+async def deliver_effect(state: Any, row: Data, s: Data, facts: Facts) -> bool:
+    """Send one redelivery step to Logistics, using its saved ID for every retry."""
+    e = next((e for e in s["effects"] if e["state"] == "pending"), None)
+    if not e:
+        return False
+    if not e.get("body"):
+        p = facts.parcel
+        body = {
+            "request_id": e["id"],
+            "action": e["action"],
+            "expected_version": p["control_version"],
+            "assignment": facts.assignment,
+        }
+        if e["action"] != "assist":
+            body.update(slot=e["slot"], evidence_id=p["evidence_id"])
+            if e["action"] == "book" and e["slot"] == "premium-am":
+                body["approval_id"] = p["task_id"]
+        # Commit exactly what will be sent before sending it.
+        e["body"] = body
+        return True
+    try:
+        receipt = await state.service.submit(row["reference"], e["body"])
+    except httpx.HTTPError:
+        return False
+    except HTTPException as exc:
+        if exc.status_code in (429, 503):
+            return False
+        e["attempts"] = e.get("attempts", 0) + 1
+        if exc.status_code == 409 and e["attempts"] < 3:
+            e["body"] = None
+            return True
+        e.update(state="failed", error=str(exc.detail))
+        log(s, f"{e['about']} failed · {exc.detail}", "Service")
+        wake(s, "redelivery", f"{e['about']} was refused: {exc.detail}")
+        return True
+    e.update(state="sent", receipt=receipt["receipt_id"])
+    log(s, f"{e['about']} accepted by Logistics", "Service")
+    return True
+
+
+async def sweep(state: Any, row: Data, assigned: set[str]) -> None:
+    """Bring one case up to date, keep its deadlines, then start a turn if there is a reason to."""
+    key = (row["workspace_id"], row["reference"])
+    async with state.gate:
+        facts = None
+        if row["reference"] in assigned:
+            facts = await state.service.facts(row["reference"])
+            # After the clock moves, give the courier poll a moment before anyone acts on old scans.
+            if facts.parcel["fresh"]:
+                state.settling.pop(key, None)
+            elif monotonic() - state.settling.setdefault(key, monotonic()) < 3:
+                return
+        async with state.pool.connection() as db:
+            row = await lookup(db, *key, True) or row
+            s = deepcopy(row["document"])
+            if "now" not in s:
+                return
+            absorb(state, s, row, facts)
+            mine = s["owner"] == "otto" and (facts is not None or bool(s["delivered_at"]))
+            waiting = bool(s["reasons"]) and mine
+            if waiting and not state.available:
+                since = state.waiting.setdefault(key, monotonic())
+            else:
+                state.waiting.pop(key, None)
+                since = None
+            stuck = not state.available or row["failures"] >= 2
+            events.tick(s, stuck and mine)
+            if waiting and (
+                row["failures"] >= ATTEMPTS or (since and monotonic() - since > PATIENCE)
+            ):
+                events.give_up(s)
+            if facts and mine:
+                await deliver_effect(state, row, s, facts)
+            if s != row["document"]:
+                await save(db, row, s)
+            if not (s["reasons"] and mine and state.available):
+                return
+            lease = uuid4()
+            taken = await db.execute(
+                """UPDATE otto_cases SET lease=%s, lease_until=now()+interval '120 seconds'
+                WHERE workspace_id=%s AND reference=%s AND (lease_until IS NULL OR lease_until<now())
+                AND (retry_at IS NULL OR retry_at<=now())""",
+                (lease, *key),
+            )
+            if not taken.rowcount:
+                return
+    work = asyncio.create_task(think(state, row, lease))
+    state.thinking.add(work)
+    work.add_done_callback(state.thinking.discard)
+
+
+async def loop(state: Any) -> None:
+    """Watch every case. One broken case never stops the next one's deadline being kept."""
+    state.thinking = set()
+    state.waiting = {}
+    state.settling = {}
+    try:
+        while True:
+            try:
+                try:
+                    ready = await state.worker.get(
+                        "/health/ready", timeout=1, headers=state.event_headers
+                    )
+                    state.available = ready.is_success
+                except httpx.HTTPError:
+                    state.available = False
+                state.beat = monotonic()
+                try:
+                    cases = await state.service.assigned()
+                    paused = False
+                except HTTPException as exc:
+                    if exc.status_code != 401:
+                        raise
+                    cases, paused = [], True
+                for c in cases:
+                    state.clock = c["clock_at"]
+                async with state.pool.connection() as db:
+                    rows = await (await db.execute("SELECT * FROM otto_cases")).fetchall()
+                for row in [] if paused else rows:
+                    try:
+                        await sweep(state, row, {c["reference"] for c in cases})
+                    except FAULTS as exc:
+                        # Raw supplier responses and case documents stay out of the log.
+                        logger.warning("Case deferred (%s)", type(exc).__name__)
+            except Exception:
+                logger.exception("Sweep unavailable")
+            await asyncio.sleep(0.6)
+    finally:
+        for work in state.thinking:
+            work.cancel()
+        await asyncio.gather(*state.thinking, return_exceptions=True)

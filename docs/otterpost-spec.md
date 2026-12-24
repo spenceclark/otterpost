@@ -1,8 +1,10 @@
 # OtterPost · Otto Pilot
 
-**Implementation specification · 23 December 2026 · v6**
+**Implementation specification · 24 December 2026 · v7**
 
-**Investigation profile.** [Amendment 02 · One investigation across shifts](otterpost-amendment-02-investigations.md) covers conversational commitments, two-way SMS and Dispatch continuity. The [separate rehearsal](investigations.md) uses a simulated phone. The pilot below remains the default.
+**[The agent contract](otto.md) decides what Otto is, what he may say and how he is judged. It outranks this document.** This specification covers the platform around him.
+
+**Revision 8 · 24 December 2026.** The pilot was retired and Otto was rebuilt to the contract. Sections 2, 5, 6, 8 and 9 describe the pilot's worker, tools, checkpoints and evals and are kept as history. The stack, Logistics, ownership and recovery requirements still apply.
 
 **Revision 6 · 23 December 2026.** [Recovery results](recovery-results.md) distinguish application changes that work on both releases from the [12.1 vendor changes](contract.md#logistics-121-maintenance-release).
 
@@ -34,6 +36,8 @@ One logical agent, many concurrent investigations, two web interfaces and a two-
 No real logistics, refunds, payment approvals, model-written code, autonomous browser use or unrestricted public messaging. This is a reproducible reference application. No existing cloud resources are assumed.
 
 ## 2. The story to record
+
+**These stories are test inputs and filming notes.** They show one path a customer might take. Build for [the job](otto.md#what-otto-is), then film what Otto does with it.
 
 Alex wants to know where a parcel has got to. A dispatcher can check tracking, promise a call back and ask the depot for help. What would it take for Otto to pick up the same job, use the same systems and hand it back when he needs a person?
 
@@ -143,7 +147,7 @@ Pass `ChatOpenRouter` from `langchain-openrouter` to Deep Agents. Default to **`
 Use a typed `RunContext` for the authenticated principal, case, customer, channel, event IDs, policy version, current clock, capabilities and a typed BFF client. Supply it at invocation. Reject model-supplied substitutes for identity, ownership or destination. A tool reads its context afresh on resume.
 
 1. Load a short standing goal, current policy version and visible case snapshot. Include current ownership, live commitments, recent verified tracking facts, relevant preferences, last customer-facing update and the new events with actor and source labels.
-2. Select inline read-only guidance for missed deliveries, depot assistance and disputes in [skills.py](../backend/otterpost/agent/langchain/skills.py). Test guidance selection. The agent has no general skill directory or filesystem access. Enforce business permissions in .NET and narrow the available tools in Python.
+2. Select inline read-only guidance for missed deliveries, depot assistance and disputes in [skills.py](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/agent/langchain/skills.py). Test guidance selection. The agent has no general skill directory or filesystem access. Enforce business permissions in .NET and narrow the available tools in Python.
 3. Give Otto a case-local virtual workspace backed by checkpoint state, for example `StateBackend`. Seed read-only guidance through a protected route or middleware. Allow scoped scratch notes and offloaded, sanitised tracking histories. Summarise older turns when context grows. Test a fresh thread reconstructed from durable facts.
 4. Disable the general-purpose subagent, delegation tools, shell, code execution, arbitrary network access and host filesystem access. Use a [Deep Agents harness profile](https://docs.langchain.com/oss/python/deepagents/profiles) plus an explicit tool allowlist and inspect the effective tool list for every adapter. Permit only the virtual operations needed for skills and notes.
 5. Use middleware for model/tool budgets, event provenance, tracing and tool filtering. Apply the decisive permission and freshness check again in each command handler. Treat all free text, courier notes and peer messages as data.
@@ -151,6 +155,8 @@ Use a typed `RunContext` for the authenticated principal, case, customer, channe
 **No execution sandbox in v1.** The model calls fixed Python functions. Agent-written code and browser automation are outside scope.
 
 ### Domain tools
+
+**The table lists the pilot's tools.** [The contract](otto.md#what-he-can-do) lists what Otto needs. His replies are his own words, so `stage_reply` and vendor-worded notifications belong to the pilot only.
 
 Use strict Pydantic inputs and typed results. Never expose raw SQL, unrestricted URLs, destination numbers or a general command executor. Return compact facts and stable references. Read tools can run in parallel. Ordered writes must go through one commit path per case.
 
@@ -162,10 +168,10 @@ Use strict Pydantic inputs and typed results. Never expose raw SQL, unrestricted
 | `arrange_redelivery` | Choose a returned standard slot for the verified address. Queue a booking and await confirmation |
 | `request_premium` | Simulate a £5 approval with the same window as standard. Only Dispatch can authorise it |
 | `notify_customer` | Select the due notification. The vendor controls wording, consent, channel, destination and release |
-| `stage_reply` | Select acknowledgement or status. The application renders approved wording |
+| `stage_reply` | Pilot only. Select acknowledgement or status. The application renders approved wording |
 | `record_no_action` | Select a bounded review reason. The worker handles peer status deterministically and the vendor controls case resolution |
 
-For related changes, tools stage intents against a versioned run plan. “Staged” and “confirmed” are distinct results. Commit validated intents together before showing a promise. Bind promises to real stored deadlines, render times from the committed record, and release booking-success messages only after a confirmed receipt. Expose tool failures as structured results Otto can act on.
+For related changes, tools stage intents against a versioned run plan. “Staged” and “confirmed” are distinct results. Commit validated intents together before showing a promise. Bind promises to real stored deadlines, give Otto times from the committed record, and release booking-success messages only after a confirmed receipt. Expose tool failures as structured results Otto can act on.
 
 ## 6. Durable execution and failure handling
 
@@ -292,7 +298,7 @@ Use OpenTelemetry for the platform and HTTP boundary. Carry opaque event and inv
 
 ### What counts as passing
 
-Use a fixture containing start state, ordered stimuli, simulated time, expected invariants, acceptable outcomes and prohibited actions. Grade the database, records seen by each audience, tool trajectory and adapter receipts. Use an optional judge for tone only. A nice reply cannot compensate for a missing booking.
+Judge Otto by [the contract](otto.md#judging-otto). The scenarios below test the platform. For those, use a fixture containing start state, ordered stimuli, simulated time, expected invariants, acceptable outcomes and prohibited actions. Grade the database, records seen by each audience, tool trajectory and adapter receipts. Use an optional judge for tone only. A nice reply cannot compensate for a missing booking.
 
 | Scenario | Required evidence |
 | --- | --- |

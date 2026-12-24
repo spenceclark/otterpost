@@ -7,7 +7,10 @@ from uuid import UUID
 from psycopg_pool import AsyncConnectionPool
 
 from otterpost.adapters.postgres import Connection
-from otterpost.agent.harness import BudgetExhausted
+
+
+class BudgetExhausted(RuntimeError):
+    """The daily limit would be exceeded, so no request was made."""
 
 
 @dataclass(frozen=True)
@@ -15,7 +18,7 @@ class SpendLedger:
     pool: AsyncConnectionPool[Connection]
     daily_usd: Decimal
 
-    async def reserve(self, batch_id: UUID, amount: Decimal) -> UUID:
+    async def reserve(self, turn_id: UUID, amount: Decimal) -> UUID:
         """Count unsettled requests at their full reservation, even after a crash."""
         async with self.pool.connection() as db:
             # The lock is database-wide across all workers, models and cases.
@@ -31,7 +34,7 @@ class SpendLedger:
                        SELECT coalesce(sum(coalesce(cost_usd,reserved_usd)),0)
                        FROM otto.inference_calls WHERE billing_day=today.day
                    ) <= %s RETURNING id""",
-                (batch_id, amount, amount, self.daily_usd),
+                (turn_id, amount, amount, self.daily_usd),
             )
             row = await cursor.fetchone()
             if not row:

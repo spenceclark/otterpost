@@ -1,6 +1,8 @@
 # One parcel across shifts
 
-[Design and acceptance cases](otterpost-amendment-02-investigations.md) · [Application rules](../backend/otterpost/domain/investigations.py) · [Model loop](../backend/otterpost/agent/langchain/investigator.py) · [Rehearsal](../web/tests/investigations.spec.ts)
+**Historical.** This profile was replaced on 24 December 2026. [Otto](otto.md) describes what runs now, and [the recording guide](recording-investigation.md) sets up the story. Links to removed files open them at `95c876b`.
+
+[Design and acceptance cases](otterpost-amendment-02-investigations.md) · [Application rules](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/domain/investigations.py) · [Model loop](https://github.com/spenceclark/otterpost/blob/95c876b/backend/otterpost/agent/langchain/investigator.py) · [Rehearsal](https://github.com/spenceclark/otterpost/blob/95c876b/web/tests/investigations.spec.ts)
 
 [DeepSeek recording setup](recording-investigation.md#start-a-fresh-take) · [Two captured journeys and evaluations](authored-replies.md) · [Earlier build](morning-report.md)
 
@@ -78,7 +80,7 @@ An unanswered call can arrive while the worker is still planning. When the servi
 
 ### API and rollout
 
-The [overlay](../compose.investigations.yaml) runs [application migration 4](../db/investigations.sql). Only a new database gets the isolated parcel, clock, second operator and case enrolment. Running the migration on an existing database adds storage without changing its shipments or importing historical consent. Sam's cases remain on the original workflow. Do not enrol a case with a live legacy delay subscription. Keep the same overlay and volume while outstanding work remains. On rollback take ownership, reconcile open work, then stop the separate project. The existing pilot can run on its original project unchanged.
+The [overlay](https://github.com/spenceclark/otterpost/blob/95c876b/compose.investigations.yaml) runs [application migration 4](https://github.com/spenceclark/otterpost/blob/95c876b/db/investigations.sql). Only a new database gets the isolated parcel, clock, second operator and case enrolment. Running the migration on an existing database adds storage without changing its shipments or importing historical consent. Sam's cases remain on the original workflow. Do not enrol a case with a live legacy delay subscription. Keep the same overlay and volume while outstanding work remains. On rollback take ownership, reconcile open work, then stop the separate project. The existing pilot can run on its original project unchanged.
 
 Customer and operator snapshots expose an optional `investigation` projection. `POST /api/investigations/{reference}` takes session and CSRF credentials, a UUID `request_id`, `expected_version`, `revision`, `operation` and operation fields. Customer operations are `accept`, `decline`, `edit` and `cancel`. Operators can request, claim, release, reassign with a reason, escalate, record an unanswered attempt, complete, correct or send a manual factual update. Task changes compare `id` and `task_revision`. Repeat the original request unchanged after a lost response. Refresh after a conflict. Private `POST /investigate` accepts schema 1 with the existing event bearer. It returns proposals and has no direct browser or carrier authority.
 
@@ -107,7 +109,7 @@ npm.cmd --prefix web test -- investigations.spec.ts
 docker compose stop
 ```
 
-The [provider-independent tests](../backend/tests/test_shift_continuity.py) exercise different model proposals for identical input, invalid claims, ambiguous consent, changed times, duplicate proof, worker outages, stale claims, private evidence and daylight-saving transitions. For an explicitly approved **paid** evaluation on an OpenRouter worker, use the separate [held-out cases](../evals/investigation_choices.py). The [conversation checks](../evals/investigation_conversations.py) test conditional requests, early delivery, overlapping times, missing availability, a silent depot and proactive follow-ups. They include a direct question about the scan time to catch over-filtering. Both harnesses use the spend ledger and in-memory cases. They exit unsuccessfully on a failed check.
+The [provider-independent tests](https://github.com/spenceclark/otterpost/blob/95c876b/backend/tests/test_shift_continuity.py) exercise different model proposals for identical input, invalid claims, ambiguous consent, changed times, duplicate proof, worker outages, stale claims, private evidence and daylight-saving transitions. For an explicitly approved **paid** evaluation on an OpenRouter worker, use the separate [held-out cases](https://github.com/spenceclark/otterpost/blob/95c876b/evals/investigation_choices.py). The [conversation checks](https://github.com/spenceclark/otterpost/blob/95c876b/evals/investigation_conversations.py) test conditional requests, early delivery, overlapping times, missing availability, a silent depot and proactive follow-ups. They include a direct question about the scan time to catch over-filtering. Both harnesses use the spend ledger and in-memory cases. They exit unsuccessfully on a failed check.
 
 ```powershell
 Get-Content -Raw -Encoding UTF8 evals/investigation_choices.py | docker compose exec -T -e OTTERPOST_CAMPAIGN=1 otto python -
@@ -116,7 +118,7 @@ Get-Content -Raw -Encoding UTF8 evals/investigation_conversations.py | docker co
 
 The five proactive cases grade the first reply after the customer gives their availability. There is no extra prompt about timing. A pass requires a saved SMS commitment linked to the reply, a check no earlier than the depot's next opportunity and a deadline after the check and before departure. The evaluator accepts different choices of times and Dispatch actions. It rejects recaps of the previous report or old tracking on those turns. Three runs repeat the same wording and two vary the timing or phrasing.
 
-The [scorecard](../evals/investigation_scorecard.py) adds 23 cases for customer tone, conflicting evidence, permission, changed plans, availability, handover and infeasible deadlines. Of these, 22 use paid inference and one checks the service’s response to an account stop. The [campaign runner](../evals/run-investigation-evals.ps1) runs all three suites after checking the provider and simulated transport. The [live browser test](../web/tests/live-investigation.spec.ts) is a separate integration check. See the [commands](recording-investigation.md#automated-checks).
+The [scorecard](https://github.com/spenceclark/otterpost/blob/95c876b/evals/investigation_scorecard.py) adds 23 cases for customer tone, conflicting evidence, permission, changed plans, availability, handover and infeasible deadlines. Of these, 22 use paid inference and one checks the service’s response to an account stop. The [campaign runner](https://github.com/spenceclark/otterpost/blob/95c876b/evals/run-investigation-evals.ps1) runs all three suites after checking the provider and simulated transport. The [live browser test](https://github.com/spenceclark/otterpost/blob/95c876b/web/tests/live-investigation.spec.ts) is a separate integration check. See the [commands](recording-investigation.md#automated-checks).
 
 ### Scope and evidence
 

@@ -6,7 +6,7 @@ We built the logistics simulator alongside Otto, then [generalised and froze it]
 
 One race explains why both wake-up paths need the same identity. With all notifications enabled, the vendor published five deadline events. Four reached Otto's inbox first. In the remaining trial (full/late #4), Otto's private check got there first. The later notification produced no second send. With deadline notifications withheld, the private check supplied all five wake-ups.
 
-[Per-trial evidence and totals](phase5-results.json) | [Scenarios and scoring](../evals/test_campaign.py) | [Report generator](../evals/report_campaign.py) | [Frozen vendor](vendor-release.json)
+[Per-trial evidence and totals](phase5-results.json) | [Scenarios and scoring](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_campaign.py) | [Report generator](https://github.com/spenceclark/otterpost/blob/95c876b/evals/report_campaign.py) | [Frozen vendor](vendor-release.json)
 
 ## Live inference, simulated delivery
 
@@ -37,9 +37,9 @@ The requested and returned model was `deepseek/deepseek-v4.1-flash-1214` via Ope
 
 ## Failure and recovery checks
 
-- [Long case](../evals/test_long_case.py). An opt-in and twelve long web questions produced 13 committed decisions, 26 scripted calls and two thread IDs. We replaced the worker before the final question. The active graph peaked at four turns, with eight older turns compacted before rollover. One promise remained due, consent survived and the deadline produced one receipt. [Planner tests](../backend/tests/langchain/test_planner.py) also exercise web and SMS history together.
-- [Model outage](../evals/test_recording.py). An injected timeout exhausted three attempts on separate threads. Dispatch got one review alert. The customer saw no internal error. No check, consent or text was created.
-- [Restricted subscription](../evals/test_restricted.py). Lost commits, missing fresh evidence, takeover, delivery, cancellation and SMS opt-out exercised the private check. [Delayed notifications](../evals/test_wakeup.py) tested repeated delivery with and without takeover.
+- [Long case](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_long_case.py). An opt-in and twelve long web questions produced 13 committed decisions, 26 scripted calls and two thread IDs. We replaced the worker before the final question. The active graph peaked at four turns, with eight older turns compacted before rollover. One promise remained due, consent survived and the deadline produced one receipt. [Planner tests](https://github.com/spenceclark/otterpost/blob/95c876b/backend/tests/langchain/test_planner.py) also exercise web and SMS history together.
+- [Model outage](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_recording.py). An injected timeout exhausted three attempts on separate threads. Dispatch got one review alert. The customer saw no internal error. No check, consent or text was created.
+- [Restricted subscription](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_restricted.py). Lost commits, missing fresh evidence, takeover, delivery, cancellation and SMS opt-out exercised the private check. [Delayed notifications](https://github.com/spenceclark/otterpost/blob/95c876b/evals/test_wakeup.py) tested repeated delivery with and without takeover.
 - Local runs passed 38 full-profile regression checks and nine restricted checks, including the release checks in both profiles. The outage and four scripted campaign trials ran separately. We reran the long case and Dispatch feedback after the final changes and verified the download in Chrome. These counts overlap. Hosted CI has not been run for this change.
 
 ## Repeat the experiment
@@ -101,4 +101,4 @@ This recipe runs the two profiles in sequence. The recorded run used separate sh
 
 In Dispatch select **Rate decision**, **Needs review**, then **Save feedback**. For supported decisions choose **Download synthetic replay**. A file such as `{"schema":1,"decision":"schedule"}` selects a maintained synthetic test. It cannot reproduce the customer's exact conversation. Keep a regression set by saving the selectors together.
 
-With the [disposable scripted stack](runbook.md#disposable-integration-checks) running, pass one or more files to `uv run python evals/replay.py .local-backups/otto-schedule.json`. The [runner](../evals/replay.py) deduplicates the selections and checks the worker mode. Each test resets the fixture. There is no automatic training or feedback upload from this command.
+With the [disposable scripted stack](runbook.md#disposable-integration-checks) running, pass one or more files to `uv run python evals/replay.py .local-backups/otto-schedule.json`. The [runner](https://github.com/spenceclark/otterpost/blob/95c876b/evals/replay.py) deduplicates the selections and checks the worker mode. Each test resets the fixture. There is no automatic training or feedback upload from this command.

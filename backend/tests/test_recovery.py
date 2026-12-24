@@ -1,78 +1,17 @@
-"""Recovery decisions, relay supervision and session isolation without paid services."""
+"""Session isolation, rate limits and hosted certificates."""
 
 import asyncio
-from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
-from uuid import uuid4
 
-import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from otterpost import hosting
-from otterpost.adapters.platform import Command
-from otterpost.agent.harness import RunFailure
-from otterpost.api import a2a_status, bff, delegation, peer
-from otterpost.api.vendor import Vendor, trace_parent
-from otterpost.runtime import worker
-from starlette.requests import Request
+from otterpost.api import bff
 from starlette.types import ASGIApp
 from uvicorn._types import ASGI3Application
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
-
-
-@pytest.mark.parametrize(
-    ("code", "prior", "outcome"),
-    [
-        (409, 0, "stale"),
-        (409, 2, "failed"),
-        (422, 0, "failed"),
-        (429, 0, "retry"),
-        (429, 2, "failed"),
-        (500, 2, "failed"),
-        (404, 0, "superseded"),
-        (403, 0, "superseded"),
-        (None, 2, "failed"),
-    ],
-)
-def test_worker_bounds_retries(monkeypatch, code, prior, outcome):
-    request_id = uuid4()
-    cmd = Command(action="premium", request_id=request_id, expected_version=3, events=[uuid4()])
-    batch = SimpleNamespace(
-        reference="OP-1047", command=cmd.model_dump(), events=[{"payload": {}}], failures=prior
-    )
-    done = AsyncMock()
-    monkeypatch.setattr(worker, "finish", done)
-    monkeypatch.setattr(worker, "claim", AsyncMock(return_value=batch))
-    client = AsyncMock()
-    error = (
-        RunFailure("premium")
-        if code is None
-        else httpx.HTTPStatusError(
-            "status",
-            request=httpx.Request("POST", "http://fixture"),
-            response=httpx.Response(code, headers={"retry-after": "9"}),
-        )
-    )
-    client.submit.side_effect = error
-    service = worker.Workers(MagicMock(), MagicMock(), client)
-    asyncio.run(service.process("worker"))
-    assert done.await_args is not None
-    assert done.await_args.args[2] == outcome
-    assert client.submit.await_args.args[1].request_id == request_id
-    if code == 429:
-        assert done.await_args.kwargs["retry_after"] == 9
-
-
-def test_relay_supervises_exceptions_and_honours_cancellation(monkeypatch):
-    state = SimpleNamespace(worker=AsyncMock(), event_headers={})
-    state.worker.get.return_value = httpx.Response(200, json={"ready": True})
-    step = AsyncMock(side_effect=[ValueError("private sentinel"), asyncio.CancelledError()])
-    monkeypatch.setattr(delegation, "forward", step)
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(delegation.relay_loop(state))
-    assert step.await_count == 2
 
 
 def test_shared_reads_are_session_and_cursor_scoped(monkeypatch):
@@ -89,47 +28,6 @@ def test_shared_reads_are_session_and_cursor_scoped(monkeypatch):
         assert not bff.app.state.polls
 
     asyncio.run(run())
-
-
-def test_trace_context_is_validated():
-    valid = "00-" + "a" * 32 + "-" + "b" * 16 + "-01"
-    for value in (valid, "00-" + "0" * 32 + "-" + "b" * 16 + "-01", "private sentinel"):
-        request = Request({"type": "http", "headers": [(b"traceparent", value.encode())]})
-        parent = delegation.parent_of(request)
-        assert parent == (valid if value == valid else None)
-
-        async def run(parent=parent):
-            token = trace_parent.set(parent)
-            try:
-                async with httpx.AsyncClient(
-                    base_url="http://vendor",
-                    transport=httpx.MockTransport(
-                        lambda req: httpx.Response(200, json=dict(req.headers))
-                    ),
-                ) as client:
-                    headers = await Vendor(client, "").request("/example")
-                    assert headers.get("traceparent") == parent
-            finally:
-                trace_parent.reset(token)
-
-        asyncio.run(run())
-
-
-def test_polling_gap_is_retryable_on_both_peer_bindings():
-    app = FastAPI()
-    app.include_router(peer.router)
-    app.include_router(a2a_status.router)
-    app.state.refund_auth = "Bearer fixture"
-    platform = AsyncMock()
-    platform.eligible.return_value = []
-    app.state.workers = SimpleNamespace(platform=platform)
-    client = TestClient(app)
-    for path in ("/peer/tasks/", "/a2a/tasks/"):
-        result = client.get(
-            path + str(uuid4()), headers={"Authorization": "Bearer fixture", "A2A-Version": "1.0"}
-        )
-        assert result.status_code == 503 and result.headers["Retry-After"] == "2"
-    assert platform.read.await_count == 2
 
 
 def test_proxy_buckets_respect_trusted_hop_and_expire(monkeypatch):

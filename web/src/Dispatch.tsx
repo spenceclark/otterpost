@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { Clock3, History, Inbox, LockKeyhole, Truck } from "lucide-react";
 import { InternalNotes } from "./InternalNotes";
-import { Shift, ClockControl } from "./Investigation";
+import { ClockControl, Shift, Turns } from "./Support";
 import { Composer } from "./Composer";
 import { Booking, DispatchTask } from "./DispatchTask";
-import { CustomerReply, DecisionFeedback, Dispute } from "./DispatchReview";
-import { SmsRelease, smsOutcome } from "./Sms";
+import { CustomerReply, Dispute } from "./DispatchReview";
+import { Receipt, smsOutcome } from "./Sms";
 import { type CaseView, type QueueItem, delivery, stamp, time } from "./demo";
 
 function Controls({ parcel, act, busy }: CaseView) {
@@ -106,6 +106,8 @@ function Work({ parcel: p, business, busy }: CaseView) {
   })).filter(option => option.due.valueOf() >= Date.parse(p.clock_at) + 300000);
   const due = choices.find(option => option.minutes === grace)?.due ?? choices[0]?.due;
   const manual = p.owner === "operator";
+  // Otto keeps the follow-ups. Logistics' simulated delay text is for a desk without him.
+  const delayText = !p.support;
   const canArrange = p.scan_status === "attempt_failed" && !p.tracking_uncertain && !p.task_id &&
     (!p.booking_status || p.booking_status === "suppressed");
   return <section className="notes work">
@@ -121,16 +123,15 @@ function Work({ parcel: p, business, busy }: CaseView) {
         Otto is offline. Dispatch can take ownership and continue.
       </p>}
       {p.paused && <p>Automation paused. Dispatch can continue manually.</p>}
-      {p.retrying && <p>Retrying automated work. Check the deadline or take ownership.</p>}
       {p.stalled && <p>Event delivery is delayed. Check the operation history before intervening.</p>}
       <Recovery key={[p.booking_id, p.conflict_id, p.control_version].join("/")} parcel={p} business={business} />
       {p.booking_status === "confirmed" && p.scan_status === "attempt_failed" &&
         <p>Confirm the previous booking with the depot before arranging another attempt.</p>}
-      {p.fired_at && p.status === "scheduled" && p.sms_consent && !p.sms_opted_out &&
+      {delayText && p.fired_at && p.status === "scheduled" && p.sms_consent && !p.sms_opted_out &&
         <button onClick={() => business("send", { generation: p.generation })}>
-          {p.sms_mode === "simulated" ? "Send due delay text" : "Queue due delay text"}
+          Send due delay text
         </button>}
-      {p.sms_consent && (!p.status || p.status === "cancelled") && due && <div>
+      {delayText && p.sms_consent && (!p.status || p.status === "cancelled") && due && <div>
         <select aria-label="Check at" value={due.toISOString()} onChange={event =>
           setGrace(choices.find(option => option.due.toISOString() === event.target.value)!.minutes)}>
           {choices.map(({due}) => <option key={due.toISOString()} value={due.toISOString()}>{time(due.toISOString())} London</option>)}
@@ -143,21 +144,21 @@ function Work({ parcel: p, business, busy }: CaseView) {
         <div><button onClick={() => business("book", { slot: "standard-am", evidence_id: p.evidence_id })}>Book standard morning</button>
         <p>Simulated £5 approval. Both slots use 09:00–12:00 London.</p>
         <button onClick={() => business("premium", { slot: "premium-am", evidence_id: p.evidence_id })}>Request premium · £5</button></div>}
-      {p.sms_consent && (p.status === "scheduled" || p.status === "queued") && <button onClick={() => business("cancel")}>Cancel delay text</button>}
-      <CustomerReply business={business} />
+      {delayText && p.sms_consent && (p.status === "scheduled" || p.status === "queued") && <button onClick={() => business("cancel")}>Cancel delay text</button>}
+      {!p.support && <CustomerReply business={business} />}
     </fieldset>
   </section>;
 }
 
-function Activity({ parcel, business, busy }: CaseView) {
+function Activity({ parcel }: CaseView) {
   const [privateOnly, setPrivateOnly] = useState(false);
   const [audit, setAudit] = useState(false);
   const entries = parcel.timeline.filter(entry => privateOnly ? entry.audience === "dispatch" :
-    !parcel.investigation || audit || entry.audience !== "dispatch");
+    !parcel.support || audit || entry.audience !== "dispatch");
   return <section className="activity" id="activity">
     <div className="activity-heading">
-      <h2><History size={20} />{parcel.investigation && !audit && !privateOnly ? "Customer conversation" : "Case activity"}</h2>
-      {parcel.investigation && <button aria-pressed={audit} onClick={()=>{setPrivateOnly(false);setAudit(!audit)}}>Full history</button>}
+      <h2><History size={20} />{parcel.support && !audit && !privateOnly ? "Customer conversation" : "Case activity"}</h2>
+      {parcel.support && <button aria-pressed={audit} onClick={()=>{setPrivateOnly(false);setAudit(!audit)}}>Full history</button>}
       <button aria-pressed={privateOnly} onClick={() => {setAudit(false);setPrivateOnly(!privateOnly)}}>
         <LockKeyhole size={14} />Private only
       </button>
@@ -167,16 +168,13 @@ function Activity({ parcel, business, busy }: CaseView) {
       {entries.toReversed().map(entry =>
         <li key={entry.sequence} id={"entry-"+entry.sequence}>
           <div className="byline">
-            <strong>{parcel.investigation && entry.source==="Simulated SMS" ? "OtterPost · SMS" : entry.source}</strong>
+            <strong>{parcel.support && (entry.source==="Simulated SMS" || entry.source==="SMS") ? (entry.author ?? "OtterPost") + " · SMS" : entry.source}</strong>
             {entry.audience === "dispatch" && <span className="private"><LockKeyhole size={12} />
               {entry.source.startsWith("Internal note ·") ? "Shared internally" : "Private"}</span>}
             <time dateTime={entry.occurred_at}>{stamp(entry.occurred_at)}</time>
           </div>
           <p>{entry.body}</p>
-          {entry.trace_id && <a
-            href={`/api/dispatch/parcels/${encodeURIComponent(parcel.reference)}/traces/${entry.trace_id}`}
-            target="_blank" rel="noreferrer">View LangSmith trace</a>}
-          <DecisionFeedback entry={entry} business={business} busy={busy} />
+          <Receipt entry={entry} />
         </li>
       )}
     </ol>
@@ -208,7 +206,7 @@ export function Dispatch({ demoControls, queue, select, filter, setFilter, opera
         <option value="all">All cases</option>
         {Object.entries(labels).map(([state, label]) =>
           <option key={state} value={state}>{label} ({queue.filter(q => q.state === state).length})</option>)}
-        {queue.some(q=>q.filters) && Object.entries({unclaimed:"Unclaimed",claimed:"Claimed",waiting:"Awaiting evidence",contact:"Contact blocked"}).map(([state,label])=>
+        {queue.some(q=>q.filters) && Object.entries({unclaimed:"Unclaimed",claimed:"Claimed",waiting:"Awaiting answer",contact:"Contact blocked"}).map(([state,label])=>
           <option key={state} value={state}>{label} ({queue.filter(q=>q.filters?.includes(state)).length})</option>)}
       </select>
       <div>
@@ -224,7 +222,7 @@ export function Dispatch({ demoControls, queue, select, filter, setFilter, opera
       </div>
     </aside>
     <div className="investigation">
-      {parcel.investigation && !parcel.dispute_open ? <Shift {...props} operator={operator}/> : <section className="case">
+      {parcel.support && !parcel.dispute_open ? <Shift {...props} operator={operator}/> : <section className="case">
         <h1>{parcel.reference} · {parcel.customer_name}</h1>
         <p><Truck size={18} />{delivery(parcel)}</p>
         <dl>
@@ -242,9 +240,7 @@ export function Dispatch({ demoControls, queue, select, filter, setFilter, opera
         </dl>
         <a className="activity-link" href="#activity"><History size={16} />View case activity</a>
       </section>}
-      {demoControls && parcel.investigation && <ClockControl {...props}/>}
-      {parcel.can_release_sms &&
-        <SmsRelease key={JSON.stringify([parcel.control_version, parcel.generation, parcel.sms_contact])} {...props} />}
+      {demoControls && parcel.support && <ClockControl {...props}/>}
       {parcel.sms_status === "uncertain" && <p role="alert">
         Check the carrier record before taking action. Do not send another text.
       </p>}
@@ -252,13 +248,11 @@ export function Dispatch({ demoControls, queue, select, filter, setFilter, opera
       {!parcel.dispute_open && <Booking {...props} />}
       {[parcel.task_id, parcel.superseded_task_id].map(id =>
         id && <DispatchTask key={id} id={id} {...props} />)}
-      {!parcel.delivered_at && (parcel.investigation && !parcel.dispute_open ? <details className="additional"><summary>Ownership and courier actions</summary><Work {...props} /></details> : <Work {...props} />)}
+      {!parcel.delivered_at && (parcel.support && !parcel.dispute_open ? <details className="additional"><summary>Ownership and courier actions</summary><Work {...props} /></details> : <Work {...props} />)}
+      {parcel.support && <Turns key={"turns " + parcel.reference} reference={parcel.reference} revision={parcel.support.revision} />}
       <InternalNotes key={parcel.reference} {...props} />
       <Composer privateNote busy={busy} submit={submit} />
-      {demoControls && parcel.sms_mode === "simulated" && <>
-        {!parcel.investigation && <Controls {...props} />}
-        {parcel.automation_enabled && <button className="link" disabled={busy} onClick={() => props.business("replay")}>Replay case events</button>}
-      </>}
+      {demoControls && parcel.sms_mode === "simulated" && <Controls {...props} />}
     </div>
     <Activity key={parcel.reference} {...props} />
   </div>;
