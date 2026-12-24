@@ -12,6 +12,7 @@ Otto is a general support agent. The Alex, Robin and Terri story is one test of 
 - `MODEL_PROVIDER=scripted` is a UI and recovery fixture. A passing scripted run says nothing about how Otto behaves.
 - Live model runs and real SMS are pre-approved (Spencer, 24 December 2026). Real SMS goes only to the allow-listed phone. Report what a run cost.
 - Reports in `docs/` are dated evidence. Leave their results as they are and write new ones separately.
+- The pilot's specs, plans, reviews and reports were removed on 24 December 2026. They are in Git at `b9d3f63`. Don't restore them or build from them.
 - Leave [docs/otterpost-memory-DO-NOT-START.md](docs/otterpost-memory-DO-NOT-START.md) alone until Spencer releases it.
 - Run `backend/tests` and `evals` as separate pytest commands. Their module names clash.
 

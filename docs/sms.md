@@ -89,13 +89,3 @@ Restore the webhook in the Twilio console, then stop the stack. Leaving out `--v
 ```powershell
 docker compose down
 ```
-
-## Verified carrier rehearsal
-
-**Historical, 23 December 2026.** This used Logistics' own sender and a patched build of it, both since retired. They are in Git at [`95c876b`](https://github.com/spenceclark/otterpost/tree/95c876b/carrier).
-
-On 23 December 2026 the customer opted in through the local API and the scripted planner scheduled 18:30 London. The vendor clock reached the deadline. Dispatch released one segment using the staff command after tracking became fresh. The outbox recorded queued, sent and delivered. The signed receipt produced one public conversation entry and the parcel stayed open. One handset reply was routed to the correct case, appeared once in both portals and led to a portal response. No paid inference ran. The incoming URL was cleared, sending was disarmed and the temporary stack was removed with the database retained.
-
-A second rehearsal used a fresh synthetic parcel (OP-1074) on the retained database. With two open parcels the signed reply waited for customer selection. Linking it to OP-1074 through the customer API produced one inbound entry in each portal and an Otto response. Both parcels retained one delivered segment and one linked reply each. The incoming URL was verified empty, sending disabled and the tunnel stopped. The live carrier used the scripted planner with tracing off. OpenRouter and private LangSmith checks ran separately with simulated phones.
-
-For another take, allow several minutes for public DNS, verify the active hook routes and use a new eligible synthetic shipment. A successful tunnel registration alone does not establish public reachability. A consumed promise cannot send again. Keep the original cases, spend and opt-outs. When multiple parcels remain open, include customer selection in the recording.

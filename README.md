@@ -99,15 +99,15 @@ If the model is down, deadlines still run. Dispatch is told, and a message he le
 | Component | Responsibility |
 | --- | --- |
 | [My parcel and Dispatch](web/) | React and TypeScript interfaces for customers and staff. Dispatch can take over a case while Otto is offline. |
-| [Application API](backend/otterpost/api/) | FastAPI handles sessions, permissions, live updates and the delivery of signed events to Otto. |
+| [Application API](backend/otterpost/api/) | FastAPI handles sessions, permissions and live updates. It holds each case, keeps the deadlines, wakes Otto and sends the texts. |
 | [Otto](backend/otterpost/agent/) | A Python worker built with LangChain and Deep Agents. It takes one turn at a time and keeps no state. |
-| [Logistics](platform/) | ASP.NET Core checks ownership, consent and tracking before it sends a text or books a courier. |
+| [Logistics](platform/) | ASP.NET Core holds parcels, tracking and case ownership, and checks them before it books a courier. |
 
 The services use separate PostgreSQL schemas. The application holds each case: the conversation, Otto's notes, promises
 and requests, and a record of every turn. A replacement worker picks up from there.
 
 Logistics simulates a third-party product. We froze [version 12](docs/vendor-release.json) and built the integration
-against its API. The [12.1 comparison](docs/scene4.md) shows what changed when the supplier fixed a bug that
+against its API. The [12.1 release](docs/contract.md#logistics-121-maintenance-release) shows what changed when the supplier fixed a bug that
 prevented staff and Otto from rebooking a second failed delivery.
 
 ## Development
@@ -129,8 +129,9 @@ isolated integration tests. The [code map](docs/runbook.md#code-map) lists the m
 
 - [What Otto is](docs/otto.md) — the agent contract. Start here before changing him.
 - [Runbook](docs/runbook.md) — local accounts, simulation controls, recorded scenarios and troubleshooting.
-- [API contract](docs/contract.md) — events, permissions, bookings and staff handover.
+- [API contract](docs/contract.md) — what Logistics does, who may do what, and the rules for bookings.
 - [Live model](docs/runbook.md#live-model) — settings, the daily budget and the live evals.
 - [SMS setup](docs/sms.md) — the simulated phone, and Otto's own words to a real one.
 - [Live evaluation](docs/evaluation/otto-2026-12-24/README.md) — every conversation, worst first.
-- [Pilot results](docs/phase5.md) and [recovery tests](docs/recovery-results.md) — dated evidence from the earlier version.
+- [Upgrades](docs/migration.md) and [hosted staging](docs/hosting.md).
+- [Pilot results](docs/phase5.md) and [recovery tests](docs/recovery-results.md) — dated evidence from the retired version, kept because the articles cite it.

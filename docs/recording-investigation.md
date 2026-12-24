@@ -4,7 +4,7 @@ Alex wants to plan an evening around a late parcel. By morning the question is w
 
 **The lines below are for the people. Otto isn't following a script.** If he takes a different sensible route, follow it. To steer a take, [change what people say or the parcel facts](otto.md#the-demo-stories), and leave Otto as he is.
 
-[Latest live conversations](evaluation/otto-2026-12-24/README.md) · [Captures from the earlier build](authored-replies.md)
+[Latest live conversations](evaluation/otto-2026-12-24/README.md)
 
 <a id="start-a-fresh-take"></a>
 

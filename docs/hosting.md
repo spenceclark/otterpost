@@ -1,6 +1,6 @@
 # Phase 4B staging runbook
 
-**Temporary cloud rehearsal on 23 December 2026.** The London deployment used four private images in DigitalOcean Container Registry and an existing Supabase project. The app and registry were removed after the test. See [the build record](build-order.md#temporary-cloud-rehearsal) for results. This profile runs scripted Otto against synthetic parcels. It disables live SMS, Twilio callbacks, simulator controls and paid inference. The [IE1 filming build](sms.md#filming-setup) has its own workflow.
+**Temporary cloud rehearsal on 23 December 2026.** The London deployment used four private images in DigitalOcean Container Registry and an existing Supabase project. The app and registry were removed after the test. See [the build record](https://github.com/spenceclark/otterpost/blob/b9d3f63/docs/build-order.md#temporary-cloud-rehearsal) for results. This profile runs scripted Otto against synthetic parcels. It disables live SMS, Twilio callbacks, simulator controls and paid inference. [Real texts](sms.md#send-to-a-real-phone) have their own setup.
 
 ## Check client identity before enabling public traffic
 

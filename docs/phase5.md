@@ -1,8 +1,10 @@
 # Who woke Otto when the parcel was late?
 
+**Dated evidence, 23 December 2026.** This tested the pilot, which was replaced the next day. [Otto](otto.md) describes what runs now. Links to removed files open them in Git.
+
 On 23 December 2026 we asked Otto to text a customer if a parcel ran late. We repeated the same two journeys with and without the vendor's deadline notification. **All ten late parcels produced one simulated text each. All ten parcels delivered one minute before the check produced silence.**
 
-We built the logistics simulator alongside Otto, then [generalised and froze it](build-order.md#constrained-integration-evidence) before the 4A.1b integration. Phase 5 used that original frozen release locally.
+We built the logistics simulator alongside Otto, then [generalised and froze it](https://github.com/spenceclark/otterpost/blob/b9d3f63/docs/build-order.md#constrained-integration-evidence) before the 4A.1b integration. Phase 5 used that original frozen release locally.
 
 One race explains why both wake-up paths need the same identity. With all notifications enabled, the vendor published five deadline events. Four reached Otto's inbox first. In the remaining trial (full/late #4), Otto's private check got there first. The later notification produced no second send. With deadline notifications withheld, the private check supplied all five wake-ups.
 
@@ -44,61 +46,4 @@ The requested and returned model was `deepseek/deepseek-v4.1-flash-1214` via Ope
 
 ## Repeat the experiment
 
-Use PowerShell in a fresh shell at the repository root. Follow the [single-image setup](runbook.md#record-four-scenes) first. Keep the same `otterpost-logistics:12-a1` image for both profiles. On the machine with the original release, set `OTTERPOST_ORIGINAL_RELEASE=1` to enforce the original image and DLL hashes too.
-
-The default below runs four offline trials. For a chargeable 20-trial run, use a fresh shell with `OPENROUTER_API_KEY` already available and change `$paid` to `$true`. The tests reset the selected projects' synthetic data. Use unused ports and disposable projects. Compose retains volumes on shutdown.
-
-```powershell
-$paid = $false
-$run = [guid]::NewGuid().ToString("N")
-$env:OTTERPOST_CAMPAIGN_DIR = ".local-backups/campaign-$run"
-$env:COMPOSE_FILE = "compose.yaml;compose.frozen.yaml"
-$env:COMPOSE_PROFILES = "otto"
-$env:OTTO_ENABLED = "true"
-$env:OTTERPOST_E2E = "1"
-$env:LANGSMITH_TRACING = "false"
-$env:LANGSMITH_API_KEY = ""
-$env:COURIER_WEBHOOK_SECRET = [guid]::NewGuid().ToString("N")
-$env:INFERENCE_DAILY_LIMIT_USD = "0.25"
-$env:MODEL_ID = "deepseek/deepseek-v4.1-flash-1214"
-$env:MODEL_TIMEOUT_SECONDS = "25"
-$env:MODEL_OUTPUT_TOKENS = "384"
-$reportArgs = @("--scripted")
-$env:MODEL_PROVIDER = "scripted"
-$env:OTTERPOST_CAMPAIGN = "0"
-if ($paid) {
-    if (-not $env:OPENROUTER_API_KEY) { throw "Missing OpenRouter key" }
-    $env:MODEL_PROVIDER = "openrouter"
-    $env:OTTERPOST_CAMPAIGN = "1"
-    $reportArgs = @("--previous", "docs/phase5-results.json")
-} else {
-    $env:OPENROUTER_API_KEY = ""
-}
-$failed = $false
-foreach ($variant in @("full", "restricted")) {
-    $env:COMPOSE_PROJECT_NAME = "otterpost_phase5_" + $variant + "_" + $run.Substring(0,8) + "_check"
-    $env:OTTERPOST_PORT = if ($variant -eq "full") { "18611" } else { "18612" }
-    $env:EXCLUDED_EVENTS = if ($variant -eq "full") { "" } else { "followup.due" }
-    try {
-        docker compose up --build --wait --wait-timeout 150
-        if ($LASTEXITCODE) { throw "Startup failed" }
-        uv run pytest evals/test_freeze.py -q
-        if ($LASTEXITCODE) { throw "Release check failed" }
-        uv run pytest evals/test_campaign.py -vs --tb=short
-        if ($LASTEXITCODE) { $failed = $true }
-    } finally {
-        docker compose down
-        if ($LASTEXITCODE) { throw "Check project shutdown" }
-    }
-}
-uv run python evals/report_campaign.py $env:OTTERPOST_CAMPAIGN_DIR @reportArgs --output ".local-backups/report-$run.json"
-if ($LASTEXITCODE -or $failed) { throw "Inspect the campaign results" }
-```
-
-This recipe runs the two profiles in sequence. The recorded run used separate shells in parallel. Keep every trial, including failures. Files are created exclusively, so use a fresh directory for a new run. The report rejects incomplete or duplicate matrices, counts failed attempts' known costs, flags missing measurements and lists unsettled reservations separately. With `--previous` it reports the change in pass count and USD for each group. Compare runs only when the fixtures and scoring rules match.
-
-## Rehearse a flagged decision
-
-In Dispatch select **Rate decision**, **Needs review**, then **Save feedback**. For supported decisions choose **Download synthetic replay**. A file such as `{"schema":1,"decision":"schedule"}` selects a maintained synthetic test. It cannot reproduce the customer's exact conversation. Keep a regression set by saving the selectors together.
-
-With the [disposable scripted stack](runbook.md#disposable-integration-checks) running, pass one or more files to `uv run python evals/replay.py .local-backups/otto-schedule.json`. The [runner](https://github.com/spenceclark/otterpost/blob/95c876b/evals/replay.py) deduplicates the selections and checks the worker mode. Each test resets the fixture. There is no automatic training or feedback upload from this command.
+The campaign scripts tested the pilot and went with it. They are in Git, with [the steps](https://github.com/spenceclark/otterpost/blob/b9d3f63/docs/phase5.md#repeat-the-experiment).
