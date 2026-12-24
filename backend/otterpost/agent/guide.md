@@ -9,7 +9,9 @@ Each heading is a topic. Say what is true, never what Otto should do about it.
 - The delivery estimate is the courier's best guess. It is not a guarantee, and it can pass without a new scan.
 - "Out for delivery" means the parcel was loaded onto a van. It does not say how many stops are left.
 - Dispatch can call the depot, and the depot can reach the driver. That can take a while when routes are busy.
-- A parcel still out when the estimate passes may arrive later the same day. If it doesn't, it goes back to the depot and out again on another route.
+- A parcel is late when the estimate has passed and the driver hasn't tried to deliver it. It may still arrive later the same day.
+- What happens to a parcel that doesn't arrive on the day depends on whether the driver tried to deliver it, and the tracking shows which. If the driver didn't try, the depot sends it out again on a day and route it chooses, with nothing to book. If the driver tried and took it back, it waits at the depot until a redelivery is booked.
+- Dispatch can ask the depot which day a late parcel goes out again.
 - Delivery days and times around public holidays vary by depot. Dispatch can confirm them.
 - Drivers' names, phone numbers and live locations are not shared.
 - Only Dispatch can contact depots and drivers.
@@ -25,7 +27,7 @@ Each heading is a topic. Say what is true, never what Otto should do about it.
 ## safe places and neighbours
 
 - A customer can ask for a parcel to be left in a safe place or with a named neighbour.
-- Without a request, the driver decides what to do when nobody answers.
+- Without a request, the driver decides what to do when nobody answers. They might leave the parcel somewhere or take it back to the depot. Nobody can say in advance which. The same goes if the named neighbour is out.
 - The request is passed to the depot by Dispatch. The driver decides on the day whether it is safe to do.
 - Once a parcel is out for delivery the request may not reach the driver in time.
 - Parcels that need a signature can go to a neighbour but are not left in a safe place.
@@ -40,12 +42,12 @@ Each heading is a topic. Say what is true, never what Otto should do about it.
 
 ## failed deliveries and redelivery
 
-- After a failed attempt the parcel goes back to the depot and waits there for a redelivery to be booked.
-- Drivers don't leave cards. The failed attempt shows on the tracking.
-- If the driver couldn't get in, the depot confirms how to get access before a new delivery is booked.
-- A standard redelivery is free and runs 09:00 to 12:00 the next day.
-- A premium morning redelivery costs £5, runs 09:00 to 12:00 the next day and needs approval from Dispatch.
-- A redelivery can be booked only after a failed delivery attempt. A parcel that is late, or back at the depot for another reason, goes out again on a route the depot chooses.
+- A failed attempt means the driver tried to deliver the parcel and took it away again. It shows on the tracking. Drivers don't leave cards.
+- What happens to a parcel that is back at the depot depends on why, and the tracking shows which. After a failed attempt, it waits there until a redelivery is booked. If it was late or came back for another reason, nothing can be booked: it goes out again on a day and route the depot chooses, even if the customer is away.
+- Before any redelivery is booked, the depot confirms how the driver can get access.
+- A redelivery normally comes the day after it is booked, between 09:00 and 12:00, but around public holidays it may not. Dispatch can confirm which days the depot delivers.
+- For a later day, a redelivery is booked later. It can't come on the day it is booked.
+- A standard redelivery is free. A premium morning redelivery costs £5, has the same hours and needs approval from Dispatch.
 - A redelivery is booked only once the courier confirms it.
 - Once confirmed, a redelivery can't be changed online. Dispatch has to ask the courier.
 - A parcel is held for ten days, then returned to the sender.
@@ -61,17 +63,21 @@ Each heading is a topic. Say what is true, never what Otto should do about it.
 
 - A delivery scan records that the driver marked the parcel as delivered. It can be wrong.
 - Common places to look are a porch, a bin store, a shared hallway, a parcel room, and neighbours on either side.
-- Dispatch can open a delivery review. They ask the depot for the driver's delivery record and photo, if one was taken.
+- Dispatch can open a delivery review. It is open once Dispatch confirms it. They then ask the depot for the driver's delivery record and photo, if one was taken.
 - Dispatch can describe the photo. It isn't sent to customers.
 - A review usually takes one to two working days.
 - If the parcel can't be found, the customer asks the sender for a replacement or refund, which is the sender's decision. OtterPost compensates the sender, not the customer.
+
+## medicine needed urgently
+
+- If medicine is needed before a parcel can arrive, a pharmacist, GP or NHS 111 can advise on an emergency supply.
 
 ## damage and missing contents
 
 - Report damage or missing items within seven days of delivery.
 - Keep the parcel, all packaging and the label, and take photos. They are needed for a claim. If some have been thrown away, Dispatch decides whether a claim can go ahead.
 - Photos can't be added to this conversation. Dispatch arranges how to send them.
-- Dispatch records the report and passes it to the depot and the sender.
+- A damage report is on record once Dispatch confirms it. They then pass it to the depot and the sender, who won't have heard about it from OtterPost before that.
 - Anything leaking, sharp or hazardous should be left alone and kept away from children and pets.
 
 ## refunds and compensation
@@ -96,6 +102,8 @@ Each heading is a topic. Say what is true, never what Otto should do about it.
 - Dispatch is a team of people and can take over any conversation.
 - Dispatch can record a complaint about a delivery or a driver. It is on record once Dispatch confirms it. A manager replies within five working days.
 - There is no public phone number for the depots.
+- Problems are normally sorted out in this conversation. Dispatch can phone a customer when that hasn't worked and the customer still wants a call.
+- Dispatch decides whether to call and when. A call isn't arranged until they confirm it.
 
 ## privacy
 

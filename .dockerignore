@@ -3,6 +3,7 @@
 !uv.lock
 !backend/otterpost/**/*.py
 !backend/otterpost/agent/guide.md
+!backend/otterpost/agent/skills/**/*.md
 !web/package*.json
 !web/index.html
 !web/tsconfig.json

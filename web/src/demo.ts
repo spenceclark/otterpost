@@ -51,6 +51,7 @@ export type SupportRequest = {
 /** Otto's side of the case. The second group is only sent to Dispatch. */
 export type Support = {
   revision: number; checked_at: string; offer: FollowUp | null; follow_ups: FollowUp[]; texts: boolean;
+  asked: string | null;
   answer: Pick<Answer, "summary" | "at" | "depot" | "start" | "end"> | null;
   request?: SupportRequest | null; notes?: { id: number; at: string; note: string; sequence: number }[];
   answers?: Answer[]; history?: FollowUp[]; reminders?: { id: number; at: string; note: string }[];

@@ -28,6 +28,12 @@ The final build in this table has no graded story conversations, because the cre
 
 - [All 22 scenarios on the final build, four models compared, and the choice of grader](models.md)
 - [A real text in Otto's own words](real-text.md)
+- [Fewer claims that the depot has been asked, and a consent problem found](request-status.md)
+- [Otto's instructions as skills, which fixed the consent problem in its test](skills.md)
+- [Asking for a phone call](calls.md)
+- [His worst conversations replayed in LangSmith, and five faults fixed](langsmith.md)
+- [Late parcels and unanswered doors](late.md)
+- [Asked or done](asked.md)
 
 ## What happened to the runs
 

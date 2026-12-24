@@ -116,7 +116,7 @@ services:
       - MODEL_ID=${MODEL_ID:-deepseek/deepseek-v4.1-flash-1214}
       - MODEL_REASONING=${MODEL_REASONING:-low}
       - MODEL_TIMEOUT_SECONDS=${MODEL_TIMEOUT_SECONDS:-45}
-      - MODEL_OUTPUT_TOKENS=${MODEL_OUTPUT_TOKENS:-4000}
+      - MODEL_OUTPUT_TOKENS=${MODEL_OUTPUT_TOKENS:-8000}
       - INFERENCE_DAILY_LIMIT_USD=${INFERENCE_DAILY_LIMIT_USD:-1.00}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=2)"]

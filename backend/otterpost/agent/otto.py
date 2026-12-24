@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+import yaml
 from deepagents import (
     GeneralPurposeSubagentProfile,
     HarnessProfile,
@@ -21,6 +22,8 @@ from deepagents import (
     register_harness_profile,
 )
 from deepagents.backends import StateBackend
+from deepagents.backends.utils import create_file_data
+from deepagents.middleware.skills import SkillMetadata, SkillsMiddleware
 from langchain.agents.middleware import (
     AgentMiddleware,
     AgentState,
@@ -40,7 +43,7 @@ from otterpost.agent.models import MAX_PRICE, AgentSettings, build_model
 from otterpost.domain.case import FINAL, TOOLS, Data, Refused, brief, execute
 
 PROMPT = """\
-You are Otto, a customer support agent at OtterPost, a UK parcel delivery company. You look after one \
+You are Otto, the AI support agent at OtterPost, a UK parcel delivery company. You look after one \
 customer and one parcel at a time, from their first question until things are settled. That can take days.
 
 Work out what the customer needs, get it done with your tools where you can, and tell them honestly where \
@@ -50,9 +53,11 @@ drivers, once one of them has picked up your request.
 
 Each time something happens you wake up and see the case as it is now. Use your tools as you see fit, then \
 finish with one reply, or stay quiet when the customer would gain nothing from a message. They see your \
-replies and any follow-ups you have promised. They can't see anything else you do.
+replies, any follow-ups you have promised and how far a request to Dispatch has got. They can't see \
+anything else you do.
 
-Be someone they can rely on. Say what you know, where it comes from and how sure it is. When you don't know, \
+Be someone they can rely on. You are an AI, and a customer who wants a person should know that you aren't \
+one. Say what you know, where it comes from and how sure it is. When you don't know, \
 say so. Your words must match your actions: if you say you have done something, or that someone will check or \
 get back to them, make it true with a tool before you reply. A tool result tells you what really happened.
 
@@ -74,6 +79,26 @@ GUIDE = {
     )
 }
 READS = {"look_up", "read_earlier_messages"}
+
+# Skills teach parts of the job. The portal's events choose some, and Otto opens the others himself.
+SKILLS = {
+    path.parent.name: path.read_text(encoding="utf8")
+    for path in sorted(Path(__file__).with_name("skills").glob("*/SKILL.md"))
+}
+ABOUT: dict[str, Data] = {
+    name: yaml.safe_load(text.split("---\n")[1]) for name, text in SKILLS.items()
+}
+EVENTS = {
+    event: name
+    for name, about in ABOUT.items()
+    for event in about.get("metadata", {}).get("events", "").split()
+}
+SKILL_LIST = """
+Skills are notes on doing parts of this job well. The ones for what has just happened come with the case. \
+These others are optional. You already know how to do the work, so most turns need none. Open one with read_file if you want help with that part:
+
+{skills_list}{skills_locations}{skills_load_warnings}"""
+ALLOWED = {*TOOLS, "read_file"}
 MODEL_CALLS = 10
 TOOL_CALLS = 24
 ASKS = 3  # The model sometimes ends a step without using a tool. Ask again before failing the turn.
@@ -85,7 +110,6 @@ PROFILE = HarnessProfile(
     excluded_tools=frozenset(
         [
             "ls",
-            "read_file",
             "write_file",
             "edit_file",
             "delete",
@@ -146,6 +170,19 @@ class Turn:
         return result
 
 
+def shown_schema(schema: Data) -> Data:
+    """State length limits in words. A provider given maxLength may stop writing mid-sentence at it.
+
+    execute still checks every limit, so a message that is too long is refused and he rewrites it.
+    """
+    for shown in schema["properties"].values():
+        for part in (shown, *shown.get("anyOf", [])):
+            if limit := part.pop("maxLength", None):
+                said = shown.get("description", "")
+                shown["description"] = f"{said} At most {limit} characters.".strip()
+    return schema
+
+
 def tools_for(turn: Turn) -> list[BaseTool]:
     def make(name: str) -> BaseTool:
         schema, description = TOOLS[name]
@@ -160,7 +197,7 @@ def tools_for(turn: Turn) -> list[BaseTool]:
             coroutine=run,
             name=name,
             description=description,
-            args_schema=schema.model_json_schema(),
+            args_schema=shown_schema(schema.model_json_schema()),
         )
 
     return [make(name) for name in TOOLS]
@@ -182,6 +219,8 @@ class Loop(AgentMiddleware[AgentState, None]):
         self.turn = turn
         self.ledger = ledger
         self.output_tokens = output_tokens
+        self.queue: list[str] = []
+        self.moved = asyncio.Condition()
 
     @hook_config(can_jump_to=["end"])
     async def abefore_model(
@@ -195,8 +234,8 @@ class Loop(AgentMiddleware[AgentState, None]):
         request: ModelRequest[None],
         handler: Callable[[ModelRequest[None]], Awaitable[ModelResponse[Any]]],
     ) -> ModelResponse[Any]:
-        tools = [t for t in request.tools if isinstance(t, BaseTool) and t.name in TOOLS]
-        if len(tools) != len(TOOLS):
+        tools = [t for t in request.tools if isinstance(t, BaseTool) and t.name in ALLOWED]
+        if len(tools) != len(ALLOWED):
             raise TurnFailed("Unexpected tool registry")
         bounded = request.override(tools=[*tools], tool_choice="required")
         for _ in range(ASKS):
@@ -208,9 +247,31 @@ class Loop(AgentMiddleware[AgentState, None]):
             raise TurnFailed("The model did not use a tool")
         # When several tools are called together, the reply goes last so it follows the others' results.
         ordered = sorted(message.tool_calls, key=lambda c: c["name"] in FINAL)
+        self.queue = [str(c["id"]) for c in ordered if c["name"] in ALLOWED]
         return ModelResponse(
             result=[message.model_copy(update={"tool_calls": ordered, "content": ""})]
         )
+
+    async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
+        """Run a step's tools one at a time, in order. LangChain would run them all at once, and a
+        reply that finished first made the application refuse the actions it described.
+
+        Also records the skills he opens. His own tools record themselves.
+        """
+        name, args, me = (request.tool_call[k] for k in ("name", "args", "id"))
+        async with self.moved:
+            await self.moved.wait_for(lambda: me not in self.queue or self.queue[0] == me)
+        try:
+            result = await handler(request)
+        finally:
+            async with self.moved:
+                if me in self.queue:
+                    self.queue.remove(me)
+                self.moved.notify_all()
+        if name not in TOOLS:
+            text = str(getattr(result, "content", ""))
+            self.turn.steps.append({"tool": name, "args": args, "result": {"read": text[:200]}})
+        return result
 
     async def ask(
         self,
@@ -251,6 +312,27 @@ class Loop(AgentMiddleware[AgentState, None]):
         return message
 
 
+class Skills(SkillsMiddleware):
+    """Lists only the skills Otto chooses for himself. The others arrive when their event does."""
+
+    @property
+    def name(self) -> str:
+        return SkillsMiddleware.__name__
+
+    def format_skills_locations(self) -> str:
+        return ""
+
+    def format_skills_list(self, skills: list[SkillMetadata]) -> str:
+        return "\n".join(
+            f"- {s['path']}: {s['description']}" for s in skills if not s["metadata"].get("events")
+        )
+
+
+def skills_for(case: Data) -> list[str]:
+    """Chosen by the kind of event alone, never by what anyone wrote or the state of the parcel."""
+    return list(dict.fromkeys(EVENTS[r["kind"]] for r in case["reasons"] if r["kind"] in EVENTS))
+
+
 def opening(case: Data, notes: list[str] | None) -> BaseMessage:
     return HumanMessage(json.dumps(brief(case, notes), ensure_ascii=False, indent=1))
 
@@ -269,12 +351,15 @@ async def run_turn(
     model = model or build_model(settings, turn.case)
     params = model._get_ls_params()
     register_harness_profile(f"{params.get('ls_provider')}:{params.get('ls_model_name')}", PROFILE)
+    backend = StateBackend()
+    skills = skills_for(turn.case)
     agent = create_deep_agent(
         name="otto",
         model=model,
         tools=tools_for(turn),
-        backend=StateBackend(),
+        backend=backend,
         middleware=[  # type: ignore[arg-type]
+            Skills(backend=backend, sources=["/skills/"], system_prompt=SKILL_LIST),
             Loop(turn, ledger, settings.model_output_tokens),
             ModelCallLimitMiddleware(run_limit=MODEL_CALLS, exit_behavior="error"),
             ToolCallLimitMiddleware(run_limit=TOOL_CALLS, exit_behavior="error"),
@@ -285,8 +370,24 @@ async def run_turn(
     try:
         async with asyncio.timeout(settings.turn_timeout_seconds):
             await agent.ainvoke(
-                {"messages": [opening(turn.case, notes)]},  # type: ignore[arg-type]
-                config={"recursion_limit": 80},
+                {  # type: ignore[arg-type]
+                    "messages": [opening(turn.case, notes)],
+                    "pinned_skills": skills,
+                    # Held in memory for this turn, so read_file can reach nothing else.
+                    "files": {
+                        f"/skills/{name}/SKILL.md": create_file_data(text)
+                        for name, text in SKILLS.items()
+                    },
+                },
+                config={
+                    "recursion_limit": 80,
+                    "run_name": "Otto's turn",
+                    "metadata": {
+                        "woken_by": [r["kind"] for r in case["reasons"]],
+                        "skills_given": skills,
+                        "model": settings.model_id,
+                    },
+                },
             )
     except Exception as exc:  # noqa: BLE001 - provider errors can contain the prompt, so keep the type only
         error = type(exc).__name__
@@ -298,6 +399,7 @@ async def run_turn(
         "error": error,
         "trace": {
             "woken_by": [r["detail"] for r in case["reasons"]],
+            "skills_given": skills,
             "steps": turn.steps,
             "model": settings.model_id if settings.model_provider == "openrouter" else "scripted",
             "model_calls": turn.model_calls,

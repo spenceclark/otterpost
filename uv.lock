@@ -831,6 +831,7 @@ dependencies = [
     { name = "langchain-openrouter" },
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "pydantic-settings" },
+    { name = "pyyaml" },
     { name = "tzdata" },
     { name = "uvicorn" },
 ]
@@ -838,6 +839,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "anthropic" },
+    { name = "langsmith" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "ruff" },
@@ -853,6 +855,7 @@ requires-dist = [
     { name = "langchain-openrouter", specifier = ">=0.3.1" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2,<4" },
     { name = "pydantic-settings", specifier = ">=2.10,<3" },
+    { name = "pyyaml", specifier = ">=6,<7" },
     { name = "tzdata" },
     { name = "uvicorn", specifier = ">=0.35,<1" },
 ]
@@ -860,6 +863,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "anthropic", specifier = ">=2.24,<3" },
+    { name = "langsmith", specifier = ">=0.18.2,<0.19" },
     { name = "pyright", specifier = ">=1.1.405" },
     { name = "pytest", specifier = ">=9,<10" },
     { name = "ruff", specifier = ">=0.14" },

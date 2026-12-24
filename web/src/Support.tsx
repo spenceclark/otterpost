@@ -48,6 +48,7 @@ export function FollowUps({ parcel, busy, business }: CaseView) {
   const s = parcel.support!;
   return <>
     {s.follow_ups.map(f => <Promise key={f.id} f={f} busy={busy} business={business} />)}
+    {s.asked && <p className="asked" role="status"><Headphones size={16} />{s.asked}</p>}
     {s.answer && <section className="notes depot">
       <small>From Dispatch · {stamp(s.answer.at)}</small>
       <h2>{s.answer.depot}</h2>

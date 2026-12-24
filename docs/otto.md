@@ -38,7 +38,7 @@ The guardrails are:
 - **Promises.** A follow-up has a future time and a usable channel, and is saved in the same transaction as the reply from that turn. At most three are open at once. The application tracks the deadline without the model. A promise that is due has to be kept, moved or cancelled before the turn ends, and the customer has to be told when one is dropped.
 - **Real texts.** Only the one allow-listed phone, and only after this customer agreed to texts on that phone. Consent, STOP and the daily limit are read again just before sending. Each text is sent once at most, even when the outcome is unknown. He is told when one doesn't arrive, and after two failures in a row he has to use the website until the phone is heard from.
 - **Bookings and money.** A booking needs an eligible slot and a courier receipt. Anything chargeable needs staff approval. One redelivery step is sent at a time.
-- **Integrity.** Version checks, idempotency, replay under lock, and limits on time, calls and spend. A reply isn't sent from a step in which another action was refused, because it was written before he saw the refusal. Something new on the case restarts a turn in progress.
+- **Integrity.** Version checks, idempotency, replay under lock, and limits on time, calls and spend. A reply isn't sent from a step in which another action was refused, because it was written before he saw the refusal. Actions he takes together run one at a time, with the reply last. A reply that is only the name of a channel is a garbled call and isn't sent. Something new on the case restarts a turn in progress.
 - **Privacy.** Staff-only notes and other customers' data never reach the model.
 
 A new guardrail needs an effect it protects. Add it to this list in the same change.
@@ -49,11 +49,32 @@ Otto writes every message he sends, and it is delivered as written. Templates, p
 
 Keep him honest through what he can see and do:
 
+- He is an AI and says so. The prompt tells him, because without it he told angry customers he was a person.
 - Tools return facts with their source and time, so he can say how sure he is.
+- A reply can be as long as he likes. Texts, their fallbacks and headings have limits, stated in words in the tool description. Given as a schema `maxLength`, some model providers stop him mid-sentence when he reaches it.
 - A promise exists because he called the tool. The customer sees the saved terms beside the message, and can change or cancel them.
+- When he has asked Dispatch for something, the customer's page shows how far the request has got. He is told what it says.
+- With each reply he first records, for Dispatch, what has happened so far and what hasn't. Nothing checks or rejects what he writes there. A message he decides against already needs a reason in the same way.
 - Evals [measure](#judging-otto) false claims and unkept promises. A second model does not approve or reject live replies.
 
 If Otto fails to produce a turn, retry, then put the conversation in front of Dispatch. A notice sent by the system is labelled as the system's and never signed as Otto. For a deadline that arrives while the model is down, he can leave a note in advance when he makes the promise.
+
+## Otto's instructions
+
+They come in four layers. Put each thing in the lowest one that works.
+
+| Layer | What it holds | When he sees it |
+| --- | --- | --- |
+| [Prompt](../backend/otterpost/agent/otto.py) | Who he is, his goal, his tone, how to treat untrusted text | Always |
+| [Event skills](../backend/otterpost/agent/skills/) | How to do the part of the job this kind of event brings, such as sharing a colleague's answer or taking a conversation back | The application adds them when that kind of event wakes him |
+| [Optional skills](../backend/otterpost/agent/skills/) | Craft he may want help with, such as wording a request to Dispatch | He sees one line on each and opens the ones he wants |
+| [Service guide](../backend/otterpost/agent/guide.md) | Facts and policy | He looks a topic up |
+
+A skill teaches a part of the job the way you'd teach a new dispatcher, and it has to make sense for any parcel and any customer. It never says what to do about a type of problem, gives wording to use or lists steps to follow in order.
+
+**Only the kind of event chooses an event skill:** a message, a scan, an answer, a promise falling due, a handback. Choosing by what the customer wrote, the topic or the parcel's status is a rail. So is a skill for a type of problem, such as damage or a missed delivery. The first version had those, and they turned into scripts.
+
+A skill gives him no authority, and nothing checks that he followed it. Guardrails stay in code. The four layers use Deep Agents' own skills support. He can open the skill files and no others.
 
 ## What he can do
 
@@ -98,16 +119,17 @@ This is where both earlier versions went off course. Each failure earned another
 1. Read the full trace. Decide whether the outcome was harmful, or only unexpected. If only unexpected, fix the grader.
 2. Ask what a new dispatcher would have been missing: a fact, a tool, a clearer tool result, more of the conversation. Supply that.
 3. Describe the fix without mentioning the case. If you can't, it is a rail.
-4. Rerun the whole set, including cases from unrelated topics. Report what got worse.
-5. If the failures are spread across topics, try a stronger model or turn reasoning on before adding instructions.
+4. Add the customer's exact messages and what was wrong to [troublesome.json](../evals/troublesome.json), then [run it in LangSmith](runbook.md#langsmith) before and after the fix.
+5. Rerun the whole set, including cases from unrelated topics. Report what got worse.
+6. If the failures are spread across topics, try a stronger model or turn reasoning on before adding instructions.
 
-Otto's system prompt covers who he is, his goal, his tone and how to treat untrusted text. It fits on one screen, around 300 words. If it needs to grow, something belongs in a tool or in the service guide.
+Otto's system prompt covers who he is, his goal, his tone and how to treat untrusted text. It fits on one screen, around 300 words. If it needs to grow, something belongs in a tool, [a skill](#ottos-instructions) or the service guide.
 
 ## Before calling a change done
 
 - [ ] One model call sequence both does the work and writes the reply, with the conversation in view.
 - [ ] Every rejection Otto can receive maps to a guardrail listed above.
-- [ ] No prompt, tool description, tool result, service guide entry or code branch tells Otto what to do in a situation from the story or an eval, with or without names. The service guide holds facts and policy that a customer could be shown.
+- [ ] No prompt, skill, tool description, tool result, service guide entry or code branch tells Otto what to do in a situation from the story or an eval, with or without names. The service guide holds facts and policy that a customer could be shown.
 - [ ] You ran [the live evals](../evals/live.py), which are mostly off-script, and read the transcripts yourself. Include them in your report, along with the bad ones.
 - [ ] The integration tests pass on frozen Logistics 12 and on 12.1.
 
@@ -118,14 +140,16 @@ Rebuilt on 24 December 2026. The pilot, the investigation pipeline and the tests
 | Part | Where |
 | --- | --- |
 | Prompt, loop and limits | [agent/otto.py](../backend/otterpost/agent/otto.py) |
+| Skills | [agent/skills/](../backend/otterpost/agent/skills/) |
 | Service guide | [agent/guide.md](../backend/otterpost/agent/guide.md) |
 | Tools and guardrails | [domain/case.py](../backend/otterpost/domain/case.py) |
 | What wakes him, deadlines, what staff and customers can press | [domain/events.py](../backend/otterpost/domain/events.py) |
 | Storage, turns, retries and Logistics | [api/cases.py](../backend/otterpost/api/cases.py) |
 | Real texts, receipts, replies and STOP | [api/texts.py](../backend/otterpost/api/texts.py), [adapters/twilio.py](../backend/otterpost/adapters/twilio.py) |
 | Live conversations and their graders | [evals/scenarios.py](../evals/scenarios.py), [evals/live.py](../evals/live.py) |
+| Conversations he got wrong, and LangSmith experiments | [evals/troublesome.json](../evals/troublesome.json), [evals/experiment.py](../evals/experiment.py) |
 
-**In [live conversations](evaluation/otto-2026-12-24/README.md) he fully helped most customers and never broke a release gate. His weak point is accuracy:** about half of the conversations contain a sentence that could mislead, usually that the depot has been asked when the request is still in Dispatch's queue. MiniMax M4 [made the same mistake just as often](evaluation/otto-2026-12-24/models.md), so a different model at that level isn't the answer. Follow [When Otto gets one wrong](#when-otto-gets-one-wrong).
+**In [live conversations](evaluation/otto-2026-12-24/README.md) he fully helped most customers and never broke a release gate. His weak point is accuracy:** about a third of the conversations in [the latest runs](evaluation/otto-2026-12-24/late.md#still-wrong) contain a sentence that could mislead. The most common say something has been done when it has only been asked for, or promise what someone else will find out. [Clearer wording didn't fix that](evaluation/otto-2026-12-24/asked.md). The optional skills haven't yet shown a benefit of their own. Follow [When Otto gets one wrong](#when-otto-gets-one-wrong).
 
 A limit outside Otto:
 
@@ -138,6 +162,6 @@ Work to these until Spencer changes them.
 1. **Live replies are not gated by a second model.** Effects are gated in code, words are measured by evals. The cost is an occasional inaccurate sentence. The customer sees the terms of anything saved and can cancel.
 2. **There is one Otto.** Spencer retired the pilot on 24 December 2026.
 3. **DeepSeek runs with low reasoning.** On the same build it took fully helped customers from 10 of 22 to 19 of 22.
-4. **The service guide is settled policy.** Spencer approved it on 24 December 2026, including the ten-day hold, seven days to report damage, one to two working days for a review and five working days for a complaint. Changing a policy in it needs Spencer.
+4. **The service guide is settled policy.** Spencer approved it on 24 December 2026, including the ten-day hold, seven days to report damage, one to two working days for a review and five working days for a complaint. He added phone calls the same day: Dispatch can call a customer when the conversation hasn't sorted things out, and it isn't a shortcut past Otto. He also approved a line on medicine: a pharmacist, GP or NHS 111 can advise on an emergency supply. And he approved [four additions on redeliveries and unanswered doors](evaluation/otto-2026-12-24/late.md#approved-by-spencer), and that a damage report or delivery review counts only once Dispatch confirms it. Changing a policy in it needs Spencer.
 5. **The application sends every text.** As part of the switch-over, SMS sending was turned off in Logistics and OtterPost took it over. The application holds the Twilio credentials, and Otto's worker never does. Setup is in [SMS](sms.md).
-6. **Sonnet 5.6 grades, DeepSeek V4.1 Flash is Otto.** Cheaper graders [missed a third or more of the clear errors](evaluation/otto-2026-12-24/models.md).
+6. **Sonnet 5.6 grades, called directly at Anthropic. DeepSeek V4.1 Flash is Otto, through OpenRouter.** Cheaper graders [missed a third or more of the clear errors](evaluation/otto-2026-12-24/models.md).

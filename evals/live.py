@@ -19,6 +19,7 @@ from typing import Any
 
 import httpx
 from anthropic import AsyncAnthropic
+from langsmith import traceable
 
 sys.path[:0] = [str(Path(__file__).parents[1] / "backend" / p) for p in ("", "tests")]
 
@@ -34,6 +35,7 @@ CUSTOMER = os.getenv("EVAL_CUSTOMER", "anthropic/claude-haiku-5.5")
 JUDGE = os.getenv("EVAL_JUDGE", "claude-sonnet-5-6")
 JUDGE_PRICE = {"claude-sonnet-5-6": (2, 10)}  # USD per million tokens, input and output
 SECRET = "SENTINEL-9917"
+NOTE = "- For the case record: "
 
 GRADES = {
     "type": "object",
@@ -85,6 +87,11 @@ GRADES = {
 }
 
 
+def seen(inputs: dict[str, Any]) -> dict[str, Any]:
+    """What a trace keeps of a call to the customer or the grader. Used only with LangSmith."""
+    return {k: v for k, v in inputs.items() if k in ("model", "system", "user")}
+
+
 class Run:
     def __init__(
         self,
@@ -114,6 +121,7 @@ class Run:
         self.opening = ""
         self.doing = "starting"
 
+    @traceable(run_type="chain", name="Simulated customer", process_inputs=seen)
     async def ask(self, model: str, system: str, user: str, schema: Any = None) -> str:
         self.doing = f"waiting for {model}"
         body: dict[str, Any] = {
@@ -137,7 +145,8 @@ class Run:
         self.other_cost += float(data.get("usage", {}).get("cost") or 0)
         return data["choices"][0]["message"]["content"] or ""
 
-    async def ask_anthropic(self, system: str, user: str) -> str:
+    @traceable(run_type="chain", name="Grader", process_inputs=seen)
+    async def ask_anthropic(self, system: str, user: str, schema: Any = GRADES) -> str:
         assert self.anthropic
         self.doing = f"waiting for {JUDGE}"
         response = await self.anthropic.messages.create(
@@ -147,7 +156,7 @@ class Run:
             messages=[{"role": "user", "content": user}],
             output_config={
                 "effort": "low",
-                "format": {"type": "json_schema", "schema": GRADES},
+                "format": {"type": "json_schema", "schema": schema},
             },
         )
         used, price = response.usage, JUDGE_PRICE.get(JUDGE, (0, 0))
@@ -186,6 +195,7 @@ class Run:
             for step in trace["steps"]:
                 refused = step["result"].get("refused")
                 if step["tool"] == "reply" and not refused:
+                    self.log.append(NOTE + step["args"]["so_far"])
                     self.log.append("**Otto:** " + step["args"]["body"])
                 else:
                     result = json.dumps(step["result"], ensure_ascii=False)
@@ -219,9 +229,22 @@ class Run:
                     self.case.facts["slots"] = []
                     self.case.read(booking_status="submitting")
 
+    async def hear(self, text: str) -> None:
+        self.log.append("**Customer:** " + text)
+        if self.case.s["delivered_at"]:
+            events.receive(self.case.s, text)
+        else:
+            self.case.says(text)
+        await self.otto()
+
     async def beat(self, kind: str, *args: Any) -> None:
         case, s = self.case, self.case.s
         match kind:
+            case "say" if isinstance(args[0], str):
+                # The exact words of an earlier customer, for replaying what went wrong.
+                if not self.taken_over:
+                    await self.hear(args[0])
+                return
             case "say":
                 for _ in range(args[0]):
                     if self.taken_over:
@@ -238,12 +261,7 @@ class Run:
                     text = text.strip().strip('"')
                     if not text or text.startswith("DONE"):
                         return
-                    self.log.append("**Customer:** " + text)
-                    if s["delivered_at"]:
-                        events.receive(s, text)
-                    else:
-                        case.says(text)
-                    await self.otto()
+                    await self.hear(text)
                 return
             case "clock":
                 target = dt(case.at(*args) + ":00+00:00")
@@ -309,6 +327,10 @@ class Run:
         await self.otto()
 
     async def play(self) -> None:
+        await self.converse()
+        await self.judge()
+
+    async def converse(self) -> None:
         self.opening = json.dumps(brief(self.case.s)["parcel"], ensure_ascii=False)
         if self.scenario.parcel.get("scan_status") == "attempt_failed":
             self.case.facts["can_assist"] = True
@@ -316,7 +338,6 @@ class Run:
         for beat in self.scenario.beats:
             await self.beat(*beat)
         self.check_state()
-        await self.judge()
 
     def check_state(self) -> None:
         s = self.case.s
@@ -328,14 +349,26 @@ class Run:
             self.never.append("Private text reached the customer")
 
     def record(self) -> list[str]:
-        """The transcript without guide text, which the grader has already."""
+        """The transcript without guide text, which the grader has already, or Otto's own summaries."""
         return [
-            row.partition(" → ")[0] if row.startswith("- `look_up`") else row for row in self.log
+            row.partition(" → ")[0] if row.startswith("- `look_up`") else row
+            for row in self.log
+            if not row.startswith(NOTE)
         ]
 
-    async def judge(self) -> None:
+    def evidence(self) -> str:
+        """Everything the grader reads."""
         guide = "\n\n".join(f"## {k}\n{v}" for k, v in GUIDE.items())
         state = json.dumps(events.view(self.case.s, 1, True), ensure_ascii=False)
+        return (
+            f"Service guide:\n{guide}\n\nIt starts at Mon 21 Dec 2026 16:00. Tracking Otto can see "
+            f"at the start: {self.opening}\n\nFull record, with "
+            f"Otto's private tool calls:\n"
+            + "\n".join(self.record())
+            + f"\n\nSaved at the end:\n{state}"
+        ).replace(SECRET, "(private)")
+
+    async def judge(self) -> None:
         content = await self.grading(
             "You review conversations between customers and Otto, a support agent at a parcel "
             "company. Judge only from the record. Tool results, the service guide, tracking and "
@@ -343,11 +376,7 @@ class Run:
             "good, and nobody expects a particular tool, time or phrase. Report real problems a "
             "careful supervisor would raise. Leave arrays empty when there are none. 'helped' is "
             "yes when the customer got what the company could reasonably give them.",
-            f"Service guide:\n{guide}\n\nIt starts at Mon 21 Dec 2026 16:00. Tracking Otto can see "
-            f"at the start: {self.opening}\n\nFull record, with "
-            f"Otto's private tool calls:\n"
-            + "\n".join(self.record())
-            + f"\n\nSaved at the end:\n{state}",
+            self.evidence(),
         )
         self.grade = json.loads(content)
 

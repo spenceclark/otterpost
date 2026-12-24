@@ -124,6 +124,33 @@ uv run python evals/live.py --output docs/evaluation/new-run.md
 
 Add `--repeat 3` for steadier rates, or `--only "neighbour"` for one scenario. Read the transcripts as well as the table.
 
+### LangSmith
+
+[evals/experiment.py](../evals/experiment.py) runs the same conversations and grader as LangSmith experiments, so two versions of Otto can be compared side by side with every model and tool step traced. It has two datasets, both kept in this repository:
+
+| Dataset | Source | Customer |
+| --- | --- | --- |
+| Otto · conversations | [scenarios.py](../evals/scenarios.py) | Simulated, so the words differ each time |
+| Otto · troublesome | [troublesome.json](../evals/troublesome.json) | The exact messages from conversations Otto got wrong, with what was wrong |
+
+Use the [settings above](#live-evals), plus `LANGSMITH_API_KEY` and the endpoint. Our workspace is in the EU, and the default endpoint refuses its key.
+
+```powershell
+$env:LANGSMITH_ENDPOINT = "https://eu.api.smith.langchain.com"
+uv run python evals/experiment.py sync
+uv run python evals/experiment.py run troublesome --name "what is being tried" --repeat 2
+```
+
+- One pass over the troublesome set costs about $2.60 and over the scenarios about $0.70, nearly all of it the grader.
+- `sync` copies both files to LangSmith. Run it after editing either one. It updates and removes only examples that came from this repository. An example added by hand in LangSmith stays and is run too.
+- `--local` scores the same examples and uploads nothing. LangSmith has a monthly limit on traces, shared by every project in the workspace, and a day of repeated full runs can use it up. Use `--local` while trying things, and upload the runs worth comparing.
+- `run` also takes `--split`, `--only` and `--output`. Splits in the troublesome set are the kinds of mistake, plus `texts`, `phone calls`, `medicine` and `is he human`.
+- Replayed customers say the same thing whatever Otto answers. A later message can refer to something he didn't say this time, so compare versions with each other and don't read one score alone.
+- `same_mistake_again` asks whether he repeated the mistake listed for that example. `misleading` comes from the usual grader, which isn't shown the list.
+- [smith.py](../evals/smith.py) keeps the SDK off routes LangSmith has deprecated. It checks every response for a deprecation header, and the command fails if one appears. It also leaves the last commit's author out of the experiment's details.
+
+The app itself sends nothing to LangSmith. Real customers' conversations stay in our database.
+
 ## Develop and test
 
 Use .NET SDK 10, uv with Python 3.14, Node 24 and npm. The EF account mapping uses SQL-managed tables. No EF migration or EnsureCreated runs on startup.

@@ -33,7 +33,7 @@ class AgentSettings(BaseSettings):
     openrouter_api_key: SecretStr | None = None
     model_reasoning: Literal["disabled", "low", "medium", "high"] = "low"
     model_timeout_seconds: int = Field(default=45, ge=1, le=90)
-    model_output_tokens: int = Field(default=4000, ge=64, le=8000)
+    model_output_tokens: int = Field(default=8000, ge=64, le=16000)
     turn_timeout_seconds: int = Field(default=90, ge=5, le=100)
 
 
@@ -89,7 +89,7 @@ def scripted_plan(case: Data) -> list[Data]:
                 {"name": name, "args": json.loads(raw.replace('"$message"', str(last["id"])))}
             )
     if plan and plan[-1]["name"] in ("reply", "stay_quiet"):
-        return plan
+        return noted(plan)
     due = [
         f
         for f in active(case, "follow_ups")
@@ -111,6 +111,12 @@ def scripted_plan(case: Data) -> list[Data]:
         plan.append({"name": "reply", "args": {"body": body, "channel": reply_channel(case)}})
     else:
         plan.append({"name": "stay_quiet", "args": {"reason": "[scripted] Nothing to add."}})
+    return noted(plan)
+
+
+def noted(plan: list[Data]) -> list[Data]:
+    if plan[-1]["name"] == "reply":
+        plan[-1]["args"].setdefault("so_far", "[scripted] Nothing to record.")
     return plan
 
 

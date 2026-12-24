@@ -41,10 +41,13 @@ test("a customer, Dispatch and a phone share one case with Otto", async ({ page,
   })}]]`);
   const request = desk.getByLabel("Request", { exact: true });
   await expect(request).toContainText("The customer wants to know.", { timeout: 20000 });
+  await expect(page.getByText("Request to Dispatch · waiting for someone to open it")).toBeVisible();
   await desk.getByText("What Otto did").click();
   await expect(desk.getByText("What Otto did")).toHaveCount(1);
   await expect(desk.getByText("ask colleague")).toBeVisible();
   await request.getByRole("button", { name: "Claim request" }).click();
+  await expect(page.getByText("Request to Dispatch · someone is working on it")).toBeVisible();
+  await page.screenshot({ path: "test-results/asked.png", fullPage: true });
   await request.getByLabel("Source", { exact: true }).fill("Croydon depot");
   await request.getByLabel("Answer for Otto and the customer").fill("The van is on its last road.");
   await request.getByLabel("Private call notes").fill("SENTINEL-9917");

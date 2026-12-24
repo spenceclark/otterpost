@@ -175,20 +175,23 @@ class Terms(Args):
     about: str = Field(
         min_length=1,
         max_length=160,
-        description="What you will check or come back about. Shown to the customer.",
+        description="What you will look into. Shown to the customer. An answer you're waiting "
+        "for from someone else may not have come by then.",
     )
     check_at: str = Field(
         description="When you will next look at the case. London, YYYY-MM-DDTHH:MM."
     )
     contact_by: str = Field(
-        description="The latest time the customer will hear from you. Same format, at or after check_at."
+        description="The latest time the customer will hear from you, with news or without. "
+        "Same format, at or after check_at."
     )
     channel: Literal["web", "sms"] = Field(
         description="web is this website conversation. sms is a text."
     )
     only_if_undelivered: bool = Field(
         default=False,
-        description="True means nothing is sent if the parcel has been delivered by then.",
+        description="True means the customer hears nothing if the parcel has been delivered by "
+        "then. False means they hear either way.",
     )
     standby_message: str | None = Field(
         default=None,
@@ -210,7 +213,7 @@ class Earlier(Args):
 
 
 class Remember(Args):
-    note: str = Field(min_length=1, max_length=600)
+    note: str = Field(min_length=1)
     message: int = Field(description="Id of the customer message it came from.")
     replaces: int | None = Field(default=None, description="Id of an earlier note this corrects.")
 
@@ -219,7 +222,6 @@ class Ask(Args):
     title: str = Field(min_length=1, max_length=160, description="A short heading for the queue.")
     details: str = Field(
         min_length=1,
-        max_length=2000,
         description="What is wrong, what you already know and what you need from them.",
     )
     urgent: bool = False
@@ -227,7 +229,7 @@ class Ask(Args):
 
 class CloseRequest(Args):
     request: int
-    reason: str = Field(min_length=1, max_length=1000)
+    reason: str = Field(min_length=1)
 
 
 class Agreed(Terms):
@@ -249,12 +251,12 @@ class Change(Agreed):
 
 class Cancel(Args):
     follow_up: int
-    reason: str = Field(min_length=1, max_length=1000)
+    reason: str = Field(min_length=1)
 
 
 class Remind(Args):
     at: str = Field(description="London, YYYY-MM-DDTHH:MM.")
-    note: str = Field(min_length=1, max_length=200, description="What to look at then.")
+    note: str = Field(min_length=1, description="What to look at then.")
 
 
 class AccessCheck(Args):
@@ -274,15 +276,18 @@ class Paid(Args):
 class HandOver(Args):
     reason: str = Field(
         min_length=1,
-        max_length=900,
         description="What has happened and what the person needs to do.",
     )
 
 
 class Reply(Args):
-    body: str = Field(
-        min_length=1, max_length=1200, description="Your message, delivered exactly as written."
+    # Written first, so the message follows from it. Dispatch can read it with the turn.
+    so_far: str = Field(
+        min_length=1,
+        description="For the case record, not the customer: what has actually happened so far, "
+        "who has it now, and what hasn't happened yet.",
     )
+    body: str = Field(min_length=1, description="Your message, delivered exactly as written.")
     channel: Literal["web", "sms"] | None = Field(
         default=None, description="Leave out to answer where the customer last wrote."
     )
@@ -293,9 +298,7 @@ class Reply(Args):
 
 
 class Quiet(Args):
-    reason: str = Field(
-        min_length=1, max_length=1000, description="For colleagues. The customer won't see it."
-    )
+    reason: str = Field(min_length=1, description="For colleagues. The customer won't see it.")
 
 
 TOOLS: dict[str, tuple[type[Args], str]] = {
@@ -309,7 +312,8 @@ TOOLS: dict[str, tuple[type[Args], str]] = {
         Ask,
         (
             "Ask Dispatch to find something out or do something. They read it exactly as you write it. "
-            "If a request is already open this is added to it. The answer wakes you. It does not tell the customer anything."
+            "If a request is already open this is added to it. The answer wakes you. It does not tell the customer anything. "
+            "You have then asked Dispatch, not the depot, driver or sender. Only Dispatch can contact those."
         ),
     ),
     "close_request": (
@@ -448,6 +452,15 @@ def schedule(s: Data, terms: Data, basis: str) -> Data:
     return row
 
 
+def replace_offers(offers: list[Data]) -> Data:
+    for o in offers:
+        o["state"] = "replaced"
+    if not offers:
+        return {}
+    gone = " and ".join(f"offer {o['id']} ({describe(o)})" for o in offers)
+    return {"no_longer_offered": f"This replaces {gone}. The customer can't accept it any more."}
+
+
 def describe(f: Data) -> str:
     channel = "text" if f["channel"] == "sms" else "website"
     condition = " · only if undelivered" if f["only_if_undelivered"] else ""
@@ -515,8 +528,22 @@ def progress(s: Data, r: Data) -> str:
     if r["claimant"]:
         return "A colleague in Dispatch has picked it up. No answer yet."
     return (
-        "Nobody in Dispatch has picked it up yet, so the depot and driver haven't been contacted."
+        "Nobody in Dispatch has picked this request up yet. So far you have only asked: nothing in "
+        "it has been done, recorded or passed on to a depot, driver or sender."
     )
+
+
+def raised_by_otto(r: Data) -> bool:
+    return any(e["by"] == "Otto" for e in r["entries"])
+
+
+def shown_status(r: Data) -> str:
+    """What the customer's page says about a request Otto made for them."""
+    if r.get("attempted"):
+        return "Request to Dispatch · tried, no answer yet"
+    if r["claimant"]:
+        return "Request to Dispatch · someone is working on it"
+    return "Request to Dispatch · waiting for someone to open it"
 
 
 # Messages
@@ -599,7 +626,8 @@ def execute(s: Data, name: str, args: Data) -> Data:
                 "request": r["id"],
                 "result": "Added to the open request." if joined else "Added to Dispatch's queue.",
                 "progress": progress(s, r),
-                "reply_expected_by": london(r["due"]),
+                "customer_sees": shown_status(r),
+                "dispatch_aims_to_answer_by": london(r["due"]),
             }
         case "close_request":
             r = find(s, "requests", a["request"], "request")
@@ -608,8 +636,7 @@ def execute(s: Data, name: str, args: Data) -> Data:
             return {"closed_request": r["id"]}
         case "offer_follow_up":
             terms = check_terms(s, a)
-            for old in active(s, "offers"):
-                old["state"] = "replaced"
+            replaced = replace_offers(active(s, "offers"))
             row = {
                 **terms,
                 "id": len(s["offers"]) + 1,
@@ -620,7 +647,8 @@ def execute(s: Data, name: str, args: Data) -> Data:
             }
             s["offers"].append(row)
             log(s, "Offered · " + describe(row), offer=row["id"])
-            return {"offer": row["id"], "result": "Offered with your reply. Not scheduled yet."}
+            result = "Offered with your reply. Not scheduled yet."
+            return {"offer": row["id"], "result": result, **replaced}
         case "accept_offer":
             offer = find(s, "offers", a["offer"], "offer")
             m = customer_message(s, a["message"])
@@ -631,9 +659,9 @@ def execute(s: Data, name: str, args: Data) -> Data:
             terms = check_terms(s, a)
             start_texts(s, a, f"message {a['agreed_in_message']}")
             f = schedule(s, terms, "Otto")
-            for old in active(s, "offers"):
-                old["state"] = "replaced"
-            return {"follow_up": f["id"], "scheduled": describe(f)}
+            # An offer going out with this reply stands. An older one may be what he is now promising.
+            replaced = replace_offers([o for o in active(s, "offers") if "sent" in o])
+            return {"follow_up": f["id"], "scheduled": describe(f), **replaced}
         case "change_follow_up":
             f = find(s, "follow_ups", a["follow_up"], "follow-up")
             terms = check_terms(s, a)
@@ -678,10 +706,16 @@ def execute(s: Data, name: str, args: Data) -> Data:
                 "request": r["id"],
                 "result": "Added to Dispatch's queue. You stay on the conversation until they take over.",
                 "progress": progress(s, r),
-                "reply_expected_by": london(r["due"]),
+                "customer_sees": shown_status(r),
+                "dispatch_aims_to_answer_by": london(r["due"]),
             }
         case "reply":
             channel = a["channel"] or reply_channel(s)
+            # A garbled call can put the channel where the message belongs.
+            require(
+                a["body"].strip().lower() not in ("web", "sms", "text"),
+                "The body is only the name of a channel. Write the message itself.",
+            )
             keeps = []
             for number in dict.fromkeys(a["keeps_follow_ups"]):
                 f = find(s, "follow_ups", number, "follow-up")
@@ -877,7 +911,8 @@ def brief(s: Data, internal_notes: list[str] | None = None) -> Data:
                 for e in r["entries"]
             ],
             "progress": progress(s, r),
-            "reply_expected_by": london(r["due"]),
+            **({"customer_sees": shown_status(r)} if raised_by_otto(r) else {}),
+            "dispatch_aims_to_answer_by": london(r["due"]),
         },
         "answers_from_colleagues": [
             {

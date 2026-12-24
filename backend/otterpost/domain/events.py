@@ -28,9 +28,11 @@ from otterpost.domain.case import (
     messages,
     moment,
     open_request,
+    raised_by_otto,
     require,
     schedule,
     send,
+    shown_status,
     wake,
 )
 
@@ -492,19 +494,20 @@ def view(s: Data, revision: int, staff: bool) -> Data:
         return {k: f[k] for k in keys.split() if k in f}
 
     replies = active(s, "answers")
+    r = open_request(s)
     result: Data = {
         "revision": revision,
         "offer": next((terms(o) for o in active(s, "offers")), None),
         "follow_ups": [terms(f) for f in active(s, "follow_ups")],
         "texts": bool(s["texts"]),
         "checked_at": s["now"],
+        "asked": shown_status(r) if r and raised_by_otto(r) else None,
         "answer": None,
     }
     if replies:
         keys = ("summary", "at", "depot", "start", "end")
         result["answer"] = {k: replies[-1][k] for k in keys if k in replies[-1]}
     if staff:
-        r = open_request(s)
         result.update(
             request=r and {**r, "escalate_at": (dt(r["due"]) - CHASE).isoformat()},
             notes=[{**n, "sequence": sequence_of(s, n["message"])} for n in active(s, "notes")],

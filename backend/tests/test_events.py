@@ -5,7 +5,7 @@ from cases import Case, follow_up
 from otterpost.domain import events
 from otterpost.domain.case import Refused, active, open_request
 
-REPLY = ("reply", {"body": "Hello."})
+REPLY = ("reply", {"so_far": "-", "body": "Hello."})
 
 
 def test_older_reading_is_ignored():

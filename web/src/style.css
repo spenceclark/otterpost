@@ -69,6 +69,7 @@ small { color: var(--muted) }
 .customer { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); gap: 26px }
 .promise { background: var(--teal); color: white; padding: 26px; border-radius: 22px; margin-top: 18px }
 .promise p { margin-top: 10px; color: #e3f5ee }
+.asked { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: .95rem; font-weight: 600 }
 .promise button { width: 100%; margin-top: 18px }
 .promise p.sms-destination { font-size: .875rem; font-weight: 650; color: #ffdeb3 }
 .phone, .sms-off, .sms-picker {

@@ -161,13 +161,13 @@ def texting(**changes):
     message = case.says("Text me at five please")
     case.does(
         ("make_follow_up", {**follow_up(case, channel="sms"), "agreed_in_message": message}),
-        ("reply", {"body": "I will.", "channel": "web"}),
+        ("reply", {"so_far": "-", "body": "I will.", "channel": "web"}),
     )
     return case
 
 
 def text(case, body="Not yet."):
-    case.does(("reply", {"body": body, "channel": "sms"}))
+    case.does(("reply", {"so_far": "-", "body": body, "channel": "sms"}))
     return case.texts()[-1]
 
 
@@ -177,7 +177,7 @@ def test_a_real_text_waits_in_the_case_and_a_simulated_one_does_not():
     message = case.says("Text me")
     case.does(
         ("make_follow_up", {**follow_up(case, channel="sms"), "agreed_in_message": message}),
-        ("reply", {"body": "Hi", "channel": "sms"}),
+        ("reply", {"so_far": "-", "body": "Hi", "channel": "sms"}),
     )
     assert "text" not in case.texts()[-1]
 
@@ -186,7 +186,7 @@ def test_consent_does_not_move_to_another_phone():
     case = Case()
     message = case.says("Text me")
     terms = {**follow_up(case, channel="sms"), "agreed_in_message": message}
-    case.does(("make_follow_up", terms), ("reply", {"body": "ok"}))
+    case.does(("make_follow_up", terms), ("reply", {"so_far": "-", "body": "ok"}))
     case.read(sms_mode="live", phone="real")
     assert not case.s["texts"] and case.s["follow_ups"][0]["blocked"]
     with pytest.raises(Refused, match="stopped after that message"):
@@ -194,7 +194,7 @@ def test_consent_does_not_move_to_another_phone():
     fresh = case.says("Yes, text this phone")
     case.does(
         ("make_follow_up", {**terms, "agreed_in_message": fresh}),
-        ("reply", {"body": "ok", "channel": "sms"}),
+        ("reply", {"so_far": "-", "body": "ok", "channel": "sms"}),
     )
     assert case.texts()[-1]["text"]["status"] == "waiting"
 

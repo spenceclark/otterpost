@@ -12,12 +12,13 @@ from otterpost.domain.case import (
     brief,
     execute,
     moment,
+    open_request,
     projection,
     redact,
     replay,
 )
 
-REPLY = ("reply", {"body": "Hello."})
+REPLY = ("reply", {"so_far": "-", "body": "Hello."})
 
 
 # Consent
@@ -45,7 +46,18 @@ def test_a_text_message_cannot_enrol_a_phone():
             {**follow_up(case, channel="sms"), "agreed_in_message": message},
         )
     with pytest.raises(Refused, match="agreed to texts"):
-        execute(case.s, "reply", {"body": "Hi", "channel": "sms"})
+        execute(case.s, "reply", {"so_far": "-", "body": "Hi", "channel": "sms"})
+
+
+def test_a_garbled_reply_is_not_sent_and_keeps_no_promise():
+    case = Case()
+    case.says("keep me posted")
+    case.does(("make_follow_up", follow_up(case)), REPLY)
+    before = len(case.s["history"])
+    with pytest.raises(Refused, match="Write the message itself"):
+        execute(case.s, "reply", {"so_far": "-", "body": "text", "keeps_follow_ups": [1]})
+    assert len(case.s["history"]) == before
+    assert active(case.s, "follow_ups")
 
 
 def test_own_reply_never_counts_as_customer_agreement():
@@ -72,7 +84,7 @@ def test_stop_ends_texts_and_older_messages_cannot_restart_them():
     assert not case.s["texts"]
     assert "stopped" in case.kinds()
     with pytest.raises(Refused):
-        execute(case.s, "reply", {"body": "Hi", "channel": "sms"})
+        execute(case.s, "reply", {"so_far": "-", "body": "Hi", "channel": "sms"})
     case.read(sms_opted_out=False)
     with pytest.raises(Refused, match="stopped after that message"):
         execute(case.s, "make_follow_up", agreed)
@@ -87,6 +99,20 @@ def test_offer_is_not_a_promise_until_accepted():
     (promise,) = active(case.s, "follow_ups")
     assert case.s["texts"]["basis"] == "button"
     assert promise["contact_by"].startswith("2026-12-21T17:30")
+
+
+def test_he_is_told_when_an_offer_is_replaced():
+    case = Case()
+    case.says("Let me know before five.")
+    case.does(("offer_follow_up", follow_up(case)), ("make_follow_up", follow_up(case)), REPLY)
+    s = case.s
+    assert len(active(s, "offers")) == 1
+    case.says("Anything else?")
+    made = execute(s, "make_follow_up", follow_up(case))
+    assert "offer 1" in made["no_longer_offered"] and not active(s, "offers")
+    execute(s, "offer_follow_up", follow_up(case))
+    again = execute(s, "offer_follow_up", follow_up(case))
+    assert "offer 2" in again["no_longer_offered"] and len(active(s, "offers")) == 1
 
 
 def test_offer_needs_a_later_message_and_expires():
@@ -129,7 +155,7 @@ def test_deadline_wakes_otto_and_cannot_pass_in_silence():
     case.clock("17:30")
     with pytest.raises(Refused, match="due to the customer"):
         execute(case.s, "stay_quiet", {"reason": "Busy"})
-    case.does(("reply", {"body": "Still on its way.", "keeps_follow_ups": [1]}))
+    case.does(("reply", {"so_far": "-", "body": "Still on its way.", "keeps_follow_ups": [1]}))
     assert case.s["follow_ups"][0]["state"] == "kept"
 
 
@@ -142,12 +168,20 @@ def test_promise_cannot_be_kept_by_the_message_that_makes_it_or_on_another_chann
         {**follow_up(case, channel="sms"), "agreed_in_message": message},
     )
     with pytest.raises(Refused, match="is new"):
-        execute(case.s, "reply", {"body": "Hi", "channel": "sms", "keeps_follow_ups": [1]})
+        execute(
+            case.s,
+            "reply",
+            {"so_far": "-", "body": "Hi", "channel": "sms", "keeps_follow_ups": [1]},
+        )
     case.does(REPLY)
     case.clock("17:00")
     case.s["turn"] += 1
     with pytest.raises(Refused, match="promised by sms"):
-        execute(case.s, "reply", {"body": "Hi", "channel": "web", "keeps_follow_ups": [1]})
+        execute(
+            case.s,
+            "reply",
+            {"so_far": "-", "body": "Hi", "channel": "web", "keeps_follow_ups": [1]},
+        )
 
 
 @pytest.mark.parametrize("standby", [None, "It's still out. I'll have someone ring the depot."])
@@ -349,6 +383,33 @@ def test_customer_view_hides_dispatch_work():
     assert "SENTINEL" not in json.dumps(events.view(case.s, 1, False))
 
 
+def test_customer_and_otto_see_the_same_request_status():
+    case = Case()
+
+    def seen() -> str | None:
+        shown = events.view(case.s, 1, False)["asked"]
+        r = brief(projection(case.s))["request_to_dispatch"]
+        assert shown == (r and r.get("customer_sees"))
+        return shown
+
+    case.says("Where is it?")
+    assert seen() is None
+    case.does(("ask_colleague", {"title": "Find it", "details": "Please ask."}), REPLY)
+    assert "waiting" in str(seen())
+    case.desk("claim")
+    assert "working on it" in str(seen())
+    case.desk("no_answer")
+    assert "no answer yet" in str(seen())
+    case.desk("complete", depot="Depot", summary="On the van.", verified=True)
+    assert seen() is None
+
+
+def test_a_request_dispatch_opens_for_itself_is_not_shown_to_the_customer():
+    case = Case()
+    case.desk("request", title="Internal", details="Check the scanner.")
+    assert open_request(case.s) and events.view(case.s, 1, False)["asked"] is None
+
+
 def test_contact_details_are_masked():
     text = redact("Ring +44 (0)7700 900123 or me@example.com about parcel OP-1047 at 17:30")
     assert "900123" not in text and "example.com" not in text
@@ -370,7 +431,7 @@ def test_conversation_continues_after_delivery():
     case.does(
         ("ask_colleague", {"title": "Not received", "details": "Check the photo."}),
         ("make_follow_up", follow_up(case)),
-        ("reply", {"body": "I'm sorry. I've asked Dispatch to look."}),
+        ("reply", {"so_far": "-", "body": "I'm sorry. I've asked Dispatch to look."}),
     )
     assert active(case.s, "requests") and active(case.s, "follow_ups")
 
