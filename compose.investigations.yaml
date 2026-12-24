@@ -1,0 +1,17 @@
+# Local simulated handset only. Apply after compose.frozen.yaml or compose.12.1.yaml.
+services:
+  migrate:
+    command: ["/db/investigations.sql"]
+    environment:
+      OTTO_ENABLED: "true"
+  bff:
+    environment:
+      OTTO_ENABLED: "true"
+      INVESTIGATIONS: simulated
+      ESCALATE_MINUTES: ${ESCALATE_MINUTES:-10}
+      HOLDING_MINUTES: ${HOLDING_MINUTES:-5}
+  otto:
+    environment:
+      INVESTIGATIONS: simulated
+      LANGSMITH_TRACING: "false"
+      MODEL_OUTPUT_TOKENS: ${MODEL_OUTPUT_TOKENS:-1024}

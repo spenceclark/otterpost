@@ -1,6 +1,7 @@
 export type Action = "subscribe" | "cancel" | "before_restart" | "advance" | "deliver"
   | "depot_failed" | "depot_delivered" | "partner_delivered" | "next_poll" | "morning_review" | "past_check" | "expire";
 export type QueueItem = {
+  filters?: string[];
   reference: string;
   customer_name: string;
   owner: "otto" | "operator";
@@ -8,7 +9,7 @@ export type QueueItem = {
   next_action: string;
   deadline: string | null;
 };
-export type BusinessAction = "cancel" | "schedule" | "reply" | "takeover" | "handback" | "send" | "pause" | "resume"
+export type BusinessAction = "investigate" | "clock" | "clock_delivery" | "cancel" | "schedule" | "reply" | "takeover" | "handback" | "send" | "pause" | "resume"
   | "claim" | "complete" | "assist" | "book" | "premium" | "approve" | "reject" | "replay"
   | "sms_reply" | "sms_stop" | "sms_select" | "release_sms"
   | "confirm_absence" | "resolve_conflict" | "late_finding" | "reconcile" | "feedback" | "reopen_dispute" | "resolve_dispute";
@@ -21,6 +22,7 @@ export type Entry = {
   source: string;
   body: string;
   audience?: "dispatch" | "shared";
+  author?: string; covers?: number | null; finding_id?: number | null;
   trace_id?: string | null;
   can_rate?: boolean;
   rating?: Rating | null;
@@ -36,7 +38,18 @@ export type OperationalNote = {
   current: boolean;
   author_name: string;
 };
+export type Commitment = { id: number; kind: "check" | "late" | "monitor" | "watch" | "update";
+  review: string; deadline: string; channel: "sms" | "web"; state: string; checked?: string; blocked?: boolean };
+type Report = { id: number; shared?:number; at: string; depot: string; author: string; summary: string;
+  review?: string; start?: string; end?: string; state: string };
+export type Investigation = {
+  revision: number; offer: Commitment | null; promise: Commitment | null; finding: Report | null;
+  closed: boolean; channel?: string; risk?: string; outcomes?: Commitment[]; reports?: Report[]; checked_at: string;
+  task?: { id: number; title: string; question: string; revision: number; due: string; claimant?: string; escalated?: string; attempted?: string; escalate_at: string };
+  constraints?: {id: number; relation: string; time: string; message: number; sequence: number}[];
+};
 export type Parcel = {
+  investigation?: Investigation;
   notes?: OperationalNote[];
   delivery_id?: string;
   case_id?: string;
@@ -192,9 +205,12 @@ export function send(session: Session, parcel: Parcel, action: Action, requestId
 
 export function operate(session: Session, parcel: Parcel, action: BusinessAction, args: object, request_id: string) {
   const ref = encodeURIComponent(parcel.reference);
+  if (action === "investigate") return request<Receipt>("/api/investigations/" + ref, {
+    request_id, action, expected_version: parcel.control_version, revision: parcel.investigation?.revision, ...args
+  }, session);
   const path = action === "sms_reply" || action === "sms_stop" || action === "sms_select"
     ? parcelPath(parcel.reference) + "/commands"
-    : action === "replay" ? "/api/demo/parcels/" + ref + "/commands"
+    : ["replay","clock","clock_delivery"].includes(action) ? "/api/demo/parcels/" + ref + "/commands"
     : "/api/v1/cases/" + ref + "/actions";
   return request<Receipt>(path, { request_id, action, expected_version: parcel.control_version, ...args }, session);
 }

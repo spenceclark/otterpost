@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 from otterpost.adapters.platform import Event
+from otterpost.api import investigations
 from otterpost.api.delegation import enqueue
 from otterpost.api.vendor import Vendor, reference_path
 
@@ -129,6 +130,7 @@ async def snapshot(
         )
         p["failed"] |= row["failed"] and not row["resolved_at"] and p["owner"] == "otto"
     p["timeline"].sort(key=lambda item: datetime.fromisoformat(item["occurred_at"]))
+    await investigations.attach(state, p, raw["workspace"], True)
     return p
 
 
@@ -136,7 +138,16 @@ def queue_item(p: dict[str, Any]) -> dict[str, Any]:
     due = p["due_at"] if p["status"] in ("scheduled", "queued") else p["eta"]
 
     def item(state: str, action: str, deadline: str | None = None):
+        filters = []
+        if investigation := p.get("investigation"):
+            if request := investigation["task"]:
+                filters.append("claimed" if request.get("claimant") else "unclaimed")
+                if request.get("attempted"):
+                    filters.append("waiting")
+            if (investigation["promise"] or {}).get("blocked"):
+                filters.append("contact")
         return {
+            **({"filters": filters} if investigation else {}),
             "reference": p["reference"],
             "customer_name": p["customer_name"],
             "owner": p["owner"],
@@ -145,6 +156,28 @@ def queue_item(p: dict[str, Any]) -> dict[str, Any]:
             "deadline": deadline,
         }
 
+    if (case := p.get("investigation")) and not p["dispute_open"] and not p["task_id"]:
+        promise = case["promise"]
+        if case["risk"]:
+            return item("failed", case["risk"], promise and promise["deadline"])
+        if t := case["task"]:
+            return item("overdue" if t.get("escalated") else "review", t["title"], t["due"])
+        if promise:
+            return item(
+                "due_soon",
+                "Check tracking" if not promise.get("checked") else "Update customer",
+                promise["deadline"] if promise.get("checked") else promise["review"],
+            )
+        if (
+            not p["delivered_at"]
+            and p["owner"] == "otto"
+            and not p["paused"]
+            and p["worker_available"]
+            and not p["tracking_uncertain"]
+        ):
+            return item(
+                "open", "Awaiting delivery" if case["outcomes"] else "Customer conversation"
+            )
     if p["booking_status"] == "uncertain":
         return item("failed", "Check the existing courier booking")
     if p["sms_status"] in ("uncertain", "failed"):

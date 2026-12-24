@@ -1,5 +1,7 @@
 # Migration inventory
 
+The [investigation overlay](investigations.md#api-and-rollout) adds application migration 4 and seeds its separate case only on a fresh installation.
+
 ## Upgrade and rollback
 
 ### Recovery upgrade and conditional rollback

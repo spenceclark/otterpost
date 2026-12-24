@@ -13,7 +13,7 @@ export function SignIn() {
       setBusy(true);
       try {
         const session = await login(String(data.get("username")), String(data.get("password")));
-        location.replace(session.role === "operator" ? "/dispatch" : "/");
+        location.replace(session.role === "operator" ? "/dispatch" : location.pathname === "/phone" ? "/phone" : "/");
       } catch (error) {
         setError(error instanceof ApiError ? error.message : "Couldn’t reach OtterPost.");
         setBusy(false);

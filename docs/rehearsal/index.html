@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OtterPost · One parcel across two shifts</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f8f7f1;color:#043f40;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1480px;margin:auto;padding:18px 3vw}
+header,nav,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #cdded8;padding-bottom:16px}
+header img{width:175px}
+button,a{font:inherit;color:inherit;font-weight:620;cursor:pointer}
+button{border:1px solid #b8d1ca;border-radius:10px;padding:8px 14px;background:white}
+button[aria-pressed=true],button[aria-current=step],#next{color:white;background:#004648;border-color:#004648}
+button:disabled{opacity:.44;cursor:default}
+button:focus-visible,a:focus-visible{outline:3px solid #ff6a16;outline-offset:2px}
+article{display:grid;grid-template-columns:minmax(220px,280px) 1fr;gap:3vw;align-items:center;padding-top:20px}
+h1{font-size:clamp(1.6rem,2.2vw,2.2rem);line-height:1.06;letter-spacing:-.035em;margin:.45em 0}
+small{display:block;font-weight:740;letter-spacing:.06em;color:#915025;text-transform:uppercase}
+#steps{display:grid;gap:4px;margin:20px 0}
+#steps button{text-align:left;font-size:14px;padding:6px 10px}
+figure{margin:0;min-width:0}
+#original{display:grid;place-items:center;height:77vh;padding:8px;background:#e5eee8;border-radius:18px}
+#shot{display:block;max-height:calc(77vh - 16px);max-width:100%;box-shadow:0 4px 18px #01363617;border-radius:6px}
+figcaption{font-size:13px;text-align:center;margin-top:8px}
+footer{justify-content:space-between;font-size:14px;margin-top:22px}
+@media(max-width:760px){
+article{display:flex;flex-direction:column;align-items:stretch}#steps{display:none}#original{height:auto}
+header img{width:134px}button{font-size:14px}main{padding:14px}footer{margin-top:12px}
+}
+</style>
+<main>
+<header>
+<img src="../../artwork/OtterPost%20horizontal%20logo%20lockup-4.png" alt="OtterPost">
+<nav aria-label="Take"><button id="main">Van breakdown</button><button id="alternative">Road closure</button></nav>
+</header>
+<article>
+<section><div aria-live="polite"><small id="clock"></small><h1 id="heading"></h1><p id="caption"></p></div>
+<nav id="steps" aria-label="Scenes"></nav>
+<nav aria-label="Move through story"><button id="prev">← Back</button><button id="next">Next →</button></nav>
+</section>
+<figure><a id="original" target="_blank" rel="noopener"><img id="shot" alt=""></a>
+<figcaption>Open the screenshot for full resolution. Use the arrow keys to step through the case.</figcaption></figure>
+</article>
+<footer>DeepSeek · Logistics 12 · Simulated SMS <a id="transcript">Transcript and tools ↗</a></footer>
+</main>
+<script>
+const scenes=[
+  [
+    "01-agreement",
+    "19:15",
+    "Otto offers to text if the courier still hasn't confirmed delivery.",
+    "19:15",
+    "Alex moves his own requested text from 20:25 to quarter to nine."
+  ],
+  [
+    "02-delay",
+    "20:30",
+    "The first text explains what Otto has already done about the delay.",
+    "20:45",
+    "Nothing at 20:25. One text at the replacement time."
+  ],
+  [
+    "03-robin",
+    "20:36",
+    "Robin sees Alex’s question and his 21:00 departure alongside the courier scan.",
+    "20:51",
+    "The depot call needs to take account of a 22:00 departure."
+  ],
+  [
+    "04-plan",
+    "20:39",
+    "Alex is leaving at midday. Otto volunteers a check at 08:30 and contact by 10:00.",
+    "20:54",
+    "With routes available earlier and Alex leaving at 11, Otto chooses 07:30 and 08:30."
+  ],
+  [
+    "05-terri",
+    "08:30",
+    "Terri gets the previous shift’s evidence and today’s deadline after a worker restart.",
+    "07:30",
+    "Terri inherits the road closure report and the revised availability."
+  ],
+  [
+    "06-holding",
+    null,
+    null,
+    "08:25",
+    "The depot hasn’t answered. The deadline service sends one holding text."
+  ],
+  [
+    "07-estimate",
+    "08:42",
+    "Terri’s answer arrives early. Otto gives an estimated window of 10:00–11:00.",
+    "08:34",
+    "A later answer still reaches Alex. The estimate is 10:00–10:45."
+  ],
+  [
+    "08-delivered",
+    "10:24",
+    "A courier event closes the case with two fulfilled promises.",
+    "10:24",
+    "The case closes with three fulfilled promises and one replacement."
+  ]
+];
+const titles=["The agreement","The first text","Robin’s call","A time to check back","Terri’s shift","No answer yet","A new estimate","Delivery confirmed"];
+const el=id=>document.getElementById(id);
+let alt=false, index=0;
+function render(){
+  const take=alt?"alternative":"main";
+  const pos=alt?3:1, row=scenes[index];
+  el("main").setAttribute("aria-pressed",String(!alt));
+  el("alternative").setAttribute("aria-pressed",String(alt));
+  el("heading").textContent=titles[index];
+  el("caption").textContent=el("shot").alt=row[pos+1];
+  el("clock").textContent=(index<4?"Monday 21 Dec":"Tuesday 22 Dec")+" · "+row[pos];
+  el("shot").src=el("original").href=take+"/"+row[0]+".png";
+  el("transcript").href=take+"/transcript.json";
+  el("prev").disabled=index===0;
+  el("next").disabled=index===scenes.length-1;
+  el("steps").replaceChildren();
+  scenes.forEach((s,i)=>{
+    if(!s[pos])return;
+    const b=document.createElement("button");
+    b.textContent=s[pos]+"  ·  "+titles[i];
+    if(i===index)b.setAttribute("aria-current","step");
+    b.onclick=()=>{index=i;render();el("steps").querySelector("[aria-current]").focus()};
+    el("steps").append(b);
+  });
+}
+function step(delta){
+  let i=index+delta;
+  if(scenes[i]&&!scenes[i][alt?3:1])i+=delta;
+  if(scenes[i]){index=i;render()}
+}
+el("main").onclick=()=>{alt=false;index=0;render()};
+el("alternative").onclick=()=>{alt=true;index=0;render()};
+el("next").onclick=()=>step(1);
+el("prev").onclick=()=>step(-1);
+document.addEventListener("keydown",e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.key==="ArrowLeft")step(-1);
+  if(e.key==="ArrowRight")step(1);
+});
+render();
+</script>
+</html>

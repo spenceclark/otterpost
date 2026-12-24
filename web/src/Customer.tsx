@@ -3,6 +3,7 @@ import { ArrowRight, BellRing, Clock3, PackageCheck, PackageSearch, Truck } from
 import head from "../../artwork/Otter head with tangerine cap-3.png";
 import otto from "../../artwork/Otter courier waving with a parcel-2.png";
 import { Composer } from "./Composer";
+import { FollowUp } from "./Investigation";
 import { PhoneInbox, smsOutcome } from "./Sms";
 import { delivery, laterDeliveryDay, stamp, time, type CaseView } from "./demo";
 
@@ -53,7 +54,8 @@ function PromisePanel({ parcel, act, busy }: CaseView) {
   </section>;
 }
 
-function Conversation({ parcel, busy, submit }: CaseView) {
+function Conversation(props: CaseView) {
+  const { parcel, busy, submit } = props;
   const manual = parcel.owner === "operator";
   const list = useRef<HTMLOListElement>(null);
   const followLatest = useRef(true);
@@ -79,11 +81,13 @@ function Conversation({ parcel, busy, submit }: CaseView) {
             <time dateTime={entry.occurred_at}>{stamp(entry.occurred_at)}</time>
           </div>
           <p>{entry.body}</p>
+          {entry === parcel.timeline.at(-1) && parcel.investigation?.offer && entry.source === "Otto" &&
+            <FollowUp {...props} offer />}
         </li>;
       })}
     </ol>
     {!manual && !!parcel.pending_messages && <p className="pending" role="status">
-      <Clock3 size={15} />{parcel.pending_messages === 1 ? "Message queued for Otto" :
+      <Clock3 size={15} />{parcel.investigation ? "Otto is checking your parcel…" : parcel.pending_messages === 1 ? "Message queued for Otto" :
         parcel.pending_messages + " messages queued for Otto"}
     </p>}
     {parcel.delivered_at && !parcel.dispute_open ? <p className="closed">
@@ -95,24 +99,27 @@ function Conversation({ parcel, busy, submit }: CaseView) {
 
 export function Customer(props: CaseView) {
   const { parcel } = props;
+  if (location.pathname === "/phone") return <div className="handset"><PhoneInbox {...props} /></div>;
   return <div className="customer">
     <div className="summary">
       <section className="hero">
         <div>
+          {parcel.investigation && <small className="source-label">Courier tracking</small>}
           <strong>{parcel.dispute_open ? <PackageSearch /> : parcel.delivered_at ? <PackageCheck /> : <Truck />} {parcel.reference}</strong>
           <h1>{parcel.dispute_open ? "Delivery under review" : parcel.dispute_resolved_at ? "Delivery review closed" :
             parcel.delivered_at ? "Delivered" : parcel.tracking_uncertain ? "Checking delivery" :
             parcel.scan_status === "attempt_failed" ? "Delivery attempted" :
             parcel.booking_status === "confirmed" && laterDeliveryDay(parcel) ? "Redelivery booked" : "Out for delivery"}</h1>
-          <p>{delivery(parcel)}</p>
+          <p>{parcel.investigation?.finding && !parcel.delivered_at && !parcel.tracking_uncertain ? "See the latest update from Dispatch below." : delivery(parcel)}</p>
           {parcel.delivered_at && !parcel.dispute_open &&
             <p>Can’t find your parcel? Contact Dispatch and quote {parcel.reference} to request a delivery review.</p>}
           {parcel.scan_at && !parcel.dispute_open && !parcel.dispute_resolved_at &&
-            <small>Last scan · {time(parcel.scan_at)} London</small>}
+            <small>Last scan · {parcel.investigation ? stamp(parcel.scan_at) : time(parcel.scan_at)} London</small>}
+          {parcel.investigation && <div><small>Checked · {stamp(parcel.investigation.checked_at)}</small></div>}
         </div>
         <img src={otto} alt="" />
       </section>
-      {parcel.dispute_open ?
+      {parcel.investigation && !parcel.dispute_open ? <FollowUp {...props} /> : parcel.dispute_open ?
         <section className="promise" aria-live="polite">
           <h2><PackageSearch size={20} />Dispatch is checking the delivery record</h2>
           <p>Send a message here if you have details that could help.</p>
@@ -128,7 +135,7 @@ export function Customer(props: CaseView) {
           <p>No delay text is planned. You can leave a message about the entrance.</p>
         </section> :
         (!parcel.delivered_at || parcel.status) && <PromisePanel {...props} />}
-      <PhoneInbox {...props} />
+      {parcel.investigation ? <a className="phone-link" href="/phone" target="_blank" rel="noreferrer">Open simulated phone ↗</a> : <PhoneInbox {...props} />}
     </div>
     <Conversation {...props} />
   </div>;

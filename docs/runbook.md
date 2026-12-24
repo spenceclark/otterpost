@@ -1,5 +1,7 @@
 # OtterPost runbook
 
+For the separate web-to-SMS journey with two Dispatch shifts, follow [One parcel across shifts](investigations.md). It uses its own Compose project and fixture.
+
 [Project overview and quick start](../README.md) · [Local accounts](#local-logins) · [Recording scenarios](#record-four-scenes) · [Optional integrations](#optional-integrations) · [Development and tests](#develop-and-test) · [Code map](#code-map)
 
 Run the commands from the repository root. Start a fresh PowerShell session when switching between the manual desk, integrated demo, recording and test projects. The commands use different Compose projects so each has its own data.

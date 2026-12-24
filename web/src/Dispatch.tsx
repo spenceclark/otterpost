@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Clock3, History, Inbox, LockKeyhole, Truck } from "lucide-react";
 import { InternalNotes } from "./InternalNotes";
+import { Shift, ClockControl } from "./Investigation";
 import { Composer } from "./Composer";
 import { Booking, DispatchTask } from "./DispatchTask";
 import { CustomerReply, DecisionFeedback, Dispute } from "./DispatchReview";
@@ -150,20 +151,23 @@ function Work({ parcel: p, business, busy }: CaseView) {
 
 function Activity({ parcel, business, busy }: CaseView) {
   const [privateOnly, setPrivateOnly] = useState(false);
-  const entries = parcel.timeline.filter(entry => !privateOnly || entry.audience === "dispatch");
+  const [audit, setAudit] = useState(false);
+  const entries = parcel.timeline.filter(entry => privateOnly ? entry.audience === "dispatch" :
+    !parcel.investigation || audit || entry.audience !== "dispatch");
   return <section className="activity" id="activity">
     <div className="activity-heading">
-      <h2><History size={20} />Case activity</h2>
-      <button aria-pressed={privateOnly} onClick={() => setPrivateOnly(!privateOnly)}>
+      <h2><History size={20} />{parcel.investigation && !audit && !privateOnly ? "Customer conversation" : "Case activity"}</h2>
+      {parcel.investigation && <button aria-pressed={audit} onClick={()=>{setPrivateOnly(false);setAudit(!audit)}}>Full history</button>}
+      <button aria-pressed={privateOnly} onClick={() => {setAudit(false);setPrivateOnly(!privateOnly)}}>
         <LockKeyhole size={14} />Private only
       </button>
     </div>
     {!entries.length && <p>{privateOnly ? "No private activity yet." : "No activity yet."}</p>}
     <ol aria-label="Case activity">
       {entries.toReversed().map(entry =>
-        <li key={entry.sequence}>
+        <li key={entry.sequence} id={"entry-"+entry.sequence}>
           <div className="byline">
-            <strong>{entry.source}</strong>
+            <strong>{parcel.investigation && entry.source==="Simulated SMS" ? "OtterPost · SMS" : entry.source}</strong>
             {entry.audience === "dispatch" && <span className="private"><LockKeyhole size={12} />
               {entry.source.startsWith("Internal note ·") ? "Shared internally" : "Private"}</span>}
             <time dateTime={entry.occurred_at}>{stamp(entry.occurred_at)}</time>
@@ -185,6 +189,7 @@ const labels = {
 };
 
 type Props = CaseView & {
+  operator: string;
   demoControls: boolean;
   queue: QueueItem[];
   select: (reference: string) => void;
@@ -192,10 +197,10 @@ type Props = CaseView & {
   setFilter: (filter: string) => void;
 };
 
-export function Dispatch({ demoControls, queue, select, filter, setFilter, ...props }: Props) {
+export function Dispatch({ demoControls, queue, select, filter, setFilter, operator, ...props }: Props) {
   const { parcel, submit, busy } = props;
   const selected = queue.find(item => item.reference === parcel.reference);
-  const visible = queue.filter(item => filter === "all" || item.state === filter);
+  const visible = queue.filter(item => filter === "all" || item.state === filter || item.filters?.includes(filter));
   return <div className="dispatch">
     <aside className="queue">
       <h2><Inbox size={20} />Cases <span>{visible.length}</span></h2>
@@ -203,6 +208,8 @@ export function Dispatch({ demoControls, queue, select, filter, setFilter, ...pr
         <option value="all">All cases</option>
         {Object.entries(labels).map(([state, label]) =>
           <option key={state} value={state}>{label} ({queue.filter(q => q.state === state).length})</option>)}
+        {queue.some(q=>q.filters) && Object.entries({unclaimed:"Unclaimed",claimed:"Claimed",waiting:"Awaiting evidence",contact:"Contact blocked"}).map(([state,label])=>
+          <option key={state} value={state}>{label} ({queue.filter(q=>q.filters?.includes(state)).length})</option>)}
       </select>
       <div>
         {visible.map(item => <button key={item.reference} aria-pressed={item.reference === parcel.reference}
@@ -217,7 +224,7 @@ export function Dispatch({ demoControls, queue, select, filter, setFilter, ...pr
       </div>
     </aside>
     <div className="investigation">
-      <section className="case">
+      {parcel.investigation && !parcel.dispute_open ? <Shift {...props} operator={operator}/> : <section className="case">
         <h1>{parcel.reference} · {parcel.customer_name}</h1>
         <p><Truck size={18} />{delivery(parcel)}</p>
         <dl>
@@ -234,7 +241,8 @@ export function Dispatch({ demoControls, queue, select, filter, setFilter, ...pr
           </>}
         </dl>
         <a className="activity-link" href="#activity"><History size={16} />View case activity</a>
-      </section>
+      </section>}
+      {demoControls && parcel.investigation && <ClockControl {...props}/>}
       {parcel.can_release_sms &&
         <SmsRelease key={JSON.stringify([parcel.control_version, parcel.generation, parcel.sms_contact])} {...props} />}
       {parcel.sms_status === "uncertain" && <p role="alert">
@@ -244,14 +252,14 @@ export function Dispatch({ demoControls, queue, select, filter, setFilter, ...pr
       {!parcel.dispute_open && <Booking {...props} />}
       {[parcel.task_id, parcel.superseded_task_id].map(id =>
         id && <DispatchTask key={id} id={id} {...props} />)}
-      {!parcel.delivered_at && <Work {...props} />}
+      {!parcel.delivered_at && (parcel.investigation && !parcel.dispute_open ? <details className="additional"><summary>Ownership and courier actions</summary><Work {...props} /></details> : <Work {...props} />)}
       <InternalNotes key={parcel.reference} {...props} />
       <Composer privateNote busy={busy} submit={submit} />
       {demoControls && parcel.sms_mode === "simulated" && <>
-        <Controls {...props} />
+        {!parcel.investigation && <Controls {...props} />}
         {parcel.automation_enabled && <button className="link" disabled={busy} onClick={() => props.business("replay")}>Replay case events</button>}
       </>}
     </div>
-    <Activity {...props} />
+    <Activity key={parcel.reference} {...props} />
   </div>;
 }

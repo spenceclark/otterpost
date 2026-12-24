@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useState, useRef, useLayoutEffect } from "react";
 import { BellOff, MessageSquareText, Send, Smartphone, TriangleAlert } from "lucide-react";
-import { time, type CaseView, type Parcel, type SmsMode } from "./demo";
+import head from "../../artwork/Otter head with tangerine cap-3.png";
+import { time, stamp, type CaseView, type Parcel, type SmsMode } from "./demo";
 
 // These are SMS outcomes, independent of the parcel scan and the status of
 // the original scheduled check. A terminal commitment can still be uncertain.
@@ -61,39 +62,47 @@ function StopTexts({ business, busy }: Pick<CaseView, "business" | "busy">) {
 
 export function PhoneInbox({ parcel: p, busy, business }: CaseView) {
   const [draft, setDraft] = useState("");
-  if (p.delivered_at && !p.dispute_sms) return null;
+  const list=useRef<HTMLOListElement>(null);
+  useLayoutEffect(()=>{
+    if (list.current && location.pathname==="/phone") list.current.scrollTop=list.current.scrollHeight;
+  },[p.timeline.at(-1)?.sequence]);
+  if (p.delivered_at && !p.dispute_sms && !p.investigation) return null;
   if (p.sms_opted_out) return <p className="sms-off"><BellOff size={17} />Texts are off for all your parcels.</p>;
   if (!p.sms_contact) return null;
   const simulated = p.sms_mode === "simulated";
+  const handset = !!p.investigation && location.pathname === "/phone";
+  const day = new Intl.DateTimeFormat("en-GB", {weekday:"long",day:"numeric",month:"short",timeZone:"Europe/London"});
   const incoming = p.customer_name + " · SMS";
   const messages = p.timeline.filter(m => m.source === "Simulated SMS" || m.source === incoming);
   const hasText = messages.some(m => m.source === "Simulated SMS");
 
   return <section className="phone" aria-label={simulated ? "Simulated phone inbox" : "SMS settings"}>
-    {simulated ? <details open={messages.length > 0}>
+    {simulated ? <details open={messages.length > 0 || location.pathname === "/phone"}>
       <summary>
-        <Smartphone size={21} />
-        <span>{p.customer_name.split(" ")[0]}’s phone<small>Simulated inbox · {p.sms_contact}</small></span>
+        {handset ? <><img src={head} alt="" /><span>Otto at OtterPost<small>{p.reference} · Simulated SMS</small></span></> :
+          <><Smartphone size={21} />
+          <span>{p.customer_name.split(" ")[0]}’s phone<small>Simulated inbox · {p.sms_contact}</small></span></>}
       </summary>
-      {messages.length ? <ol aria-label="Simulated texts">
-        {messages.map(m => <li key={m.sequence} className={m.source === incoming ? "mine" : ""}>
+      {messages.length ? <ol ref={list} aria-label="Simulated texts">
+        {messages.map((m,index) => <li key={m.sequence} className={m.source === incoming ? "mine" : ""}>
+          {handset && (!index || day.format(new Date(messages[index-1].occurred_at)) !== day.format(new Date(m.occurred_at))) && <div className="sms-day">{day.format(new Date(m.occurred_at))}</div>}
           <div className="byline">
             <strong>{m.source === incoming ? "You" : "OtterPost"}</strong>
-            <time dateTime={m.occurred_at}>{time(m.occurred_at)}</time>
+            <time dateTime={m.occurred_at}>{p.investigation && !handset ? stamp(m.occurred_at) : time(m.occurred_at)}</time>
           </div>
           <p>{m.body}</p>
         </li>)}
       </ol> : <p>This is a simulated phone. Texts here stay in the demo.</p>}
-      {p.sms_clarification ? <p>Link your waiting text to a parcel above.</p> :
+      {p.delivered_at && !p.dispute_sms ? <p>Conversation closed</p> : p.sms_clarification ? <p>Link your waiting text to a parcel above.</p> :
         <form onSubmit={async event => {
           event.preventDefault();
           if (!busy && draft.trim() && await business("sms_reply", { body: draft.trim() })) setDraft("");
         }}>
-          <label>Simulated SMS reply
-            <input value={draft} readOnly={busy} maxLength={1000} placeholder="Text OtterPost…"
+          <label><span className={handset?"sr-only":""}>Simulated SMS reply</span>
+            <input value={draft} readOnly={busy} maxLength={1000} placeholder={handset?"Text Otto…":"Text OtterPost…"}
               onChange={e => setDraft(e.target.value)} />
           </label>
-          <button disabled={busy || !draft.trim()}>{hasText ? "Reply by SMS" : "Send simulated SMS"}<Send size={16} /></button>
+          <button disabled={busy || !draft.trim()}><span className={handset?"sr-only":""}>{hasText ? "Reply by SMS" : "Send simulated SMS"}</span><Send size={18} /></button>
         </form>}
     </details> : <p><strong>Phone · {p.sms_contact}</strong><br />{p.sms_mode === "live"
       ? "Reply to a text on your phone to continue here." : "Outbound texts are switched off."}</p>}

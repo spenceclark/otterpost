@@ -1,6 +1,8 @@
 # OtterPost build order
 
-Start with the [four recording scenes](otterpost-spec.md#2-the-story-to-record) and [local runbook](runbook.md). The [migration inventory](migration.md) maps the prior Python prototype to the split implementation. [The API change log](contract.md) separates the language port from changes to integrate Otto.
+For the two-day *Meet Otto* journey, see [Amendment 02](otterpost-amendment-02-investigations.md) and the [implemented investigation profile](investigations.md).
+
+For the existing pilot, start with the [four recording scenes](otterpost-spec.md#2-the-story-to-record) and [local runbook](runbook.md). The [migration inventory](migration.md) maps the prior Python prototype to the split implementation. [The API change log](contract.md) separates the language port from changes to integrate Otto.
 
 ## Historical integrated baseline through 4A
 

@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  A parcel delivery assistant that keeps working after you close the browser.
+  One delayed parcel. Two Dispatch shifts. One conversation with Otto.
 </p>
 
 <p align="center">
@@ -14,8 +14,11 @@
 </p>
 
 **OtterPost** is a working demo of an always-on AI agent at a fictional UK delivery company.
-Ask Otto to text you if your parcel is late, close the tab and restart the worker.
-At the promised time, Otto checks the latest tracking. If the parcel arrived a minute early, your phone stays quiet.
+Alex needs to know whether he can leave the house. Tracking still says “out for delivery”.
+Otto offers to check again, keeps the conversation going by text and gets help from Dispatch.
+The next morning Terri can see what Robin found out and when Alex needs an answer.
+
+[Read Otto’s own replies and evaluation results](docs/authored-replies.md) · [Run with DeepSeek](docs/recording-investigation.md) · [Earlier rehearsal](docs/rehearsal/README.md)
 
 <p align="center">
   <a href="https://youtu.be/A77mY3mBxkY">
@@ -29,6 +32,19 @@ The video uses scripted scenarios. The first SMS exchange used a real phone and 
 The local demo uses simulated messages, a test courier and a clock you control.
 
 ## Quick start
+
+### Two-day investigation with DeepSeek
+
+Use the [PowerShell setup and shot list](docs/recording-investigation.md#start-a-fresh-take) with Docker Compose, the frozen Logistics 12 image and an OpenRouter key. This path makes paid model calls and uses a simulated phone. The [offline UI fixture](docs/investigations.md#run-the-investigation-profile) displays placeholders and exercises the controls without interpreting chat.
+
+1. Ask Otto whether yesterday’s delayed parcel will get here tonight. Agree to a text in the conversation, then close the tab.
+2. Open the simulated phone. Advance the Dispatch clock to the agreed time. Tell Otto when you need to leave.
+3. As Robin, check with the depot and record a verified finding. Give Otto tomorrow’s availability by text. See when he promises to get back to you.
+4. Sign in as Terri the following morning. Check what Robin learned, return the new estimate and watch the same phone thread.
+
+![Terri sees Alex’s deadline, Robin’s depot finding and the original courier scan](docs/rehearsal/main/05-terri.png)
+
+### Original video demo
 
 You'll need Git and Docker with Compose v2 or later. The scripted demo needs no API keys.
 
@@ -61,7 +77,7 @@ These accounts are public test fixtures. Keep the demo on localhost.
 | [My parcel](http://localhost:8000/) | Alex, the customer | `alex` | `blue-gate` |
 | [Dispatch](http://localhost:8000/dispatch) | Robin, the dispatcher | `dispatch` | `mill-lane` |
 
-### Try a delayed delivery
+#### Try the original delayed delivery
 
 1. As Alex, choose **Text me if it’s late**. Wait for **Otto will check at 18:30**, then close the tab.
 2. In Dispatch, select **OP-1047** and choose **Advance to 18:20** under **Demo controls**.
@@ -89,7 +105,9 @@ If you're reusing an existing database, see [upgrades and rollback](docs/migrati
 ## How it works
 
 Otto wakes up when a customer replies, a courier scan arrives, a check falls due or a dispatcher returns a case.
-A private timer can recover a missing deadline notification. Both paths refer to the same saved promise.
+For the [two-day case](docs/investigations.md#decisions-and-persistence), DeepSeek selects tools and writes each reply. A separate model call reads the draft without seeing the plan. The portal checks the interpreted promise against the actual agreement before saving the actions and message together. If a depot answer is overdue, the deadline service can release a reviewed draft Otto wrote earlier. The portal stores the investigation, commitments and simulated inbox in PostgreSQL. A dispatcher’s finding adds context alongside the frozen courier scan.
+
+The diagram below shows the original pilot. Its private timer can recover a missing deadline notification.
 
 ![The customer site and Dispatch use FastAPI. Otto requests actions through that API. Logistics owns tracking, bookings and SMS.](artwork/otterpost-diagrams/otterpost-01-architecture.png)
 
@@ -100,7 +118,7 @@ A private timer can recover a missing deadline notification. Both paths refer to
 | [Otto](backend/otterpost/agent/langchain/README.md) | A Python worker built with LangChain and Deep Agents reads each case, proposes actions and asks staff for help. |
 | [Logistics](platform/) | ASP.NET Core checks ownership, consent and tracking before it sends a text or books a courier. |
 
-The services use separate PostgreSQL schemas. Logistics records what the customer was promised.
+The services use separate PostgreSQL schemas. In the original pilot, Logistics records what the customer was promised.
 Otto stores his own checkpoints and scheduled work, so a replacement worker can pick up an unfinished case.
 
 Logistics simulates a third-party product. We froze [version 12](docs/vendor-release.json) and built the integration

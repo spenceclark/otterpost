@@ -18,6 +18,7 @@ from pydantic import BaseModel, ValidationError
 
 from otterpost.adapters.platform import Assigned, Command, Event
 from otterpost.adapters.postgres import Connection
+from otterpost.api import investigations
 from otterpost.api.vendor import Facts, Vendor, trace_parent
 
 router = APIRouter(prefix="/internal")
@@ -60,6 +61,18 @@ async def intake(request: Request):
     except KeyError, ValueError, TypeError:
         raise HTTPException(422, "Malformed notification") from None
     async with state.pool.connection() as db:
+        if investigations.ENABLED:
+            row = await investigations.lookup(db, event.workspace_id, event.reference, True)
+            if row and row["case_id"] == event.case_id:
+                if event.event_type in ("customer.message", "ownership.returned"):
+                    # Consumed from the durable case timeline, including after missed webhooks.
+                    return {"accepted": True}
+                if (
+                    event.event_type in ("courier.scan", "tracking.changed")
+                    and event.payload.get("status") == "delivered"
+                    and event.payload.get("outcome") == "applied"
+                ):
+                    await investigations.proof(db, row, event)
         await enqueue(db, event, parent_of(request))
     return {"accepted": True}
 
@@ -239,7 +252,15 @@ async def failure(request: Request, body: Failure):
 async def eligible(request: Request):
     client = service(request)
     try:
-        return [row for row in await client.assigned() if row.pop("polled")]
+        rows = [row for row in await client.assigned() if row.pop("polled")]
+        if investigations.ENABLED:
+            async with request.app.state.pool.connection() as db:
+                active = await (
+                    await db.execute("SELECT workspace_id,case_id FROM investigations")
+                ).fetchall()
+            keys = {(str(r["workspace_id"]), str(r["case_id"])) for r in active}
+            rows = [r for r in rows if (r["workspace_id"], r["case_id"]) not in keys]
+        return rows
     except HTTPException as exc:
         if exc.status_code == 401:
             return []

@@ -1,6 +1,7 @@
 """Private HTTP subscriber. A successful response means the inbox commit finished."""
 
 import asyncio
+import os
 import re
 from contextlib import asynccontextmanager
 from secrets import compare_digest
@@ -16,6 +17,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from otterpost.adapters.platform import Event, Platform
 from otterpost.adapters.postgres import Connection
+from otterpost.agent.langchain.investigator import plan
 from otterpost.agent.langchain.models import AgentSettings
 from otterpost.agent.langchain.planner import open_planner
 from otterpost.api import a2a_status, peer
@@ -108,6 +110,22 @@ async def ready(request: Request) -> dict[str, object]:
             ).fetchall()
             return {"ready": True, "retrying": [str(row["case_id"]) for row in rows]}
     return {"ready": True}
+
+
+@app.post("/investigate")
+async def investigate(request: Request):
+    authenticate(request)
+    if os.getenv("INVESTIGATIONS") != "simulated":
+        raise HTTPException(404)
+    body = await request.json()
+    if body.get("schema") != 1:
+        raise HTTPException(422)
+    try:
+        async with asyncio.timeout(90):
+            return {"calls": await plan(body["case"], app.state.pool)}
+    except Exception:  # noqa: BLE001 - isolate arbitrary model provider errors
+        # Never include provider output or customer data in the transport error.
+        raise HTTPException(503, "No valid investigation plan") from None
 
 
 @app.post("/events")

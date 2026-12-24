@@ -78,7 +78,7 @@ function Workspace({ session, reference, select, filter, setFilter }: Props) {
       </div>
       {!dispatch && props.parcel.sms_clarification &&
         <SmsPicker {...props} references={session.references} select={select} />}
-      {dispatch ? <Dispatch {...props} demoControls={session.demo_controls === true} queue={queue} select={select} filter={filter} setFilter={setFilter} /> :
+      {dispatch ? <Dispatch {...props} operator={session.display_name} demoControls={session.demo_controls === true} queue={queue} select={select} filter={filter} setFilter={setFilter} /> :
         <Customer {...props} />}
     </>}
   </>;

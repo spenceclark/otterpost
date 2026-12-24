@@ -1,5 +1,7 @@
 # Platform contract and change log
 
+The opt-in [investigation API](investigations.md#api-and-rollout) adds portal-owned promises and requests. The Logistics 12 and 12.1 contracts are unchanged.
+
 ## 4A.1 preparation against 61da0bd
 
 The [4A description](phase4a-openapi.json) and [synthetic 4A snapshots](4a-baseline.json) capture the original surface. The schema 12 vendor is private. Every browser handler uses its own FastAPI session. Mutations require the session CSRF header, except sign-in which requires the custom login header. A vendor token represents the authenticated user. No request parameter can change the actor.

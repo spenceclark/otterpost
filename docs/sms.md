@@ -1,5 +1,7 @@
 # Two-way SMS
 
+The [shift investigation](investigations.md) uses a simulated conversation inbox at the application boundary. The original carrier and one-shot delay flow below remain separate.
+
 The schema 12 vendor owns all sends, STOP, TwiML, signature verification, one-use grants, spend and provider receipts. FastAPI proxies only the three named provider routes, preserves bytes and forwards the original Twilio signature. The worker holds neither phone credentials nor vendor authority. A delay check may queue a text. Only an authenticated staff release can authorise carrier submission. The offline test uses a provider double. A separate IE1 rehearsal verified real delivery and a reply on 23 December 2026.
 
 ## Local rehearsal

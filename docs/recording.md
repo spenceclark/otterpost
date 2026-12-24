@@ -1,5 +1,7 @@
 # OtterPost recording guide
 
+For the new two-day take, use the [DeepSeek shot list](recording-investigation.md) and [browser captures](rehearsal/README.md). The captures below belong to the original pilot.
+
 Open `dist/recording/index.html` locally. Each row pairs a playable clip with the full-resolution screenshots taken during it. Select a screenshot to open the original PNG. `shot-list.csv` gives relative paths and cue times in seconds from the beginning of each **individual** MP4. The small JPEGs in `previews/` are for browsing.
 
 The delivered set has **32 silent clips and 73 stills**. Each numbered folder contains `clips/`, `stills/` and a `take.json` record of durations, cues, image IDs and receipt counts. The two alternatives in scene 3 and the two releases in scene 4 start from fresh cases. Keep the folder names when importing media because some filenames repeat.

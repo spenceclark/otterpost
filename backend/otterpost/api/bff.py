@@ -23,6 +23,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
 
+from otterpost.api import investigations
 from otterpost.api.delegation import reconcile_loop, relay_loop, router
 from otterpost.api.portal import queue_item, rate, snapshot
 from otterpost.api.vendor import Vendor, reference_path
@@ -43,6 +44,9 @@ async def lifespan(app: FastAPI):
     state = app.state
     state.principal = os.environ["SERVICE_ID"]
     state.enabled = os.getenv("OTTO_ENABLED") == "true"
+    if investigations.ENABLED and (hosted() or not state.enabled):
+        raise ValueError("Local investigations require Otto")
+    state.investigation_gate = asyncio.Lock()
     state.available = False
     state.retrying = frozenset()
     state.relay_beat = 0.0
@@ -76,6 +80,8 @@ async def lifespan(app: FastAPI):
             if state.enabled
             else []
         )
+        if investigations.ENABLED:
+            tasks.append(asyncio.create_task(investigations.loop(state)))
         try:
             yield
         finally:
@@ -128,7 +134,11 @@ async def limit(request: Request, call_next):
         if len(times) >= request_limit(bucket):
             return JSONResponse({"detail": "Please wait before retrying."}, 429)
         times.append(now)
-    response = await call_next(request)
+    if investigations.ENABLED and request.method == "POST" and request.url.path.startswith("/api/"):
+        async with app.state.investigation_gate:
+            response = await call_next(request)
+    else:
+        response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -137,6 +147,7 @@ app.mount("/assets", StaticFiles(directory=ROOT / "assets", check_dir=False))
 
 
 @app.get("/")
+@app.get("/phone")
 @app.get("/dispatch")
 async def index():
     return FileResponse(ROOT / "index.html")
@@ -274,8 +285,10 @@ async def logout(request: Request):
 
 @app.get("/api/me/parcels/{reference}")
 async def customer(request: Request, reference: str):
-    client, _ = await session(request, "customer")
-    return await snapshot(app.state, client, reference, False)
+    client, user = await session(request, "customer")
+    p = await snapshot(app.state, client, reference, False)
+    await investigations.attach(app.state, p, user["workspace_id"], False)
+    return p
 
 
 @app.get("/api/dispatch/parcels/{reference}")
@@ -362,21 +375,47 @@ async def note(request: Request, reference: str, body: dict[str, Any]):
 
 @app.post("/api/me/parcels/{reference}/commands")
 async def customer_command(request: Request, reference: str, body: dict[str, Any]):
-    client, _ = await session(request, "customer")
+    client, user = await session(request, "customer")
     validate(body, "request_id action expected_version body")
     if body.get("action") not in ("subscribe", "cancel", "sms_reply", "sms_stop", "sms_select"):
         raise HTTPException(403)
+    if investigations.ENABLED and body["action"] in ("subscribe", "cancel"):
+        async with app.state.pool.connection() as db:
+            if await investigations.lookup(db, user["workspace_id"], reference):
+                raise HTTPException(409, "Use the current investigation offer.")
     return await client.submit(reference, body)
+
+
+@app.post("/api/investigations/{reference}")
+async def investigation(request: Request, reference: str, body: dict[str, Any]):
+    client, user = await session(request)
+    validate(
+        body,
+        "request_id expected_version action revision operation id task_revision depot summary private verified start end review claims channel cover question",
+    )
+    return await investigations.command(app.state, client, user, reference, body)
 
 
 @app.post("/api/demo/parcels/{reference}/commands")
 async def simulate(request: Request, reference: str, body: dict[str, Any]):
     client, _ = await session(request, "operator")
-    validate(body, "request_id action expected_version")
+    validate(body, "request_id action expected_version local")
     reference_path(reference)
     if os.getenv("DEMO_CONTROLS") != "true":
         raise HTTPException(404)
     kind = body.get("action")
+    if kind in ("clock", "clock_delivery") and investigations.ENABLED:
+        try:
+            target = investigations.local_time(body.pop("local"))
+        except KeyError, ValueError, TypeError:
+            raise HTTPException(422, "Choose an unambiguous London time.") from None
+        body.update(
+            action="advance_and_deliver" if kind == "clock_delivery" else "advance",
+            due_at=target.replace("+00:00", "Z"),
+        )
+        result = await client.request("/fixtures/" + reference, body)
+        await snapshot(app.state, client, reference, True)
+        return result
     if kind in (
         "expire",
         "morning_review",
@@ -409,13 +448,20 @@ async def simulate(request: Request, reference: str, body: dict[str, Any]):
         )
     elif kind not in ("depot_failed", "depot_delivered", "partner_delivered", "replay"):
         raise HTTPException(403)
-    return await client.request("/fixtures/" + reference, body)
+    result = await client.request("/fixtures/" + reference, body)
+    if investigations.ENABLED:
+        await snapshot(app.state, client, reference, True)
+    return result
 
 
 @app.post("/api/v1/cases/{reference}/actions")
 async def action(request: Request, reference: str, body: dict[str, Any]):
     client, user = await session(request, "operator")
     kind = body.get("action")
+    if investigations.ENABLED and kind in ("schedule", "send", "cancel"):
+        async with app.state.pool.connection() as db:
+            if await investigations.lookup(db, user["workspace_id"], reference):
+                raise HTTPException(409, "Use the investigation controls.")
     if kind == "feedback":
         validate(body, "request_id action expected_version body decision_sequence rating")
         return await rate(app.state, client, reference, user, body)
@@ -489,6 +535,16 @@ async def stream(request: Request):
                             )
                         ).fetchone()
                     )["head"]
+            if investigations.ENABLED:
+                async with app.state.pool.connection() as db:
+                    row = await (
+                        await db.execute(
+                            """SELECT coalesce(sum(revision),0)::bigint AS head FROM investigations
+                          WHERE workspace_id=%s AND (%s OR customer_id=%s)""",
+                            (user["workspace_id"], user["role"] == "operator", user["account_id"]),
+                        )
+                    ).fetchone()
+                    local += row["head"]
             prefix = local << 32
             if (
                 after < 0

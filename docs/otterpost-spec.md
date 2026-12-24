@@ -2,6 +2,8 @@
 
 **Implementation specification · 23 December 2026 · v6**
 
+**Investigation profile.** [Amendment 02 · One investigation across shifts](otterpost-amendment-02-investigations.md) covers conversational commitments, two-way SMS and Dispatch continuity. The [separate rehearsal](investigations.md) uses a simulated phone. The pilot below remains the default.
+
 **Revision 6 · 23 December 2026.** [Recovery results](recovery-results.md) distinguish application changes that work on both releases from the [12.1 vendor changes](contract.md#logistics-121-maintenance-release).
 
 **Revision 5 · 23 December 2026.** [Phase 5](phase5.md) records forced compaction and rollover, synthetic replay and the full versus restricted notification experiment. The [20 scored trials](phase5-results.json) form the first baseline.

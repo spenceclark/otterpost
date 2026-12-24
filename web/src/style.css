@@ -165,6 +165,71 @@ details[open] summary::after { content: "−" }
 .controls button:not(:last-child):enabled { background: white }
 .controls button:not(:last-child):enabled:hover { background: #ffcb90 }
 .activity { overflow: auto }
+.shift h2 { margin-bottom: 6px }
+.promise details, .shift .choices + p, .shift form + p {margin-top: 12px}
+.activity li:target {background: #fff1ce}
+.shift details, .choices, .report, .controls > label { margin-top: 14px }
+.shift .deadline { margin-top: 14px; padding: 12px 16px; background: #ffedd4; border-radius: 12px }
+.fact { display: contents }
+.shift .past { font-weight: 400; color: var(--muted) }
+.shift dd, .report { overflow-wrap: anywhere; min-width: 0 }
+.shift dd div { font-weight: 450; margin-top: 4px }
+.choices { display: flex; gap: 8px; flex-wrap: wrap }
+.choices .secondary { border: 1px solid #98bcb9 }
+.report { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; border-top: 1px solid var(--line); padding-top: 12px }
+.report details { margin: 0 }
+.report .verify { display: flex; align-items: center; gap: 10px; font-weight: 500 }
+.report input[type=checkbox] { width: 18px; height: 18px; flex: none; margin: 0 }
+.phone-link { display: inline-block; margin: 16px 0 }
+.handset { max-width: 450px; margin: auto }
+.handset .phone ol { max-height: 49vh; overflow: auto }
+.handset .phone summary { cursor: pointer }
+
+/* One parcel across shifts */
+.source-label { display: block; font-weight: 700; margin-bottom: 5px }
+.depot { border-top: 4px solid #128178 }
+.depot h2 { margin: 4px 0 8px }
+.depot p + p { margin-top: 8px; font-weight: 650 }
+.shift .ownership { flex-wrap: wrap; font-size: .91rem }
+.ownership span { border-radius: 6px; padding: 3px 8px; background: #e9f4ed; color: var(--teal); font-weight: 600 }
+.shift .deadline span, .resolution span { margin-left: auto; font-size: .9rem }
+.shift .availability { margin-top: 12px; padding-top: 12px; gap: 5px 14px }
+.shift .availability a { text-underline-offset: 3px }
+.handover, .resolution { margin-top: 14px; background: #edf6f2; border-radius: 12px; padding: 14px 16px }
+.handover blockquote { margin: 4px 0; line-height: 1.42 }
+.handover small { font-weight: 650; color: #16645f }
+.courier-read, .resolution { display: flex; gap: 8px; align-items: center }
+.resolution { flex-wrap: wrap }
+.courier-read, .shift .chase { color: var(--muted); font-size: .875rem; margin-top: 12px }
+.additional { margin: 16px 0 }
+.activity-heading button { margin-left: auto }
+.activity-heading button + button { margin-left: 0 }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+body:has(.handset) nav { height: 56px }
+body:has(.handset) :is(nav,main) { max-width: 470px }
+body:has(.handset) nav img { width: 126px }
+body:has(.handset) main { padding-bottom: 8px }
+body:has(.handset) .account strong, body:has(.handset) .demo span, body:has(.handset) .sms-mode { display: none }
+body:has(.handset) .demo { margin: 0; float: right }
+body:has(.handset) .account { margin: 0; min-height: 42px; font-size: .8rem }
+.handset .phone { clear: both; margin: 0; padding: 0; overflow: hidden; border-radius: 22px; box-shadow: 0 10px 32px #00474a0b }
+.handset .phone summary { background: #edf6f2; border-bottom: 1px solid var(--line); padding: 12px 18px }
+.handset .phone summary img { width: 43px; height: 43px; object-fit: contain }
+.handset .phone ol { padding: 0 16px 3px; max-height: min(690px, calc(100dvh - 334px)); min-height: 130px; gap: 12px; overscroll-behavior: contain }
+.handset .sms-day { text-align: center; font-size: .78rem; font-weight: 650; color: var(--muted); margin-bottom: 9px }
+.handset .phone .byline { font-size: .78rem }
+.handset li p { max-width: 94%; line-height: 1.4 }
+.handset .phone form { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--line); padding: 14px 16px 4px }
+.handset .phone label { flex: 1; min-width: 0 }
+.handset .phone input { margin: 0; border-radius: 24px; background: #f6f9f7; border-color: #cadbd7 }
+.handset .phone form button { border-radius: 50%; padding: 0; height: 44px; width: 44px }
+.handset .phone > button.link { margin: 2px auto 9px; font-size: .76rem }
+.handset .phone details > p, .handset .stop-texts { padding: 12px 18px }
+@media(max-width:420px) {
+  body:has(.handset) nav { font-size:.8rem; gap:10px }
+  body:has(.handset) nav img { width:110px }
+  body:has(.handset) .account { font-size:.72rem }
+}
 .activity-link { display: none }
 .activity-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px }
 .activity-heading button {
