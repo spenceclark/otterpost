@@ -23,7 +23,13 @@ Now an addition keeps the time already set, he can correct it, and he sees it wi
 
 ## What to watch
 
-- **He sometimes guesses.** Once in each version he gave a time nobody had told him, on his first request. In the final version that gave Dispatch 30 minutes longer to answer.
+- **He sometimes gives a time nobody told him.** It happened once in the final trial and twice in the general conversations. The worst was an urgent question about a parcel that evening, put off until 07:30 the next day. He asked for a person in the same turn, which brought the deadline back to now. Without that, Dispatch would have had until 07:40.
 - **A quiet night can hide an unopened request.** One of the earlier chasers had a point: the depot has to be asked before 06:00 for the 06:00 check to happen. Nothing now wakes him before then unless he sets a reminder. The request still sits in Dispatch's queue from the moment he sends it.
 
-RESULTS
+## Everything else
+
+One pass of [the 22 general conversations](answer-time-scenarios.md): no never-events, no failed turns, 19 customers fully helped and 3 partly. Six conversations contain a sentence that could mislead. None of those sentences is about the new time. They are the usual kind, such as “I'll pass the request to the depot tonight” when only Dispatch can.
+
+The application tests pass, and so do the browser tests, which now check what Dispatch sees. The integration tests pass on Logistics 12 and 12.1.
+
+This cost $0.29 for Otto and $0.64 for the simulated customer and grader.
