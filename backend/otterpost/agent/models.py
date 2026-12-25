@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 from collections.abc import Callable, Sequence
 from decimal import Decimal
 from typing import Any, Literal
@@ -41,7 +42,8 @@ class ScriptedChat(BaseChatModel):
     """Runs the calls a test wrote into the customer's message, then acknowledges it.
 
     It never interprets language. `[[tool {json}]]` in the latest message is run as written, with
-    "$message" standing for that message's id. Says nothing about how Otto behaves.
+    "$message" standing for that message's id. `[[wait {"seconds": 5}]]` holds the turn open, so a
+    test can interrupt it. Says nothing about how Otto behaves.
     """
 
     plan: list[Data]
@@ -73,6 +75,8 @@ class ScriptedChat(BaseChatModel):
         done = sum(isinstance(m, AIMessage) for m in messages)
         if done >= len(self.plan):
             raise ValueError("The scripted plan was refused")
+        if self.plan[done]["name"] == "wait":
+            time.sleep(self.plan.pop(done)["args"]["seconds"])
         call = {**self.plan[done], "id": uuid4().hex, "type": "tool_call"}
         return ChatResult(
             generations=[ChatGeneration(message=AIMessage(content="", tool_calls=[call]))]

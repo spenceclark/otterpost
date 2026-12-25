@@ -9,9 +9,9 @@ There are two modes:
 
 ## How a real text works
 
-1. Otto or a dispatcher writes a text. It is saved in the case with everything else from that turn.
-2. Just before sending, the application checks consent, STOP and the daily limit again, and reserves the text in the database.
-3. It calls Twilio once. If the result is unknown, it never tries again. The case shows **Delivery unconfirmed** until a signed receipt settles it.
+1. Otto or a dispatcher writes a text. It is saved in the case and joins the [outbox](runbook.md#inbox-and-outbox), in one transaction with everything else from that turn.
+2. A separate loop claims it for 30 seconds, checks consent, STOP and the daily limit again, and reserves it. All of that is saved before Twilio is called.
+3. It calls Twilio once. If the result is unknown, it never tries again. If the application stops partway, the claim runs out and the result counts as unknown. The case shows **Delivery unconfirmed** until a signed receipt settles it.
 4. Receipts update the message in both portals. If a text fails, Otto is told and decides what to do.
 
 Replies join the same conversation. If a reply could be about more than one parcel, the customer picks one on the website, and nobody else sees the text until then.
@@ -20,7 +20,7 @@ Replies join the same conversation. If a reply could be about more than one parc
 
 **STOP is permanent.** It covers every parcel, and survives restarts and demo resets. START doesn't undo it. Twilio's own notice tells the customer to reply START to resubscribe, but that only lifts Twilio's block. Texts stay off here on purpose (Spencer, 25 December 2026). To use the phone again after its owner has agreed, they text START to clear Twilio's own block, and you delete the row in `application.text_optouts` and restart the application.
 
-The code is in [api/texts.py](../backend/otterpost/api/texts.py) and [adapters/twilio.py](../backend/otterpost/adapters/twilio.py). Only the portal service has the credentials.
+The code is in [api/queues.py](../backend/otterpost/api/queues.py), [api/texts.py](../backend/otterpost/api/texts.py) and [adapters/twilio.py](../backend/otterpost/adapters/twilio.py). Only the portal service has the credentials.
 
 ## Test without Twilio
 

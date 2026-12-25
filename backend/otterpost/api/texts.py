@@ -1,7 +1,7 @@
 """Real texts: sending what was written, and taking in receipts, replies and STOP.
 
-A text is written into the case document with the turn that wrote it. That row is the outbox.
-It is reserved in the database before Twilio is called, so nothing is ever sent twice.
+A text joins the outbox in the same transaction as the turn that wrote it. It is claimed and
+reserved in the database before Twilio is called, so nothing is ever sent twice.
 """
 
 import asyncio
@@ -14,7 +14,8 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from otterpost.adapters.twilio import INBOUND, OPT_OUT, RESULTS, STATUS, Phone, Rejected, segments
-from otterpost.api.cases import lookup, save
+from otterpost.api import queues
+from otterpost.api.cases import belonging, lookup, save
 from otterpost.domain import events
 from otterpost.domain.case import Data
 
@@ -39,54 +40,61 @@ async def stopped(db: Any, phone: Phone) -> bool:
 
 
 async def loop(state: Any) -> None:
-    """Send whatever has been written, separately from Otto's own work."""
-    state.sending = set()
+    """Send whatever is in the outbox, separately from Otto's own work."""
     async with httpx.AsyncClient(timeout=10, trust_env=False) as http:
         while True:
             try:
                 async with state.pool.connection() as db:
-                    rows = await (
-                        await db.execute(
-                            """SELECT workspace_id,reference FROM otto_cases WHERE document @?
-                            '$.history[*].text ? (@.status=="waiting" || @.status=="submitting")'"""
-                        )
-                    ).fetchall()
-                for row in rows:
-                    await deliver(state, http, row["workspace_id"], row["reference"])
-            except Exception as exc:  # noqa: BLE001 - texts must keep going after one bad pass
-                logger.warning("Text pass failed (%s)", type(exc).__name__)
+                    rows = await queues.due(db)
+            except Exception as exc:  # noqa: BLE001 - the next pass tries again
+                logger.warning("Outbox unavailable (%s)", type(exc).__name__)
+                rows = []
+            for row in rows:
+                try:
+                    await deliver(state, http, row)
+                except Exception as exc:  # noqa: BLE001 - one bad text never holds up the next
+                    logger.warning("Text deferred (%s)", type(exc).__name__)
             await asyncio.sleep(0.5)
 
 
-async def deliver(state: Any, http: httpx.AsyncClient, workspace: UUID, ref: str) -> None:
-    claimed = []
+async def deliver(state: Any, http: httpx.AsyncClient, item: Data) -> None:
+    key = item["id"]
+    if item["status"] == "sending":
+        # The sender stopped partway. Only the carrier's receipt can say what happened.
+        await settle(state, key, "uncertain", None)
+        return
     async with state.gate, state.pool.connection() as db:
-        row = await lookup(db, workspace, ref, True)
-        if not row:
-            return
-        s = deepcopy(row["document"])
-        for m in s["history"]:
-            text = m.get("text")
-            if not text or UUID(text["id"]) in state.sending:
-                continue
-            if text["status"] == "waiting":
-                await reserve(state, db, row, s, m)
-                if text["status"] == "submitting":
-                    claimed.append((UUID(text["id"]), m["body"]))
-            elif text["status"] == "submitting":
-                # The process stopped mid-send. Only the carrier's receipt can say what happened.
-                sql = "UPDATE texts SET status='uncertain' WHERE id=%s AND status='submitting'"
-                await db.execute(sql, (text["id"],))
-                events.text_result(s, m, "uncertain")
-        if s != row["document"]:
-            await save(db, row, s)
-        state.sending.update(key for key, _ in claimed)
-    for key, body in claimed:
-        try:
+        body = await take(state, db, item)
+    if body is None:
+        return
+    try:
+        # Finish well inside the claim, so nobody else can think this sender has gone.
+        async with asyncio.timeout(queues.CLAIM - 10):
             status, sid = await state.phone.submit(http, key, body)
-            await settle(state, key, status, sid)
-        finally:
-            state.sending.discard(key)
+    except TimeoutError:
+        status, sid = "uncertain", None
+    await settle(state, key, status, sid)
+
+
+async def take(state: Any, db: Any, item: Data) -> str | None:
+    """Claim one text and check it can still go. The claim is saved before Twilio is called."""
+    key = item["id"]
+    row = await lookup(db, item["workspace_id"], item["reference"])
+    if not row or not await queues.claim(db, key):
+        return None
+    s = deepcopy(row["document"])
+    m = find(s, key)
+    assert m
+    await reserve(state, db, row, s, m)
+    status = m["text"]["status"]
+    if status != "submitting":
+        await queues.close(db, key, "uncertain" if status == "uncertain" else "dropped")
+    await save(db, row, s)
+    return m["body"] if status == "submitting" else None
+
+
+def find(s: Data, key: UUID) -> Data | None:
+    return next((m for m in s["history"] if (m.get("text") or {}).get("id") == str(key)), None)
 
 
 async def reserve(state: Any, db: Any, row: Data, s: Data, m: Data) -> None:
@@ -130,13 +138,10 @@ async def settle(state: Any, key: UUID, status: str, sid: str | None) -> None:
         if status not in LATER.get(text["status"], ()):
             return
         await db.execute("UPDATE texts SET status=%s WHERE id=%s", (status, key))
-        row = await lookup(db, text["workspace_id"], text["reference"], True)
+        await queues.close(db, key, "uncertain" if status == "uncertain" else "done")
+        row = await lookup(db, text["workspace_id"], text["reference"])
         s = deepcopy(row["document"]) if row else None
-        m = (
-            next((m for m in s["history"] if (m.get("text") or {}).get("id") == str(key)), None)
-            if s
-            else None
-        )
+        m = find(s, key) if s else None
         if row and s and m:
             events.text_result(s, m, status)
             await save(db, row, s)
@@ -195,8 +200,7 @@ async def take_in(state: Any, db: Any, sid: str, body: str) -> None:
         return
     if state.stopped:
         return
-    sql = "SELECT * FROM otto_cases WHERE customer_id=%s AND document ? 'now' ORDER BY reference FOR UPDATE"
-    rows = await (await db.execute(sql, (customer,))).fetchall()
+    rows = await belonging(db, customer)
     # A text carries no parcel number. Never guess between parcels, let the customer choose.
     open_cases = [r for r in rows if not r["document"]["delivered_at"]]
     likely = [r for r in rows if r["document"]["texts"]] or open_cases or rows
@@ -225,8 +229,7 @@ async def stop(state: Any, db: Any) -> None:
         "INSERT INTO text_optouts(customer_id) VALUES(%s) ON CONFLICT DO NOTHING", (customer,)
     )
     await db.execute("UPDATE text_inbound SET body=NULL WHERE customer_id=%s", (customer,))
-    sql = "SELECT * FROM otto_cases WHERE customer_id=%s AND document ? 'now' ORDER BY reference FOR UPDATE"
-    for row in await (await db.execute(sql, (customer,))).fetchall():
+    for row in await belonging(db, customer):
         s = deepcopy(row["document"])
         s["can_sms"] = False
         events.stop_texts(s)
@@ -253,7 +256,7 @@ async def press(state: Any, user: Data, ref: str, action: str) -> Data:
             await stop(state, db)
         elif action == "sms_select":
             text = await waiting(db, user["account_id"])
-            row = await lookup(db, user["workspace_id"], ref, True)
+            row = await lookup(db, user["workspace_id"], ref)
             if not text or not row or state.stopped:
                 raise HTTPException(409, "No text is waiting for a parcel.")
             await hear(db, row, text["body"])

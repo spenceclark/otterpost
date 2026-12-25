@@ -16,7 +16,7 @@ He does the job a good dispatcher would do, with a dispatcher's judgement.
 2. One model gets the goal, the conversation so far, the current facts, his open promises and his tools.
 3. It calls whichever tools it wants, in any order, sees each result and carries on until it is satisfied.
 4. **The same model, in the same context, writes the reply** or decides to stay quiet.
-5. The application commits the effects and the message together.
+5. The application commits the effects and the message together, along with what woke him and any text to send. See [the inbox and the outbox](runbook.md#inbox-and-outbox).
 
 The model that did the work writes the words because it knows why they matter. There is one agent loop, built with Deep Agents in [otto.py](../backend/otterpost/agent/otto.py).
 
@@ -146,6 +146,7 @@ Rebuilt on 24 December 2026. The pilot, the investigation pipeline and the tests
 | Tools and guardrails | [domain/case.py](../backend/otterpost/domain/case.py) |
 | What wakes him, deadlines, what staff and customers can press | [domain/events.py](../backend/otterpost/domain/events.py) |
 | Storage, turns, retries and Logistics | [api/cases.py](../backend/otterpost/api/cases.py) |
+| Inbox and outbox | [api/queues.py](../backend/otterpost/api/queues.py) |
 | Real texts, receipts, replies and STOP | [api/texts.py](../backend/otterpost/api/texts.py), [adapters/twilio.py](../backend/otterpost/adapters/twilio.py) |
 | Live conversations and their graders | [evals/scenarios.py](../evals/scenarios.py), [evals/live.py](../evals/live.py) |
 | The article stories through the running app | [evals/stories.py](../evals/stories.py) |

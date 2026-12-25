@@ -164,7 +164,7 @@ async def live():
 async def ready():
     state = app.state
     async with state.pool.connection() as db:
-        if not await (await db.execute("SELECT 1 FROM migrations WHERE version=6")).fetchone():
+        if not await (await db.execute("SELECT 1 FROM migrations WHERE version=7")).fetchone():
             raise HTTPException(503)
     if not (await state.vendor.get("/health/ready")).is_success:
         raise HTTPException(503)

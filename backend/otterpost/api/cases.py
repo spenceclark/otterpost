@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 from otterpost.adapters.twilio import present
+from otterpost.api import queues
 from otterpost.api.vendor import Facts, Vendor
 from otterpost.domain import events
 from otterpost.domain.case import (
@@ -37,15 +38,35 @@ FAULTS = (HTTPException, httpx.HTTPError, ValueError, KeyError, TypeError, Attri
 # Storage
 
 
-async def lookup(db: Any, workspace: Any, ref: str, lock: bool = False) -> Data | None:
-    sql = "SELECT * FROM otto_cases WHERE workspace_id=%s AND reference=%s"
-    return await (
-        await db.execute(sql + (" FOR UPDATE" if lock else ""), (workspace, ref))
-    ).fetchone()
+async def lookup(db: Any, workspace: Any, ref: str) -> Data | None:
+    """Lock a case and read it with whatever is waiting in its inbox."""
+    sql = "SELECT * FROM otto_cases WHERE workspace_id=%s AND reference=%s FOR UPDATE"
+    row = await (await db.execute(sql, (workspace, ref))).fetchone()
+    if row:
+        row["inbox"], row["document"]["reasons"] = await queues.waiting(db, workspace, ref)
+    return row
 
 
-async def save(db: Any, row: Data, s: Data) -> None:
-    """A new reason to wake Otto interrupts any turn in progress, so he thinks again with it in view."""
+async def belonging(db: Any, customer: Any) -> list[Data]:
+    """Every case of one customer that Otto has read."""
+    sql = """SELECT workspace_id,reference FROM otto_cases
+        WHERE customer_id=%s AND document ? 'now' ORDER BY reference"""
+    keys = await (await db.execute(sql, (customer,))).fetchall()
+    rows = [await lookup(db, k["workspace_id"], k["reference"]) for k in keys]
+    return [row for row in rows if row]
+
+
+def stored(s: Data) -> Jsonb:
+    return Jsonb({k: v for k, v in s.items() if k != "reasons"})
+
+
+async def save(
+    db: Any, row: Data, s: Data, closed: str = "dropped", turn: str | None = None
+) -> None:
+    """Keep the case, its inbox and its outbox together. `closed` says how finished wake-ups ended.
+
+    A new reason to wake Otto interrupts any turn in progress, so he thinks again with it in view.
+    """
     fresh = s["reasons"] != row["document"]["reasons"]
     await db.execute(
         """UPDATE otto_cases SET document=%s, revision=revision+1,
@@ -54,10 +75,12 @@ async def save(db: Any, row: Data, s: Data) -> None:
         retry_at=CASE WHEN %s THEN NULL ELSE retry_at END,
         failures=CASE WHEN %s THEN 0 ELSE failures END
         WHERE workspace_id=%s AND reference=%s""",
-        (Jsonb(s), *[fresh] * 4, row["workspace_id"], row["reference"]),
+        (stored(s), *[fresh] * 4, row["workspace_id"], row["reference"]),
     )
     if fresh:
         row["failures"] = 0
+        await queues.receive(db, row, s, closed, turn)
+    await queues.post(db, row, s, turn)
     row["revision"] += 1
     row["document"] = s
 
@@ -100,21 +123,21 @@ async def attach(state: Any, p: Data, user: Data, staff: bool, customer_id: Any)
     if not state.enabled:
         return
     async with state.pool.connection() as db:
-        row = await lookup(db, user["workspace_id"], p["reference"], True)
+        row = await lookup(db, user["workspace_id"], p["reference"])
         if not row:
-            row = await (
-                await db.execute(
-                    """INSERT INTO otto_cases(workspace_id,reference,customer_id,customer_name,document)
-                    VALUES(%s,%s,%s,%s,%s) RETURNING *""",
-                    (
-                        user["workspace_id"],
-                        p["reference"],
-                        customer_id,
-                        p["customer_name"],
-                        Jsonb(initial()),
-                    ),
-                )
-            ).fetchone()
+            await db.execute(
+                """INSERT INTO otto_cases(workspace_id,reference,customer_id,customer_name,document)
+                VALUES(%s,%s,%s,%s,%s)""",
+                (
+                    user["workspace_id"],
+                    p["reference"],
+                    customer_id,
+                    p["customer_name"],
+                    stored(initial()),
+                ),
+            )
+            row = await lookup(db, user["workspace_id"], p["reference"])
+            assert row
         s = deepcopy(row["document"])
         present(p, state.phone, state.stopped, customer_id)
         events.observe(s, p, row["customer_name"], p["owner"])
@@ -202,7 +225,7 @@ async def receipted(state: Any, user: Data, ref: str, b: Data, change: Any) -> D
     actor = str(user["account_id"])
     fingerprint = hashlib.sha256(json.dumps([ref, actor, b], sort_keys=True).encode()).hexdigest()
     async with state.pool.connection() as db:
-        row = await lookup(db, user["workspace_id"], ref, True)
+        row = await lookup(db, user["workspace_id"], ref)
         if not row or (user["role"] == "customer" and row["customer_id"] != user["account_id"]):
             raise HTTPException(404)
         old = await (
@@ -241,7 +264,7 @@ async def receipted(state: Any, user: Data, ref: str, b: Data, change: Any) -> D
 async def briefed(state: Any, user: Data, ref: str, note: str) -> None:
     """Keep the reason a person gave when they handed the case back."""
     async with state.pool.connection() as db:
-        row = await lookup(db, user["workspace_id"], ref, True)
+        row = await lookup(db, user["workspace_id"], ref)
         if row:
             await save(db, row, {**row["document"], "briefing": note.strip()[:1000]})
 
@@ -249,7 +272,7 @@ async def briefed(state: Any, user: Data, ref: str, note: str) -> None:
 async def proof(state: Any, event: Data) -> None:
     """Signed delivery proof still arrives after Logistics has hidden the case from Otto."""
     async with state.pool.connection() as db:
-        row = await lookup(db, event["workspace_id"], event["reference"], True)
+        row = await lookup(db, event["workspace_id"], event["reference"])
         if not row or "now" not in row["document"]:
             return
         s = deepcopy(row["document"])
@@ -278,7 +301,6 @@ async def think(state: Any, row: Data, lease: UUID) -> None:
     ref = row["reference"]
     before = row["document"]
     turn: Data | None = None
-    outcome = "failed"
     try:
         notes = []
         if not before["delivered_at"]:
@@ -301,7 +323,8 @@ async def think(state: Any, row: Data, lease: UUID) -> None:
         async with state.gate:
             facts = None if before["delivered_at"] else await state.service.facts(ref)
             async with state.pool.connection() as db:
-                saved = await lookup(db, row["workspace_id"], ref, True)
+                saved = await lookup(db, row["workspace_id"], ref)
+                s = None
                 if not saved or saved["lease"] != lease:
                     outcome = "superseded"
                 else:
@@ -313,8 +336,13 @@ async def think(state: Any, row: Data, lease: UUID) -> None:
                     else:
                         replay(s, turn["calls"])
                         outcome = "committed"
-                    await save(db, saved, s)
+                # The turn goes in first, because his wake-ups and his texts both point to it.
                 await record(db, row, turn, outcome)
+                if saved and s:
+                    done = outcome == "committed"
+                    await save(
+                        db, saved, s, "handled" if done else "dropped", turn["id"] if done else None
+                    )
         return
     except HTTPException as exc:
         # Delivered or taken over during the turn. The next read of the case explains which.
@@ -325,10 +353,10 @@ async def think(state: Any, row: Data, lease: UUID) -> None:
         reason = str(exc) if isinstance(exc, Refused) else type(exc).__name__
     logger.warning("Turn not committed (%s)", reason)
     async with state.pool.connection() as db:
-        saved = await lookup(db, row["workspace_id"], ref, True)
+        saved = await lookup(db, row["workspace_id"], ref)
         if turn:
             turn["trace"]["not_committed"] = reason
-            await record(db, row, turn, outcome)
+            await record(db, row, turn, "failed")
         if saved and saved["lease"] == lease:
             await db.execute(
                 """UPDATE otto_cases SET lease=null, lease_until=null, failures=failures+%s,
@@ -391,10 +419,11 @@ async def sweep(state: Any, row: Data, assigned: set[str]) -> None:
             elif monotonic() - state.settling.setdefault(key, monotonic()) < 3:
                 return
         async with state.pool.connection() as db:
-            row = await lookup(db, *key, True) or row
-            s = deepcopy(row["document"])
-            if "now" not in s:
+            current = await lookup(db, *key)
+            if not current or "now" not in current["document"]:
                 return
+            row = current
+            s = deepcopy(row["document"])
             absorb(state, s, row, facts)
             mine = s["owner"] == "otto" and (facts is not None or bool(s["delivered_at"]))
             waiting = bool(s["reasons"]) and mine
@@ -403,8 +432,8 @@ async def sweep(state: Any, row: Data, assigned: set[str]) -> None:
             else:
                 state.waiting.pop(key, None)
                 since = None
-            stuck = not state.available or row["failures"] >= 2
-            events.tick(s, stuck and mine)
+            stuck = mine and (not state.available or row["failures"] >= 2)
+            events.tick(s, stuck)
             if waiting and (
                 row["failures"] >= ATTEMPTS or (since and monotonic() - since > PATIENCE)
             ):
@@ -412,7 +441,8 @@ async def sweep(state: Any, row: Data, assigned: set[str]) -> None:
             if facts and mine:
                 await deliver_effect(state, row, s, facts)
             if s != row["document"]:
-                await save(db, row, s)
+                # He can't be reached, so anything settled here went to a person instead.
+                await save(db, row, s, "passed_on" if stuck else "dropped")
             if not (s["reasons"] and mine and state.available):
                 return
             lease = uuid4()
@@ -455,7 +485,9 @@ async def loop(state: Any) -> None:
                 for c in cases:
                     state.clock = c["clock_at"]
                 async with state.pool.connection() as db:
-                    rows = await (await db.execute("SELECT * FROM otto_cases")).fetchall()
+                    rows = await (
+                        await db.execute("SELECT workspace_id,reference FROM otto_cases")
+                    ).fetchall()
                 for row in [] if paused else rows:
                     try:
                         await sweep(state, row, {c["reference"] for c in cases})

@@ -104,6 +104,35 @@ CREATE TABLE text_optouts (
 );
 INSERT INTO migrations(version) VALUES(6);
 \endif
+-- What is waiting to wake Otto, and which texts are waiting to be sent. Both are written in the
+-- same transaction as the case, and rows are kept once closed so a promise can be followed through.
+SELECT NOT EXISTS(SELECT FROM migrations WHERE version=7) AS queues \gset
+\if :queues
+CREATE TABLE otto_inbox (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ workspace_id uuid NOT NULL, reference text NOT NULL,
+ kind text NOT NULL, detail text NOT NULL, about jsonb NOT NULL,
+ status text NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','handled','dropped','passed_on')),
+ turn_id uuid REFERENCES otto_turns,
+ clock_at timestamptz NOT NULL, received_at timestamptz NOT NULL DEFAULT now(), closed_at timestamptz,
+ CHECK((status='waiting')=(closed_at IS NULL)), CHECK((status='handled')=(turn_id IS NOT NULL)),
+ FOREIGN KEY(workspace_id,reference) REFERENCES otto_cases ON DELETE CASCADE
+);
+CREATE INDEX inbox_waiting ON otto_inbox(workspace_id,reference,id) WHERE status='waiting';
+CREATE TABLE otto_outbox (
+ id uuid PRIMARY KEY, workspace_id uuid NOT NULL, reference text NOT NULL,
+ message int NOT NULL, turn_id uuid REFERENCES otto_turns,
+ status text NOT NULL DEFAULT 'waiting'
+  CHECK(status IN ('waiting','sending','done','uncertain','dropped')),
+ clock_at timestamptz NOT NULL, written_at timestamptz NOT NULL DEFAULT now(),
+ claimed_until timestamptz, closed_at timestamptz,
+ CHECK((status='sending')=(claimed_until IS NOT NULL)),
+ CHECK((status IN ('waiting','sending'))=(closed_at IS NULL)),
+ FOREIGN KEY(workspace_id,reference) REFERENCES otto_cases ON DELETE CASCADE
+);
+CREATE INDEX outbox_due ON otto_outbox(written_at) WHERE status IN ('waiting','sending');
+INSERT INTO migrations(version) VALUES(7);
+\endif
 GRANT USAGE ON SCHEMA application TO portal_app;
 GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA application TO portal_app;
 GRANT DELETE ON commands,sessions TO portal_app;

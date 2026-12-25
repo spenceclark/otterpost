@@ -66,6 +66,10 @@ def sent(containing: str = "") -> list[dict[str, str]]:
     return [r for r in rows if containing in r["Body"]]
 
 
+def outbox() -> list[str]:
+    return sql("SELECT status FROM application.otto_outbox ORDER BY written_at").splitlines()
+
+
 def delivery(client: Actors, body: str) -> str | None:
     return next((m.get("delivery") for m in state(client)["timeline"] if m["body"] == body), None)
 
@@ -128,6 +132,10 @@ def test_a_due_follow_up_is_texted_and_stop_ends_everything(client: Actors) -> N
     before = len(sent())
     clock(client, "16:30")
     until(lambda: len(sent()) == before + 1, "The promised text was not sent")
+    # One promise, followed from the wake-up to the carrier through a single turn.
+    path = """SELECT i.kind, i.status, o.status, t.sid IS NOT NULL FROM application.otto_inbox i
+        JOIN application.otto_outbox o USING(turn_id) JOIN application.texts t ON t.id=o.id"""
+    until(lambda: sql(path) == "due|handled|done|t", "The rows don't join up")
     say(client, promise("17:30", "18:00", channel="sms"))
     settled(client)
     arrives(client, "Unsubscribe me", OptOutType="STOP")
@@ -165,13 +173,16 @@ def test_a_refused_text_wakes_him_and_an_unknown_one_is_never_repeated(client: A
     text(client, f"hang {mark}")
     until(lambda: sent(f"hang {mark}"), "Not sent")
     compose("kill", "bff")
+    assert outbox() == ["done", "uncertain", "sending"]
     recreate()
     until(lambda: delivery(client, f"hang {mark}") == "uncertain", "A lost result was not noticed")
+    assert outbox() == ["done", "uncertain", "uncertain"]
     time.sleep(3)
     assert [len(sent(f"{k} {mark}")) for k in ("refuse", "break", "hang")] == [1, 1, 1]
     (request,) = sent(f"hang {mark}")
     assert receipt(client, request, "delivered", "SM" + uuid4().hex) == 204
     assert delivery(client, f"hang {mark}") == "delivered"
+    assert outbox() == ["done", "uncertain", "done"]
 
 
 def test_the_daily_limit_holds_across_restarts(client: Actors) -> None:
@@ -183,6 +194,7 @@ def test_the_daily_limit_holds_across_restarts(client: Actors) -> None:
     text(client, f"two {mark}")
     until(lambda: delivery(client, f"two {mark}") == "failed", "The limit was ignored")
     assert not sent(f"two {mark}")
+    assert outbox() == ["done", "dropped"]
 
 
 def test_a_reply_waits_when_it_could_be_about_two_parcels(client: Actors) -> None:

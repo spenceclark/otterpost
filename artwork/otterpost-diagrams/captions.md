@@ -6,13 +6,13 @@ Each figure comes as a standalone SVG with editable text and as a 2,240-pixel-wi
 
 Open the customer story with **03**. Use **02** to explain what happens while Alex is away. Introduce **01** at the point where the reader asks how much of OtterPost had to change. **06** suits the technical companion. Use **05** for the separate vendor maintenance story. **04** shows a test of Otto's first version, so use it only as history.
 
-**01**, **02** and **06** were redrawn on 24 December 2026 for the rebuilt Otto.
+**01**, **02** and **06** were redrawn on 24 December 2026 for the rebuilt Otto. **01** and **06** were updated on 25 December 2026 to show the inbox and outbox.
 
 ## 01 · Where Otto fits at OtterPost
 
 **Caption** — OtterPost adds chat to its existing website and builds Dispatch, a shared application API and an agent worker. The application keeps every case, so staff can still work in Dispatch while Otto is offline.
 
-**Alt text** — The customer site and Dispatch both use a FastAPI application. It keeps conversations, consent and promises, and sends texts through Twilio. The existing .NET Logistics platform keeps parcels, tracking and bookings, and deals with the courier. Otto gets the whole case each time he is woken, returns a reply and actions, and keeps nothing between turns.
+**Alt text** — The customer site and Dispatch both use a FastAPI application. It keeps conversations, consent, promises, an inbox and an outbox, and sends texts through Twilio. The existing .NET Logistics platform keeps parcels, tracking and bookings, and deals with the courier. Otto gets the whole case each time he is woken, returns a reply and actions, and keeps nothing between turns.
 
 “Existing” describes the fictional engagement. The reference implementation built the vendor simulation alongside Otto and froze Logistics 12 before testing the integration. BFF stands for backend for frontend. The services use separate PostgreSQL schemas. The default live model is DeepSeek via OpenRouter.
 
@@ -50,11 +50,11 @@ The supplier exchange is part of the fictional engagement. This comparison illus
 
 ## 06 · Who actually sends the text?
 
-**Caption** — Otto writes the text. The application checks consent, STOP and the daily limit, sends it once through Twilio and records what happened to it.
+**Caption** — The deadline puts a wake-up in Otto's inbox. The text he writes goes into the outbox in the same transaction that marks the wake-up handled. The application then makes its last checks and sends it once.
 
-**Alt text** — The application keeps the deadline. When it arrives, the application reads the parcel from Logistics and gives Otto the case. Otto checks the text is still needed and writes it. The application submits it to Twilio, then verifies and stores the signed receipt.
+**Alt text** — The application keeps the deadline. When it arrives, the application reads the parcel from Logistics, adds a wake-up to the inbox and gives Otto the case. Otto checks the text is still needed and writes it. One transaction saves the case, marks the inbox row handled and adds the text to the outbox. The application checks consent, STOP and the daily limit, submits the text to Twilio once and marks the outbox row done when Twilio accepts it. The signed receipt is verified and stored separately.
 
-As part of the switch, OtterPost turned off SMS in Logistics and sends texts itself. The diagram shows a live text. With texts simulated, nothing goes to Twilio. A message receipt says nothing about whether the parcel arrived.
+As part of the switch, OtterPost turned off SMS in Logistics and sends texts itself. The diagram shows a live text. Simulated texts skip the outbox and nothing goes to Twilio. If the application stops while sending, the outbox row becomes uncertain and the text isn't sent again. A message receipt says nothing about whether the parcel arrived.
 
 ## Editable Mermaid versions of the system map and message sequence
 
@@ -66,7 +66,7 @@ flowchart TD
   L -->|"Signed events"| B
   B -->|"The whole case"| O["New Otto worker"]
   O -->|"Reply and actions"| B
-  B --- A[("Conversations, consent, promises, requests, every turn")]
+  B --- A[("Conversations, consent, promises, requests, inbox, outbox, every turn")]
   L --- V[("Parcels, tracking, ownership, bookings")]
   L -->|"Poll and book"| X["Courier"]
   X -.->|"Pushed scans, passed to Logistics to verify"| B
@@ -90,11 +90,15 @@ sequenceDiagram
   Note over B: The promised time arrives
   B->>L: Read the parcel
   L-->>B: Latest tracking and owner
+  Note over B: Inbox: waiting
   B->>O: The case and what's due
   Note over O: Check the text is still needed, then write it
   O-->>B: One text to send
-  Note over B: Check consent, STOP and the daily limit
+  Note over B: One transaction: save the case, inbox handled, text in the outbox
+  Note over B: Check consent, STOP and the daily limit. Outbox: sending
   B->>S: Submit the text once
+  S-->>B: Accepted
+  Note over B: Outbox: done
   S-->>B: Signed receipt
   Note over B: Verify and store the receipt
 ```

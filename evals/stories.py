@@ -68,7 +68,8 @@ class Take:
     def settle(self, limit: int = 240) -> dict[str, Any]:
         """Wait until Otto has nothing left to answer and nothing on its way to Logistics."""
         quiet, end = 0, time.monotonic() + limit
-        query = f"""SELECT coalesce(jsonb_array_length(document->'reasons'),0)
+        query = f"""SELECT (SELECT count(*) FROM application.otto_inbox
+                WHERE reference='{self.ref}' AND status='waiting')
             + jsonb_array_length(jsonb_path_query_array(document,'$.effects[*]?(@.state=="pending")'))
             FROM application.otto_cases WHERE reference='{self.ref}' AND document ? 'now'"""
         while quiet < 4:

@@ -224,6 +224,27 @@ For the frozen release use `compose.frozen.yaml` and `--deselect evals/test_rele
 
 `manual.spec.ts` needs a stack without the Otto profile and `OTTERPOST_MANUAL=1`. The [CI workflow](../.github/workflows/ci.yml) runs that, the upgrade rehearsals and the signed SMS drill as well.
 
+## Inbox and outbox
+
+Two tables in the `application` schema hold what is waiting to wake Otto and what is waiting to be sent. Both are written in the same transaction as the case, by [queues.py](../backend/otterpost/api/queues.py).
+
+| Table | One row for each | Status |
+| --- | --- | --- |
+| `otto_inbox` | Reason to wake him | `waiting`, then `handled` by a turn, `dropped` because it no longer matters, or `passed_on` to Dispatch because he couldn't be reached |
+| `otto_outbox` | Real text | `waiting`, `sending`, then `done` when the carrier answers, `uncertain` when it doesn't, or `dropped` when a last check stops it |
+
+- **Deadlines aren't in the inbox until they arrive.** They stay with the promise in the case. The application's loop checks them and adds a row when one is due. If one pass both finds a promise due and settles it, because the application was down past the promised time, there is no row. The case records it as usual.
+- **Everything waiting goes to one turn.** Something new during a turn abandons it, and the next turn gets both.
+- **An interrupted turn runs again. An interrupted text doesn't.** It becomes `uncertain`, because a second try could text twice.
+- `otto_outbox` says whether a text has been dealt with. `texts` holds what the carrier said, and the spend. It has no link to a case, so a demo reset keeps it.
+- Simulated texts skip the outbox. They only appear on the page.
+
+This follows a promised text from the wake-up to the carrier:
+
+```powershell
+docker compose exec -T db psql -U otterpost -c "SELECT i.kind, i.received_at::time(0) AS woken, i.status AS wake_up, i.closed_at::time(0) AS handled, o.status AS outbox, o.closed_at::time(0) AS sent, t.status AS carrier FROM application.otto_inbox i LEFT JOIN application.otto_outbox o USING (turn_id) LEFT JOIN application.texts t ON t.id = o.id ORDER BY i.id"
+```
+
 ## Code map
 
 | Location | Current responsibility |
@@ -232,7 +253,7 @@ For the frozen release use `compose.frozen.yaml` and `--deselect evals/test_rele
 | [`backend/otterpost/agent/`](../backend/otterpost/agent/otto.py) | Otto: prompt, loop, limits, service guide and model settings |
 | [`backend/otterpost/domain/`](../backend/otterpost/domain/case.py) | `case.py` holds his tools and guardrails. `events.py` holds what wakes him, deadlines and what people can press. |
 | `platform/`, `platform.tests/` | Vendor permissions, business API, operational jobs, SMS, courier fixture and policy tests |
-| `backend/otterpost/api/` | Sessions, portals, signed events and [`cases.py`](../backend/otterpost/api/cases.py), which stores cases and commits turns |
+| `backend/otterpost/api/` | Sessions, portals, signed events and [`cases.py`](../backend/otterpost/api/cases.py), which stores cases and commits turns. [`queues.py`](../backend/otterpost/api/queues.py) is the inbox and outbox. |
 | `backend/otterpost/adapters/` | The Logistics client, Postgres and the spend ledger |
 | `web/` | Customer and Dispatch routes, API client and browser test |
 | `evals/` | Live conversations (`live.py`, `scenarios.py`), the stories through the app (`stories.py`) and integration tests for the rest |
