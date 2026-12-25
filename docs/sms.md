@@ -18,7 +18,7 @@ Replies join the same conversation. If a reply could be about more than one parc
 
 **Consent belongs to one phone.** Agreeing to texts on the simulated phone doesn't count for a real one, and changing the number, phone or customer needs a new agreement.
 
-**STOP is permanent.** It covers every parcel, and survives restarts and demo resets. START doesn't undo it. To use the phone again after its owner has agreed, they text START to clear Twilio's own block, and you delete the row in `application.text_optouts` and restart the application.
+**STOP is permanent.** It covers every parcel, and survives restarts and demo resets. START doesn't undo it. Twilio's own notice tells the customer to reply START to resubscribe, but that only lifts Twilio's block. Texts stay off here on purpose (Spencer, 25 December 2026). To use the phone again after its owner has agreed, they text START to clear Twilio's own block, and you delete the row in `application.text_optouts` and restart the application.
 
 The code is in [api/texts.py](../backend/otterpost/api/texts.py) and [adapters/twilio.py](../backend/otterpost/adapters/twilio.py). Only the portal service has the credentials.
 
