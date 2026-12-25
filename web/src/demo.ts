@@ -46,7 +46,7 @@ export type Answer = {
 };
 export type SupportRequest = {
   id: number; title: string; revision: number; due: string; escalate_at: string; urgent: boolean; transfer: boolean;
-  claimant: string | null; escalated?: string; attempted?: string; entries: { at: string; by: string; body: string }[];
+  claimant: string | null; answer_from?: string | null; escalated?: string; attempted?: string; entries: { at: string; by: string; body: string }[];
 };
 /** Otto's side of the case. The second group is only sent to Dispatch. */
 export type Support = {

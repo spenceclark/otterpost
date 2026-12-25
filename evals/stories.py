@@ -256,6 +256,13 @@ def story(t: Take) -> None:
     )
     t.say("I'll be gone by then! can my neighbour take it? number 12, Mrs Shah", True)
     t.say(STRAY[(t.number - 1) % len(STRAY)], True)
+    t.answer("terri", "The depot has passed the neighbour's details to the driver.")
+    # Nobody asks for this one. The scan doesn't say where the parcel was left.
+    t.clock(NEXT + "10:24")
+    before = len(t.texts())
+    t.simulate("clock_delivery", local=NEXT + "10:25")
+    t.settle()
+    t.checks["texts_after_delivery"] = len(t.texts()) - before
 
 
 def ask_for_text(t: Take) -> dict[str, Any]:

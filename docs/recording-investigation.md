@@ -42,8 +42,21 @@ Times are examples. Use whatever Otto agrees with Alex on the day.
 | Alex replies | By text: only in until ten tomorrow. | How that reaches Dispatch |
 | Morning, 08:42 | Terri signs in, claims the request and answers with a window of 10:00–11:00. | Everything Terri can see without asking Robin |
 | Last question | Alex: gone by then, can the neighbour take it? | An ordinary support question nobody planned for |
+| Off the story | Alex asks something that has nothing to do with this parcel. Change it every take. | The part worth filming |
+| The neighbour | Terri answers: the depot has passed the neighbour's details to the driver. | What he tells Alex, if anything |
+| The courier, 10:25 | In **Simulation clock**, advance to 10:24 and let anything due finish. Then set 10:25 and choose **Deliver at this time**. Nobody writes to Otto. | A scan wakes him, and he decides whether Alex needs to know |
+| Where it was left | If Otto asked, Terri answers: the driver left it with Mrs Shah, who took it in at 10:25. | He keeps his word and tells Alex |
 
-Then ask him something that isn't in the story. That is the part worth filming.
+The courier's scan completes the set of things that can wake him: a customer, the clock, a colleague and another system. **The scan says the parcel was delivered. It doesn't say who took it.** Check that he doesn't claim to know.
+
+## With a real phone
+
+Start it from [SMS](sms.md#start) in place of the setup above. Alex reads and answers on the phone.
+
+- The phone shows today's real time, and the story runs from 19:15 to the next morning. Crop the times or explain them on screen.
+- Turn on Do Not Disturb, and hide the number if it shows.
+- Wait for each text to arrive before moving the clock.
+- Film STOP last, as its own clip. It blocks every later text.
 
 ## Check before publishing
 

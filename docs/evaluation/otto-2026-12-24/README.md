@@ -36,6 +36,8 @@ The final build in this table has no graded story conversations, because the cre
 - [Asked or done](asked.md)
 - [The first three stories, 22 takes through the app](stories.md)
 - [Promises that are over, and an unwanted text](ended-promises.md)
+- [The evening story with a delivery at the end](delivery-ending.md)
+- [The whole story on a real phone](real-phone-take.md)
 
 ## What happened to the runs
 

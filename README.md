@@ -8,7 +8,8 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
-  <a href="#how-it-works">Architecture</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#how-well-he-does">Results</a> ·
   <a href="#development">Development</a> ·
   <a href="docs/runbook.md">Runbook</a>
 </p>
@@ -20,19 +21,20 @@ colleagues in Dispatch, makes promises he is held to, and writes every reply him
 [What Otto is](docs/otto.md) · [Live conversations and results](docs/evaluation/otto-2026-12-24/README.md) · [Record the story](docs/recording-investigation.md)
 
 <p align="center">
-  <a href="https://youtu.be/A77mY3mBxkY">
-    <img src="docs/meet-otto.jpg" width="640" alt="Watch Meet Otto, the OtterPost demo, on YouTube">
+  <a href="https://youtu.be/lltCNYKpUyc">
+    <img src="docs/meet-otto.jpg" width="640" alt="Watch Who wakes Otto?, the OtterPost demo, on YouTube">
   </a>
   <br>
-  <a href="https://youtu.be/A77mY3mBxkY"><strong>▶ Watch the demo on YouTube</strong></a>
+  <a href="https://youtu.be/lltCNYKpUyc"><strong>▶ Watch the demo on YouTube</strong></a>
 </p>
 
-The video shows the original pilot, which had a scripted stand-in for the model and fixed replies. That version has been replaced and is in Git at `95c876b`.
-The local demo uses simulated messages, a test courier and a clock you control.
+The video (1:34) follows one late parcel. Otto's replies come from the live model, and the texts were sent to a real phone. The website and Dispatch screens are replayed from the saved case, waiting time is cut, and the parcel, people and depot are simulated.
+
+The local demo uses simulated texts, a test courier and a clock you control. It can also [text one real phone](docs/sms.md) through Twilio.
 
 ## Quick start
 
-You'll need Git, Docker with Compose v2 or later, and an [OpenRouter](https://openrouter.ai/) key. A conversation costs less than a cent.
+You'll need Git, Docker with Compose v2 or later, and an [OpenRouter](https://openrouter.ai/) key. A conversation usually costs a cent or two, and model spending stops at $1 a day unless you raise the limit.
 
 ```sh
 git clone https://github.com/spenceclark/otterpost.git
@@ -94,7 +96,15 @@ the case, uses whichever tools it wants and writes the reply. The portal then re
 saves them with the message in one transaction. Code checks what he does, such as consent, ownership, deadlines and
 money. It never checks how he words things.
 
+Otto has no script. A short prompt says who he is and what he's for. [Skills](backend/otterpost/agent/skills/) teach him
+parts of the job, such as passing on a colleague's answer, and a [service guide](backend/otterpost/agent/guide.md) holds
+the company's policies for him to look up.
+
 If the model is down, deadlines still run. Dispatch is told, and a message he left in advance can go out for him.
+
+<p align="center">
+  <img src="artwork/otterpost-diagrams/otterpost-01-architecture.png" width="720" alt="The customer site and Dispatch both use a FastAPI application, which keeps each case, wakes Otto and sends texts through Twilio. Logistics keeps parcels, tracking and bookings. Otto gets the whole case each time he is woken and keeps nothing between turns.">
+</p>
 
 | Component | Responsibility |
 | --- | --- |
@@ -109,6 +119,18 @@ and requests, and a record of every turn. A replacement worker picks up from the
 Logistics simulates a third-party product. We froze [version 12](docs/vendor-release.json) and built the integration
 against its API. The [12.1 release](docs/contract.md#logistics-121-maintenance-release) shows what changed when the supplier fixed a bug that
 prevented staff and Otto from rebooking a second failed delivery.
+
+## How well he does
+
+On 24 December 2026 we ran [22 takes of the demo stories](docs/evaluation/otto-2026-12-24/stories.md) through the whole
+app, with the live model and simulated texts. A second model graded each conversation.
+
+- **Helped:** the customer was fully helped in 18 takes and partly helped in 4.
+- **Accuracy is his weak point:** 9 takes contain a sentence that could mislead. Usually he says something has been done when he has only asked for it, or treats a guess as a plan.
+- **Promises survive a crash:** in 5 takes we destroyed or killed the app and Otto around a deadline. The customer got one text each time.
+
+The samples are small. Most of the [other live conversations](docs/evaluation/otto-2026-12-24/README.md) have nothing to do
+with the stories, and the transcripts are published with the failures left in.
 
 ## Development
 
@@ -132,6 +154,8 @@ isolated integration tests. The [code map](docs/runbook.md#code-map) lists the m
 - [API contract](docs/contract.md) — what Logistics does, who may do what, and the rules for bookings.
 - [Live model](docs/runbook.md#live-model) — settings, the daily budget and the live evals.
 - [SMS setup](docs/sms.md) — the simulated phone, and Otto's own words to a real one.
-- [Live evaluation](docs/evaluation/otto-2026-12-24/README.md) — every conversation, worst first.
+- [Live evaluation](docs/evaluation/otto-2026-12-24/README.md) — results, transcripts and what is still wrong.
+- [The real-phone take](docs/evaluation/otto-2026-12-24/real-phone-take.md) — the conversation in the video, in full.
 - [Upgrades](docs/migration.md) and [hosted staging](docs/hosting.md).
-- [Pilot results](docs/phase5.md) and [recovery tests](docs/recovery-results.md) — dated evidence from the retired version, kept because the articles cite it.
+
+**From the retired pilot:** [wake-up trials](docs/phase5.md) and [recovery tests](docs/recovery-results.md). They are dated evidence and don't describe the current Otto.

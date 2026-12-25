@@ -3,7 +3,7 @@
 import pytest
 from cases import Case, follow_up
 from otterpost.domain import events
-from otterpost.domain.case import Refused, active, open_request
+from otterpost.domain.case import Refused, active, brief, open_request
 
 REPLY = ("reply", {"so_far": "-", "body": "Hello."})
 
@@ -117,6 +117,58 @@ def test_request_is_due_before_the_promise_that_depends_on_it():
     )
     r = open_request(case.s)
     assert r and r["due"].startswith("2026-12-21T16:15")
+
+
+LATER = {"title": "Which van?", "details": "Please ask once loading is done.", "urgent": True}
+
+
+def test_nobody_is_late_before_an_answer_is_possible():
+    case = Case()
+    case.does(
+        ("ask_colleague", {**LATER, "answer_from": case.at("07:00", 22)}),
+        ("make_follow_up", follow_up(case, "18:00", "18:30")),
+        REPLY,
+    )
+    r = open_request(case.s)
+    assert r and r["due"].startswith("2026-12-22T07:10"), "an earlier promise can't make it sooner"
+    case.clock("17:00")
+    assert not r.get("escalated") and not case.s["reasons"]
+    case.clock("07:10", 22)
+    assert "request" in case.kinds()
+
+
+def test_adding_to_a_request_keeps_its_time_and_he_can_correct_it():
+    case = Case()
+    case.does(("ask_colleague", LATER), REPLY)
+    case.clock("16:10")
+    r = open_request(case.s)
+    assert r and r["escalated"] and r["overdue"]
+    case.does(("ask_colleague", {**LATER, "answer_from": case.at("07:00", 22)}), REPLY)
+    assert r["due"].startswith("2026-12-22T07:10") and not r.get("overdue")
+    case.does(("ask_colleague", LATER), REPLY)
+    assert r["due"].startswith("2026-12-22T07:10")
+    shown = brief(case.s)["request_to_dispatch"]
+    assert shown["answer_possible_from"] == "Tue 22 Dec 2026 07:00"
+    case.clock("07:10", 22)
+    assert "request" in case.kinds()
+
+
+def test_asking_for_a_person_does_not_wait_for_a_later_answer():
+    case = Case()
+    later = ("ask_colleague", {**LATER, "answer_from": case.at("07:00", 22)})
+    case.does(later, REPLY)
+    r = open_request(case.s)
+    assert r
+    case.does(("hand_over", {"reason": "They want a person."}), REPLY)
+    assert r["due"].startswith("2026-12-21T16:10") and r["answer_from"] is None
+    case.does(later, REPLY)
+    assert r["due"].startswith("2026-12-21T16:10"), "a deadline already set stands"
+
+
+def test_an_answer_cannot_be_put_off_for_ever():
+    case = Case()
+    with pytest.raises(Refused, match="14 days"):
+        case.does(("ask_colleague", {**LATER, "answer_from": "2027-02-01T09:00"}), REPLY)
 
 
 def test_message_after_delivery_reaches_dispatch_when_they_own_the_case():

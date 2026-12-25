@@ -37,10 +37,11 @@ test("a customer, Dispatch and a phone share one case with Otto", async ({ page,
 
   // Dispatch sees the promise, the request and every step Otto took.
   await write(page, `Where is it? [[ask_colleague ${JSON.stringify({
-    title: "Where is the van?", details: "The customer wants to know.", urgent: false,
+    title: "Where is the van?", details: "The customer wants to know.", answer_from: at("17:10"),
   })}]]`);
   const request = desk.getByLabel("Request", { exact: true });
   await expect(request).toContainText("The customer wants to know.", { timeout: 20000 });
+  await expect(request).toContainText("Can’t be known before");
   await expect(page.getByText("Request to Dispatch · waiting for someone to open it")).toBeVisible();
   await desk.getByText("What Otto did").click();
   await expect(desk.getByText("What Otto did")).toHaveCount(1);

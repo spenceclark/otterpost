@@ -96,13 +96,14 @@ function RequestPanel(props: CaseView & { operator: string }) {
   const { parcel: p, business, busy, operator } = props;
   const r = p.support!.request!;
   const left = Math.ceil((Date.parse(r.due) - Date.parse(p.clock_at)) / 60000);
+  const early = !!r.answer_from && Date.parse(r.answer_from) > Date.parse(p.clock_at);
   const mine = r.claimant === operator;
   const change = (operation: string, more = {}) =>
     business("case", { operation, id: r.id, request_revision: r.revision, ...more });
   return <section className="request" aria-label="Request">
     <div className={"deadline" + (left < 0 ? " late" : "")}>
       <Clock3 size={18} /><strong>Answer by {stamp(r.due)}</strong>
-      <span>{left < 0 ? -left + " min overdue" : left + " min left"}{r.escalated && " · Escalated"}</span>
+      <span>{early ? "Can’t be known before " + stamp(r.answer_from!) : left < 0 ? -left + " min overdue" : left + " min left"}{r.escalated && " · Escalated"}</span>
     </div>
     <ol className="entries">
       {r.entries.map((e, i) => <li key={i}><small>{e.by} · {stamp(e.at)}</small><p>{e.body}</p></li>)}

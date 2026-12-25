@@ -60,7 +60,17 @@ Put these in the ignored `.env.twilio.local` file in the repository root, one pe
 
 ### Start
 
-[filming.ps1](../carrier/filming.ps1) selects the `otterpost_live_sms` project on port 18593 with the live model and sending off. A temporary [Cloudflare tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/) lets Twilio reach the two webhook routes, and a [filter](../carrier/nginx.conf) blocks everything else. Set `OPENROUTER_API_KEY` first.
+[filming.ps1](../carrier/filming.ps1) selects the `otterpost_live_sms` project on port 18593 with the evening story, the live model and sending off. Build the [frozen image](runbook.md#run-against-a-named-logistics-release) first. A [Cloudflare tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/) lets Twilio reach the two webhook routes, and a [filter](../carrier/nginx.conf) blocks everything else. Set `OPENROUTER_API_KEY` first.
+
+**With a fixed address:** create a named tunnel that sends one hostname to `http://hooks:8080`. Put `TUNNEL_TOKEN` and `TWILIO_PUBLIC_ORIGIN` in the ignored `.env.tunnel.local` file. The script finds it, and the webhook only has to be set once.
+
+```powershell
+. ./carrier/filming.ps1
+$env:LIVE_SMS_ENABLED = "true"
+docker compose up -d --build --wait --wait-timeout 200
+```
+
+**With a temporary address:** leave that file out and read the address from the log.
 
 ```powershell
 . ./carrier/filming.ps1
@@ -68,7 +78,7 @@ docker compose up -d --no-deps hooks tunnel
 docker compose logs tunnel
 ```
 
-Copy the HTTPS address from the log, then start everything with sending on:
+Then start everything with sending on:
 
 ```powershell
 $env:TWILIO_PUBLIC_ORIGIN = "https://REPLACE-ME.trycloudflare.com"
@@ -78,9 +88,13 @@ docker compose up -d --build --wait --wait-timeout 200
 
 Check that the public address returns 404, and that an unsigned POST to `/hooks/twilio/inbound` returns 403. The portals stay local at http://127.0.0.1:18593 and http://127.0.0.1:18593/dispatch. The header should say **Live SMS · real phone**.
 
-Receipts work straight away. **Replies need one change in the Twilio console:** set the number's incoming message webhook to the public address plus `/hooks/twilio/inbound`, using POST. Note the old value first so you can put it back. A new tunnel gets a new address, so update both together.
+Receipts work straight away. **Replies need one change in the Twilio console:** set the number's incoming message webhook to the public address plus `/hooks/twilio/inbound`, using POST. Note the old value first so you can put it back. A temporary tunnel gets a new address each time, so update both together.
 
 Now talk to Otto as usual. Ask him to text you, then move the clock in Dispatch.
+
+A take of the evening story uses 24 to 30 segments. Set `$env:SMS_DAILY_SEGMENT_LIMIT = "100"` before starting if you want more than one a day.
+
+**For another take,** run `docker compose down --volumes` and start again. That also clears the day's count and any STOP saved here, so film STOP last. Twilio keeps its own block until the phone texts START.
 
 ### Finish
 

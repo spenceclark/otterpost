@@ -5,15 +5,23 @@ if (!(Test-Path -LiteralPath $settings -PathType Leaf)) {
     throw "Create .env.twilio.local as described in docs/sms.md."
 }
 $env:COMPOSE_PROJECT_NAME = "otterpost_live_sms"
-$env:COMPOSE_FILE = "compose.yaml;compose.twilio.yaml;compose.tunnel.yaml"
+$env:COMPOSE_FILE = "compose.yaml;compose.frozen.yaml;compose.story.yaml;compose.twilio.yaml;compose.tunnel.yaml"
 $env:COMPOSE_ENV_FILES = if (Test-Path -LiteralPath ".env") { ".env,.env.twilio.local" } else { ".env.twilio.local" }
 $env:COMPOSE_PROFILES = "otto"
 $env:OTTO_ENABLED = "true"
 $env:MODEL_PROVIDER = "openrouter"
 $env:OTTERPOST_PORT = "18593"
 $env:LIVE_SMS_ENABLED = "false"
-# Set the real tunnel address before turning sending on.
-$env:TWILIO_PUBLIC_ORIGIN = "https://demo.example.org"
+# With a named tunnel, its token and address come from .env.tunnel.local.
+# Without one, set the temporary address before turning sending on.
+$named = Test-Path -LiteralPath ".env.tunnel.local"
+if ($named) {
+    $env:COMPOSE_FILE += ";compose.named-tunnel.yaml"
+    $env:COMPOSE_ENV_FILES += ",.env.tunnel.local"
+    Remove-Item Env:TWILIO_PUBLIC_ORIGIN -ErrorAction SilentlyContinue
+} else {
+    $env:TWILIO_PUBLIC_ORIGIN = "https://demo.example.org"
+}
 # Never load the account secrets into PowerShell variables. Compose reads
 # the private file. Normalise bare UK numbers in memory for this session.
 foreach ($key in @("TWILIO_FROM_NUMBER", "LIVE_SMS_ALLOWLIST")) {

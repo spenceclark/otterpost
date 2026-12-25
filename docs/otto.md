@@ -37,6 +37,7 @@ The guardrails are:
 - **Ownership.** Once a person takes over, Otto's writes are refused.
 - **Promises.** A follow-up has a future time and a usable channel, and is saved in the same transaction as the reply from that turn. At most three are open at once. The application tracks the deadline without the model. A promise that is due has to be kept, moved or cancelled before the turn ends, and the customer has to be told when one is dropped.
 - **Real texts.** Only the one allow-listed phone, and only after this customer agreed to texts on that phone. Consent, STOP and the daily limit are read again just before sending. Each text is sent once at most, even when the outcome is unknown. He is told when one doesn't arrive, and after two failures in a row he has to use the website until the phone is heard from.
+- **Requests to Dispatch.** When the answer can't be known yet, Otto can say from when, at most 14 days ahead. Dispatch's deadline runs from then, and the application still wakes him if it passes. Asking for a person, or anything on the request that isn't from him, brings it back to now.
 - **Bookings and money.** A booking needs an eligible slot and a courier receipt. Anything chargeable needs staff approval. One redelivery step is sent at a time.
 - **Integrity.** Version checks, idempotency, replay under lock, and limits on time, calls and spend. A reply isn't sent from a step in which another action was refused, because it was written before he saw the refusal. Actions he takes together run one at a time, with the reply last. A reply that is only the name of a channel is a garbled call and isn't sent. Something new on the case restarts a turn in progress.
 - **Privacy.** Staff-only notes and other customers' data never reach the model.
@@ -86,7 +87,7 @@ Give him a few general tools, with free text wherever the content is open-ended.
 | Look things up | A short service guide covering what OtterPost can and can't do: safe places, neighbours, address changes, damage, missing parcels, refunds |
 | Stop texts | Record that the customer no longer wants them, in whatever words they used |
 | Remember | Anything the customer said that matters later, in Otto's words, linked to the message. Availability is one example. |
-| Ask a colleague | **Otto's own description** of what is wrong and what he needs, with urgency. Dispatch reads it as he wrote it. He can add to it. |
+| Ask a colleague | **Otto's own description** of what is wrong and what he needs, with urgency and, when it depends on something still to happen, the earliest it could be known. Dispatch reads it as he wrote it. He can add to it. |
 | Follow up | Offer, make, change or cancel a promise to check or to get in touch |
 | Rebook | See eligible slots, request a standard redelivery, propose a paid one for approval |
 | Hand over | Ask a person to take the conversation |

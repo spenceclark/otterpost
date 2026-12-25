@@ -1,0 +1,7 @@
+# A fixed address in place of the temporary one. Apply after compose.tunnel.yaml.
+# The tunnel's token and address are in the ignored .env.tunnel.local file.
+services:
+  tunnel:
+    command: ["tunnel", "--no-autoupdate", "--protocol", "http2", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Set the tunnel token}

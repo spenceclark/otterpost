@@ -225,6 +225,12 @@ class Ask(Args):
         description="What is wrong, what you already know and what you need from them.",
     )
     urgent: bool = False
+    answer_from: str | None = Field(
+        default=None,
+        description="Only when the answer waits on something that happens at a known time: the "
+        "earliest it could be known. Dispatch's time to answer runs from then. Left out, a new "
+        "request runs from now and an open one keeps its time. London, YYYY-MM-DDTHH:MM.",
+    )
 
 
 class CloseRequest(Args):
@@ -446,7 +452,7 @@ def schedule(s: Data, terms: Data, basis: str) -> Data:
     }
     s["follow_ups"].append(row)
     log(s, "Follow-up · " + describe(row), follow_up=row["id"])
-    if (r := open_request(s)) and dt(s["now"]) < dt(row["contact_by"]) < dt(r["due"]):
+    if (r := open_request(s)) and answerable(s, r) < dt(row["contact_by"]) < dt(r["due"]):
         r["due"] = row["contact_by"]
         r["revision"] += 1
     return row
@@ -486,22 +492,49 @@ def end_follow_up(s: Data, f: Data, state: str, note: str, source: str = "Servic
 # Requests to Dispatch
 
 
+def answerable(s: Data, r: Data) -> datetime:
+    """The earliest a colleague could have the answer. Nobody is late before then."""
+    return max(dt(s["now"]), dt(r.get("answer_from") or s["now"]))
+
+
 def ask(
-    s: Data, title: str, details: str, urgent: bool, by: str, *, transfer: bool = False
+    s: Data,
+    title: str,
+    details: str,
+    urgent: bool,
+    by: str,
+    *,
+    transfer: bool = False,
+    answer_from: str | None = None,
 ) -> Data:
     r = open_request(s)
     entry = {"at": s["now"], "by": by, "body": details}
+    # The timing is Otto's to set only while everything on the request is his own question.
+    his = by == "Otto" and not transfer
     if r:
+        his = his and not r["transfer"] and all(e["by"] == "Otto" for e in r["entries"])
+        urgent = urgent or r["urgent"]
+    moved = his and answer_from is not None
+    if r and his and not moved:
+        answer_from = r.get("answer_from")
+    start = answerable(s, {"answer_from": answer_from})
+    due = start + RESPONSE[urgent]
+    for f in active(s, "follow_ups"):
+        if start < dt(f["contact_by"]) < due:
+            due = dt(f["contact_by"])
+    if r:
+        if not moved:
+            start = min(start, answerable(s, r))
+            due = min(due, dt(r["due"]))
+        elif due - CHASE > dt(s["now"]):
+            r.pop("escalated", None)
+            r.pop("overdue", None)
         r["entries"].append(entry)
-        r["urgent"] = r["urgent"] or urgent
+        r["urgent"] = urgent
         r["revision"] += 1
         if transfer:
             r["title"] = title
     else:
-        due = dt(s["now"]) + RESPONSE[urgent]
-        for f in active(s, "follow_ups"):
-            if dt(s["now"]) < dt(f["contact_by"]) < due:
-                due = dt(f["contact_by"])
         r = {
             "id": len(s["requests"]) + 1,
             "state": "active",
@@ -512,11 +545,10 @@ def ask(
             "revision": 1,
             "claimant": None,
             "created": s["now"],
-            "due": due.isoformat(),
         }
         s["requests"].append(r)
-    if urgent:
-        r["due"] = min(dt(r["due"]), dt(s["now"]) + RESPONSE[True]).isoformat()
+    r["due"] = due.isoformat()
+    r["answer_from"] = start.isoformat() if start > dt(s["now"]) else None
     r["transfer"] = r["transfer"] or transfer
     log(s, f"{title} · {details}", by, request=r["id"])
     return r
@@ -621,7 +653,12 @@ def execute(s: Data, name: str, args: Data) -> Data:
             return {"saved_note": row["id"]}
         case "ask_colleague":
             joined = open_request(s)
-            r = ask(s, a["title"], a["details"], a["urgent"], "Otto")
+            possible = moment(a["answer_from"]) if a["answer_from"] else None
+            require(
+                not possible or dt(possible) <= dt(s["now"]) + HORIZON,
+                "answer_from can be at most 14 days ahead.",
+            )
+            r = ask(s, a["title"], a["details"], a["urgent"], "Otto", answer_from=possible)
             return {
                 "request": r["id"],
                 "result": "Added to the open request." if joined else "Added to Dispatch's queue.",
@@ -938,6 +975,7 @@ def brief(s: Data, internal_notes: list[str] | None = None) -> Data:
             ],
             "progress": progress(s, r),
             **({"customer_sees": shown_status(r)} if raised_by_otto(r) else {}),
+            **({"answer_possible_from": london(r["answer_from"])} if r.get("answer_from") else {}),
             "dispatch_aims_to_answer_by": london(r["due"]),
         },
         "answers_from_colleagues": [
