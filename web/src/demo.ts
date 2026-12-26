@@ -42,24 +42,54 @@ export type FollowUp = {
 };
 export type Answer = {
   id: number; state: string; author: string; at: string; depot: string; summary: string; private?: string;
-  review?: string; start?: string; end?: string;
+  review?: string; start?: string; end?: string; just_this_case?: boolean;
 };
 export type SupportRequest = {
   id: number; title: string; revision: number; due: string; escalate_at: string; urgent: boolean; transfer: boolean;
   claimant: string | null; answer_from?: string | null; escalated?: string; attempted?: string; entries: { at: string; by: string; body: string }[];
 };
+/** Something Otto knows about the customer, whichever of their parcels it came from. */
+export type Known = { id: number; at: string; note: string; parcel: string; message: number };
+/** A fact about a depot, as Otto is given it. */
+export type GivenFact = { number: number; fact: string; source: string; confirmed: string; check_at: string };
+/** One wording of a fact. Changing the words makes another. */
+export type Fact = Omit<GivenFact, "check_at"> & {
+  depot: string; state: "draft" | "approved" | "rejected" | "withdrawn" | "replaced"; check_at: string | null;
+  reference: string | null; answer: number | null; replaces: number | null; first_seen: string;
+  written_by: string; written: string; approved_by: string | null; approved: string | null;
+  ended_by: string | null; ended: string | null; given_to: string[];
+  /** The answers behind it, others that say the same, and newer ones that disagree. */
+  sources: Quote[]; also: Quote[]; against: (Quote & { draft: number | null })[];
+  /** Facts a review's draft contradicts, or says again after someone turned it down. One at most. */
+  disagrees_with: number[]; turned_down: number[];
+};
+export type Quote = { reference: string; summary: string | null; author: string | null; at: string | null; corrected: boolean };
+export type Finding = { kind: "new" | "supports" | "contradicts" | "again"; number: number | null; draft: number | null };
+/** One overnight review, or one that somebody asked for. */
+export type ReviewRun = {
+  id: string; night: string | null; asked_by: string | null; clock_at: string; state: "waiting" | "running" | "done" | "failed";
+  attempts: number; answers: number; found: Finding[]; left_out: { why: string; from: { reference: string }[] }[];
+  model: string | null; cost_usd: number; seconds: number; error: string | null;
+};
+export type Book = { depots: string[]; facts: Fact[];
+  review: { runs: ReviewRun[]; unread: number; no_depot: number; next: string | null } };
+export type BookView = { book: Book; busy: boolean; decide: (operation: string, args: object) => Promise<boolean> };
 /** Otto's side of the case. The second group is only sent to Dispatch. */
 export type Support = {
   revision: number; checked_at: string; offer: FollowUp | null; follow_ups: FollowUp[]; texts: boolean;
   asked: string | null;
+  known?: Known[];
   answer: Pick<Answer, "summary" | "at" | "depot" | "start" | "end"> | null;
   request?: SupportRequest | null; notes?: { id: number; at: string; note: string; sequence: number }[];
   answers?: Answer[]; history?: FollowUp[]; reminders?: { id: number; at: string; note: string }[];
   risk?: string | null; channel?: "sms" | "web";
+  knowledge?: { depot: string | null; facts: GivenFact[] };
 };
 export type Turn = {
   id: string; clock_at: string; outcome: "committed" | "superseded" | "failed";
+  facts?: { number: number; fact: string | null }[];
   trace: { woken_by: string[]; model_calls: number; seconds: number;
+    knowledge?: { given?: number[]; left_out?: number[]; unavailable?: string };
     steps: { tool: string; args: object; result: { refused?: string } }[] };
 };
 export type Parcel = {
@@ -125,6 +155,10 @@ const day = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Europe/London", day: "numeric", month: "short",
 });
 export const stamp = (date: string) => day.format(new Date(date)) + " · " + time(date);
+/** For a datetime-local field. */
+export const londonInput = (date: string) => new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+}).format(new Date(date)).replace(" ", "T");
 export const dispatch = location.pathname === "/dispatch";
 
 export type Session = {
@@ -170,6 +204,10 @@ export const readQueue = () => request<QueueItem[]>("/api/dispatch/queue");
 export const read = (reference: string) => request<Parcel>(parcelPath(reference));
 export const readTurns = (reference: string) =>
   request<Turn[]>("/api/dispatch/parcels/" + encodeURIComponent(reference) + "/turns");
+export const readBook = () => request<Book>("/api/dispatch/knowledge");
+export const reviewNow = (session: Session) =>
+  request<object>("/api/demo/review", { request_id: crypto.randomUUID() }, session);
+export const decide = (session: Session, body: object) => request<object>("/api/dispatch/knowledge", body, session);
 export type Submission = {
   request_id: string;
   body: string;
@@ -185,6 +223,11 @@ export type CaseView = {
   act: (action: Action) => void;
   business: (action: BusinessAction, args?: object) => Promise<boolean>;
   submit: (input: Submission) => Promise<boolean>;
+  /** Dispatch only, and absent while business facts are switched off. */
+  book?: Book;
+  decide?: BookView["decide"];
+  /** Demo only. */
+  reviewNow?: () => void;
 };
 
 const londonDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London" });
@@ -223,7 +266,9 @@ export function send(session: Session, parcel: Parcel, action: Action, requestId
 export function operate(session: Session, parcel: Parcel, action: BusinessAction, args: object, request_id: string) {
   const ref = encodeURIComponent(parcel.reference);
   if (action === "case") return request<Receipt>("/api/cases/" + ref, {
-    request_id, revision: parcel.support?.revision, ...args
+    request_id, revision: parcel.support?.revision, ...args,
+    // Otto's own turns change the revision. Removing something he knows shouldn't have to wait for him.
+    ...("operation" in args && args.operation === "forget" ? { revision: undefined } : {}),
   }, session);
   const path = action === "sms_reply" || action === "sms_stop" || action === "sms_select"
     ? parcelPath(parcel.reference) + "/commands"

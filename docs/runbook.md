@@ -1,6 +1,6 @@
 # OtterPost runbook
 
-[Project overview and quick start](../README.md) · [Local accounts](#local-logins) · [Recording](recording-investigation.md) · [Live model](#live-model) · [Signed scans](#signed-depot-scans) · [Development and tests](#develop-and-test) · [Code map](#code-map)
+[Project overview and quick start](../README.md) · [Local accounts](#local-logins) · [Recording](recording-investigation.md) · [Recording what he remembers](recording-memory.md) · [Live model](#live-model) · [Signed scans](#signed-depot-scans) · [Development and tests](#develop-and-test) · [Code map](#code-map)
 
 Run the commands from the repository root. Start a fresh PowerShell session when switching between the manual desk, integrated demo, recording and test projects. The commands use different Compose projects so each has its own data.
 
@@ -60,6 +60,61 @@ To clear the synthetic history and start again, close both tabs and reset. The s
 ```powershell
 docker compose run --rm --no-deps migrate /db/reset-demo.sql
 ```
+
+### What Otto knows about a customer
+
+What a customer has told Otto about themselves comes with [all their parcels](otterpost-memory.md#customer-memory). They see it and can delete it under **What Otto knows about you**. Dispatch can withdraw it under **Known about this customer**. A reset clears it.
+
+Sam starts with two parcels. To show it with Alex, let Alex tell Otto something, move the clock on, then add a second parcel, OP-1094. It is out for delivery with an estimate three hours ahead. Reload Alex's page to see it.
+
+```powershell
+docker compose run --rm --no-deps migrate /db/next-parcel.sql
+```
+
+Deleting or withdrawing an item blanks its words in the database. The conversation it came from stays, and so does the record of what Otto did that turn, which only Dispatch can open.
+
+Set `OTTO_MEMORY=false` and run Compose again to switch it off. Otto then has no tools for it and nobody sees it, but nothing is deleted. A database made before 26 December 2026 gets the new table the next time you run `docker compose up`.
+
+### What Otto knows about a depot
+
+Dispatch keeps facts about how a depot works under **Knowledge**. Otto is given the approved ones on every parcel that depot handles, five at most, and customers never see them. Which depot handles a parcel is the **Handled by** choice on its case. In the demo, OP-1052 belongs to Bromley and the rest to Croydon ([depots.sql](../db/depots.sql)).
+
+To show it with one customer helping another:
+
+1. As Alex, ask when OP-1047 will go out again. In Dispatch, claim the request and answer it with something about the depot.
+2. Open **Save something about the depot** under the answer, write the fact and save it as a draft.
+3. As Sam, write on OP-1061. Otto doesn't have it yet.
+4. Under **Knowledge**, approve it. Write as Sam again, and he does. **What Otto did** on the case shows the facts he was given each turn.
+5. Withdraw it. It is gone from his next turn, though he can still repeat what he has already told Sam.
+
+A fact past its check-again date stops reaching Otto and goes back under **Waiting for a decision**. A reset clears all facts and puts the demo's depots back.
+
+#### The overnight review
+
+At 02:15 London on the demo clock, a review reads the answers Dispatch has given since the last one and drafts what they show about a depot. To show it, nobody has to write a fact:
+
+1. Answer a request with something about the depot, as in step 1 above.
+2. Move the clock past 02:15, or press **Run tonight's review now** under **Knowledge**.
+3. The draft appears under **Waiting for a decision** with the answer behind it. Approve it.
+4. Answer another request with something that contradicts it, and run the review again. The old fact is flagged and stays in use until you approve the new one, or withdraw it.
+
+Let Otto finish before you move the clock or approve a fact. Either can interrupt what he is doing, and a jump past a time he promised a customer makes that message late.
+
+Tick **Just this case** on an answer to keep it out. An answer about a parcel with no depot waits until someone chooses one.
+
+**Overnight review** on the same screen lists each run with what it read, what it found and what it cost. A run that fails tries three times, about 20 and 40 seconds apart. Then it shows as failed, and the next run reads the same answers. It counts towards `INFERENCE_DAILY_LIMIT_USD`. Moving the clock several days makes one run.
+
+With the scripted model it finds only what a test has written into an answer, as `[[finding {"kind":"new","fact":"..."}]]`.
+
+To measure what it drafts, without a stack:
+
+```powershell
+uv run python evals/nights.py --repeat 5 --output docs/evaluation/new-run.md
+```
+
+#### Switching it off
+
+Set `OTTO_KNOWLEDGE=false` and run Compose again to switch off the facts and the review. Nothing is deleted. A database made before 26 December 2026 gets the new tables the next time you run `docker compose up`.
 
 ### Run against a named Logistics release
 
@@ -121,6 +176,18 @@ uv run python evals/live.py --output docs/evaluation/new-run.md
 ```
 
 Add `--repeat 3` for steadier rates, or `--only "neighbour"` for one scenario. Read the transcripts as well as the table.
+
+[evals/memory.py](../evals/memory.py) does the same for a parcel that follows an earlier one, with and without the point of the earlier one. It simulates Robin too. The practice set at three repeats is 72 conversations and cost $3.78 on 26 December 2026. `--arm customer --level customer` runs only what Otto saves and uses himself. `--arm all --level depot` gives him a fact about the depot the way the application does, and `--arm reviewed --level depot` gives him what the overnight review drafted from the earlier parcel. Leave `--set final` alone until [the last stage of the memory work](otterpost-memory.md#stages).
+
+```powershell
+uv run python evals/memory.py --set practice --repeat 3 --output dist/memory/new-run.md
+```
+
+[evals/keeping.py](../evals/keeping.py) sends single messages and lists what Otto chose to keep about the customer. Read it for codes, health details and things that were only true that day. Sixty turns take under a minute and cost about $0.06.
+
+```powershell
+uv run python evals/keeping.py --repeat 5 --output dist/memory/kept.md
+```
 
 ### The stories through the app
 
@@ -281,11 +348,11 @@ docker compose start backend
 
 | Location | Current responsibility |
 | --- | --- |
-| `db/` | Local bootstrap, SQL migration, seed, story fixture and scoped reset |
+| `db/` | Local bootstrap, SQL migration, seed, story fixture, another parcel for Alex and scoped reset |
 | [`backend/otterpost/agent/`](../backend/otterpost/agent/otto.py) | Otto: prompt, loop, limits, service guide and model settings |
 | [`backend/otterpost/domain/`](../backend/otterpost/domain/case.py) | `case.py` holds his tools and guardrails. `events.py` holds what wakes him, deadlines and what people can press. |
 | `platform/`, `platform.tests/` | Vendor permissions, business API, operational jobs, SMS, courier fixture and policy tests |
-| `backend/otterpost/api/` | Sessions, portals, signed events and [`cases.py`](../backend/otterpost/api/cases.py), which stores cases and commits turns. [`queues.py`](../backend/otterpost/api/queues.py) is the inbox and outbox. |
+| `backend/otterpost/api/` | Sessions, portals, signed events and [`cases.py`](../backend/otterpost/api/cases.py), which stores cases and commits turns. [`queues.py`](../backend/otterpost/api/queues.py) is the inbox and outbox. [`memory.py`](../backend/otterpost/api/memory.py) stores what is known about a customer. |
 | `backend/otterpost/adapters/` | The Logistics client, Postgres and the spend ledger |
 | `web/` | Customer and Dispatch routes, API client and browser test |
 | `evals/` | Live conversations (`live.py`, `scenarios.py`), the stories through the app (`stories.py`) and integration tests for the rest |

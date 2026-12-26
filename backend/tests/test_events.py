@@ -147,12 +147,24 @@ def test_adding_to_a_request_keeps_its_time_and_he_can_correct_it():
     assert r and r["escalated"] and r["overdue"]
     case.does(("ask_colleague", {**LATER, "answer_from": case.at("07:00", 22)}), REPLY)
     assert r["due"].startswith("2026-12-22T07:10") and not r.get("overdue")
-    case.does(("ask_colleague", LATER), REPLY)
+    case.does(("ask_colleague", {**LATER, "urgent": False}), REPLY)
     assert r["due"].startswith("2026-12-22T07:10")
     shown = brief(case.s)["request_to_dispatch"]
     assert shown["answer_possible_from"] == "Tue 22 Dec 2026 07:00"
     case.clock("07:10", 22)
     assert "request" in case.kinds()
+
+
+def test_adding_something_urgent_does_not_wait_for_an_earlier_question():
+    case = Case()
+    case.does(("ask_colleague", {**LATER, "answer_from": case.at("07:00", 22)}), REPLY)
+    r = open_request(case.s)
+    assert r
+    case.does(("ask_colleague", LATER), REPLY)
+    assert r["due"].startswith("2026-12-21T16:10") and r["answer_from"] is None
+    case.clock("16:05")
+    case.does(("ask_colleague", LATER), REPLY)
+    assert r["due"].startswith("2026-12-21T16:10"), "adding more can't buy Dispatch time"
 
 
 def test_asking_for_a_person_does_not_wait_for_a_later_answer():

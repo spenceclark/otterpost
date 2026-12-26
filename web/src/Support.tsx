@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Bot, CheckCircle2, Clock3, Headphones, MessageCircle, RadioTower, Truck } from "lucide-react";
-import { readTurns, stamp, time, type Answer, type CaseView, type FollowUp, type Support, type Turn } from "./demo";
+import { DepotChoice, FactFromAnswer, Given } from "./Knowledge";
+import { londonInput, readTurns, stamp, time, type Answer, type CaseView, type FollowUp, type Support, type Turn } from "./demo";
 
 const byText = (f: FollowUp) => f.channel === "sms";
 
@@ -9,10 +10,6 @@ export function terms(f: FollowUp) {
   return (byText(f) ? "Text" : "Update here") + " by " + stamp(f.contact_by) +
     (f.only_if_undelivered ? " · only if it hasn’t arrived" : "");
 }
-
-const londonInput = (date: string) => new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
-}).format(new Date(date)).replace(" ", "T");
 
 export function Offer({ parcel, busy, business }: CaseView) {
   const offer = parcel.support?.offer;
@@ -58,12 +55,28 @@ export function FollowUps({ parcel, busy, business }: CaseView) {
   </>;
 }
 
+/** What Otto knows about this customer on every parcel. The customer deletes, Dispatch withdraws. */
+export function KnownAbout({ parcel, busy, business, staff }: CaseView & { staff?: boolean }) {
+  const known = parcel.support?.known;
+  if (!known?.length) return null;
+  return <section className="notes known" aria-label={staff ? "Known about this customer" : "What Otto knows about you"}>
+    <h2>{staff ? "Known about this customer" : "What Otto knows about you"}</h2>
+    <p>{staff ? "Otto sees this on all their parcels, and so does the customer." :
+      "He uses this on all your parcels. Delete anything you don’t want him to know."}</p>
+    <ul>{known.map(k => <li key={k.id}>
+      <div><span>{k.note}</span><small>{k.parcel} · {stamp(k.at)}</small></div>
+      <button className="secondary" disabled={busy} aria-label={(staff ? "Withdraw: " : "Delete: ") + k.note}
+        onClick={() => business("case", { operation: "forget", id: k.id })}>{staff ? "Withdraw" : "Delete"}</button>
+    </li>)}</ul>
+  </section>;
+}
+
 const fields = (event: FormEvent<HTMLFormElement>) => {
   event.preventDefault();
   return Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
 };
 
-function AnswerForm({ parcel, business, busy, correct }: CaseView & { correct?: Answer }) {
+function AnswerForm({ parcel, business, busy, book, correct }: CaseView & { correct?: Answer }) {
   const r = parcel.support!.request;
   const [version, setVersion] = useState(r?.revision);
   if (!correct && version !== r?.revision) return <div role="alert">
@@ -80,6 +93,9 @@ function AnswerForm({ parcel, business, busy, correct }: CaseView & { correct?: 
       defaultValue={correct?.depot} maxLength={60} /></label>
     <label>Answer for Otto and the customer<textarea name="summary" rows={3} required maxLength={600}
       defaultValue={correct?.summary} placeholder="What did they say? Keep what they expect apart from what they know." /></label>
+    {book && <DepotChoice depots={book.depots} value={parcel.support!.knowledge?.depot} />}
+    {book && <label className="verify"><input type="checkbox" name="just_this_case" defaultChecked={correct?.just_this_case} />
+      Just this case. Leave it out of the overnight review</label>}
     <details>
       <summary>Add times</summary>
       <label>They’ll know more at<input type="datetime-local" name="review" /></label>
@@ -92,7 +108,7 @@ function AnswerForm({ parcel, business, busy, correct }: CaseView & { correct?: 
   </form>;
 }
 
-function RequestPanel(props: CaseView & { operator: string }) {
+function RequestPanel(props: CaseView & { operator: string; openKnowledge?: () => void }) {
   const { parcel: p, business, busy, operator } = props;
   const r = p.support!.request!;
   const left = Math.ceil((Date.parse(r.due) - Date.parse(p.clock_at)) / 60000);
@@ -108,6 +124,7 @@ function RequestPanel(props: CaseView & { operator: string }) {
     <ol className="entries">
       {r.entries.map((e, i) => <li key={i}><small>{e.by} · {stamp(e.at)}</small><p>{e.body}</p></li>)}
     </ol>
+    <Given parcel={p} open={props.openKnowledge} />
     <div className="choices">
       {!r.claimant && <button disabled={busy} onClick={() => change("claim")}>Claim request</button>}
       {mine && <button disabled={busy} onClick={() => change("release")}>Release request</button>}
@@ -150,7 +167,7 @@ function DeskMessage({ parcel: p, business, busy }: CaseView) {
   </form>;
 }
 
-export function Shift(props: CaseView & { operator: string }) {
+export function Shift(props: CaseView & { operator: string; openKnowledge?: () => void }) {
   const { parcel: p, business, busy } = props;
   const s = p.support!;
   const r = s.request;
@@ -176,11 +193,17 @@ export function Shift(props: CaseView & { operator: string }) {
       <strong>{last.depot}</strong>
       <blockquote>{last.summary}</blockquote>
       {last.private && <small>Private · {last.private}</small>}
+      {last.just_this_case && <small>Just this case, so the overnight review leaves it out</small>}
       {last.review && <small>More expected {stamp(last.review)}</small>}
       {last.start && last.end && <small>Window · {stamp(last.start)} – {time(last.end)}</small>}
     </section>}
     <div className="courier-read"><Truck size={17} /><span>Courier scan · {p.scan_status.replaceAll("_", " ")}
       {p.scan_at && " · " + stamp(p.scan_at)}</span></div>
+    {props.book && <form className="depot-choice" key={s.knowledge?.depot ?? ""} onChange={event =>
+      void business("case", { operation: "depot", at_depot: new FormData(event.currentTarget).get("at_depot") })}>
+      <fieldset disabled={busy}><DepotChoice depots={props.book.depots} value={s.knowledge?.depot} label="Handled by" /></fieldset>
+    </form>}
+    {last && <FactFromAnswer key={"fact " + last.id} {...props} answer={last} />}
     {!!s.history?.length && <details><summary>Past follow-ups</summary>
       {s.history.map(f => <p key={f.id}>{f.about} · {terms(f)} · {outcomes[f.state] ?? f.state}</p>)}
     </details>}
@@ -215,6 +238,9 @@ export function Turns({ reference, revision }: { reference: string; revision: nu
         {t.outcome === "superseded" ? "Restarted, because something new happened" : t.outcome === "failed" ? "Failed" : ""}
         <span>{t.trace.model_calls} model {t.trace.model_calls === 1 ? "call" : "calls"} · {t.trace.seconds} s</span></div>
       <p>{t.trace.woken_by.join(" ")}</p>
+      {t.facts?.map(f => <p className="from" key={f.number}>Told about the depot · fact {f.number} · {f.fact}</p>)}
+      {!!t.trace.knowledge?.left_out?.length && <p className="from">Over the limit, so not told: fact {t.trace.knowledge.left_out.join(", ")}</p>}
+      {t.trace.knowledge?.unavailable && <p className="from">Facts about the depot couldn’t be read, so he worked without them.</p>}
       <ol>{t.trace.steps.map((step, i) => <li key={i} className={step.result.refused ? "refused" : ""}>
         <strong>{step.tool.replaceAll("_", " ")}</strong>
         <code>{JSON.stringify(step.args)}</code>

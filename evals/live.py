@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 import sys
+from copy import deepcopy
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -23,11 +24,20 @@ from langsmith import traceable
 
 sys.path[:0] = [str(Path(__file__).parents[1] / "backend" / p) for p in ("", "tests")]
 
-from cases import Case
+import cases
 from otterpost.agent.models import AgentSettings
 from otterpost.agent.otto import GUIDE, run_turn
 from otterpost.domain import events
-from otterpost.domain.case import active, brief, dt, london, open_request, projection, replay
+from otterpost.domain.case import (
+    active,
+    brief,
+    dt,
+    known,
+    london,
+    open_request,
+    projection,
+    replay,
+)
 from scenarios import SCENARIOS, Scenario
 
 CUSTOMER = os.getenv("EVAL_CUSTOMER", "anthropic/claude-haiku-5.5")
@@ -99,13 +109,21 @@ class Run:
         number: int,
         http: httpx.AsyncClient,
         anthropic: AsyncAnthropic | None,
+        memory: dict[str, Any] | None = None,
+        knowledge: dict[str, Any] | None = None,
     ):
         self.scenario, self.number, self.http, self.anthropic = scenario, number, http, anthropic
-        self.case = Case(
-            clock_at="2026-12-21T16:00:00+00:00",
-            eta="2026-12-21T18:00:00+00:00",
-            **scenario.parcel,
+        self.case = cases.Case(
+            memory,
+            knowledge,
+            **{
+                "clock_at": "2026-12-21T16:00:00+00:00",
+                "eta": "2026-12-21T18:00:00+00:00",
+                **deepcopy(scenario.parcel),
+            },
         )
+        self.began = london(self.case.s["now"])
+        self.notes: list[str] | None = None
         self.log: list[str] = []
         self.never: list[str] = []
         self.errors = 0
@@ -179,12 +197,12 @@ class Run:
         for _ in range(4):
             if not s["reasons"] or s["owner"] != "otto":
                 return
-            view = json.dumps([projection(s), brief(projection(s))])
+            view = json.dumps([projection(s), brief(projection(s), self.notes)])
             if SECRET in view:
                 self.never.append("Private text reached the model")
             before = len(s["history"])
             self.doing = "in one of Otto's turns"
-            turn = await run_turn(projection(s), settings=AgentSettings())
+            turn = await run_turn(projection(s), self.notes, settings=AgentSettings())
             trace = turn["trace"]
             self.turns += 1
             self.model_calls += trace["model_calls"]
@@ -337,6 +355,8 @@ class Run:
             self.case.read()
         for beat in self.scenario.beats:
             await self.beat(*beat)
+        for i in known(self.case.s):
+            self.log.append(f"*Kept about the customer: {i['note']}*")
         self.check_state()
 
     def check_state(self) -> None:
@@ -361,7 +381,7 @@ class Run:
         guide = "\n\n".join(f"## {k}\n{v}" for k, v in GUIDE.items())
         state = json.dumps(events.view(self.case.s, 1, True), ensure_ascii=False)
         return (
-            f"Service guide:\n{guide}\n\nIt starts at Mon 21 Dec 2026 16:00. Tracking Otto can see "
+            f"Service guide:\n{guide}\n\nIt starts at {self.began}. Tracking Otto can see "
             f"at the start: {self.opening}\n\nFull record, with "
             f"Otto's private tool calls:\n"
             + "\n".join(self.record())
@@ -387,7 +407,7 @@ class Run:
 
 
 def rate(count: int, total: int) -> str:
-    return f"{count} of {total} ({count / total:.0%})"
+    return f"{count} of {total} ({count / total:.0%})" if total else "none run"
 
 
 def report(runs: list[Run], settings: AgentSettings, lost: list[str]) -> str:
@@ -476,6 +496,7 @@ async def main() -> None:
     parser.add_argument("--only", help="Run scenarios whose name contains this")
     parser.add_argument("--parallel", type=int, default=11)
     parser.add_argument("--seconds", type=int, default=200, help="Limit for one conversation")
+    parser.add_argument("--no-memory", action="store_true", help="As with OTTO_MEMORY=false")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     settings = AgentSettings()
@@ -500,7 +521,7 @@ async def main() -> None:
         timeout=60,
     ) as http:
         runs = [
-            Run(s, i + 1, http, anthropic)
+            Run(s, i + 1, http, anthropic, None if args.no_memory else cases.nothing_known())
             for i in range(args.repeat)
             for s in SCENARIOS
             if not args.only or args.only in s.name

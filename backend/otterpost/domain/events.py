@@ -20,9 +20,12 @@ from otterpost.domain.case import (
     describe,
     dt,
     end_follow_up,
+    end_memory,
     end_texts,
     failing,
     find,
+    given,
+    known,
     log,
     london,
     messages,
@@ -32,6 +35,7 @@ from otterpost.domain.case import (
     require,
     schedule,
     send,
+    set_depot,
     shown_status,
     wake,
 )
@@ -386,6 +390,10 @@ def give_up(s: Data) -> None:
 
 def customer_command(s: Data, b: Data) -> None:
     op = b.get("operation")
+    if op == "forget":
+        end_memory(s, b["id"], "deleted", "Customer")
+        log(s, "Deleted something Otto knew about them", "Customer")
+        return
     if op in ("accept", "decline"):
         o = find(s, "offers", b["id"], "offer")
         if op == "accept":
@@ -417,6 +425,13 @@ def customer_command(s: Data, b: Data) -> None:
 
 def staff_command(s: Data, b: Data, actor: str, name: str) -> None:
     op = str(b.get("operation"))
+    if op == "forget":
+        end_memory(s, b["id"], "withdrawn", name)
+        log(s, "Withdrew something Otto knew about this customer", name)
+        return
+    if op == "depot":
+        set_depot(s, b["at_depot"] or None, name)
+        return
     if op == "message":
         keeps = [find(s, "follow_ups", i, "follow-up") for i in b.get("keeps") or []]
         channel = b["channel"]
@@ -506,6 +521,12 @@ def answer(s: Data, b: Data, actor: str, name: str, request: int | None) -> None
     require(("start" in row) == ("end" in row), "Give both ends of the window.")
     require("start" not in row or dt(row["start"]) < dt(row["end"]), "Check the window.")
     s["answers"].append(row)
+    if b.get("at_depot"):
+        set_depot(s, b["at_depot"], name)
+    # For the overnight review. The parcel can move to another depot before then.
+    row["handled_by"] = s.get("knowledge", {}).get("depot")
+    if b.get("just_this_case"):
+        row["just_this_case"] = True
     note = f" · Private: {private}" if private else ""
     log(
         s,
@@ -537,6 +558,9 @@ def view(s: Data, revision: int, staff: bool) -> Data:
         "asked": shown_status(r) if r and raised_by_otto(r) else None,
         "answer": None,
     }
+    if "memory" in s:
+        keys = ("id", "at", "note", "parcel", "message")
+        result["known"] = [{k: i[k] for k in keys} for i in known(s)]
     if replies:
         keys = ("summary", "at", "depot", "start", "end")
         result["answer"] = {k: replies[-1][k] for k in keys if k in replies[-1]}
@@ -550,6 +574,9 @@ def view(s: Data, revision: int, staff: bool) -> Data:
             risk=s["risk"],
             channel=s["channel"],
         )
+        if "depot" in s.get("knowledge", {}):
+            k = given(s)
+            result["knowledge"] = {"depot": k["depot"], "facts": k["facts"]}
     return result
 
 

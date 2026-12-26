@@ -28,7 +28,7 @@ from anthropic import AsyncAnthropic
 from langsmith import aevaluate, tracing_context
 from langsmith.schemas import Example
 from langsmith.schemas import Run as Trace
-from live import CUSTOMER, JUDGE, Run, misleading, report
+from live import CUSTOMER, JUDGE, Run, cases, misleading, report
 from otterpost.agent.models import AgentSettings
 from otterpost.agent.otto import EVENTS, PROMPT
 from scenarios import SCENARIOS, Scenario
@@ -165,7 +165,12 @@ class Experiment:
             [tuple(b) for b in inputs["beats"]],
             inputs.get("parcel") or {},
         )
-        run = Run(scenario, self.count, self.http, self.anthropic)
+        # What a dispatcher had approved about the depot, for a conversation that needs it.
+        facts = [cases.approved(i + 1, **f) for i, f in enumerate(inputs.get("depot_facts") or [])]
+        depot = cases.depot(*facts, name=inputs.get("depot"))
+        run = Run(
+            scenario, self.count, self.http, self.anthropic, cases.nothing_known(), knowledge=depot
+        )
         # LangChain's tracer uploads even when the experiment is told not to.
         with tracing_context(enabled=False) if self.local else nullcontext():
             async with asyncio.timeout(self.seconds):

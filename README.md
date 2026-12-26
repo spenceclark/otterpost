@@ -18,7 +18,7 @@
 Customers bring Otto any problem with a parcel, in their own words, over hours or days. He looks into it, asks
 colleagues in Dispatch, makes promises he is held to, and writes every reply himself.
 
-[What Otto is](docs/otto.md) · [Live conversations and results](docs/evaluation/otto-2026-12-24/README.md) · [Record the story](docs/recording-investigation.md)
+[What Otto is](docs/otto.md) · [Live conversations and results](docs/evaluation/otto-2026-12-24/README.md) · [Record the story](docs/recording-investigation.md) · [What he remembers](docs/evaluation/otto-2026-12-26/memory-final.md)
 
 <p align="center">
   <a href="https://youtu.be/lltCNYKpUyc">

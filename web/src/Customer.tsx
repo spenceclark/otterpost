@@ -3,7 +3,7 @@ import { ArrowRight, BellRing, Clock3, PackageCheck, PackageSearch, Truck } from
 import head from "../../artwork/Otter head with tangerine cap-3.png";
 import otto from "../../artwork/Otter courier waving with a parcel-2.png";
 import { Composer } from "./Composer";
-import { FollowUps, Offer } from "./Support";
+import { FollowUps, KnownAbout, Offer } from "./Support";
 import { PhoneInbox, Receipt, smsOutcome } from "./Sms";
 import { delivery, laterDeliveryDay, stamp, time, type CaseView } from "./demo";
 
@@ -138,6 +138,7 @@ export function Customer(props: CaseView) {
           <p>No delay text is planned. You can leave a message about the entrance.</p>
         </section> :
         (!parcel.delivered_at || parcel.status) && <PromisePanel {...props} />}
+      <KnownAbout {...props} />
       {parcel.support && parcel.sms_mode === "simulated" ? <a className="phone-link" href="/phone" target="_blank" rel="noreferrer">Open simulated phone ↗</a> : <PhoneInbox {...props} />}
     </div>
     <Conversation {...props} />

@@ -11,7 +11,12 @@ CUSTOMER = "Jo Bloggs"
 
 
 class Case:
-    def __init__(self, **changes: Any):
+    def __init__(
+        self,
+        memory: dict[str, Any] | None = None,
+        knowledge: dict[str, Any] | None = None,
+        **changes: Any,
+    ):
         self.parcel: dict[str, Any] = {
             "reference": "OP-1",
             "clock_at": NOW,
@@ -34,6 +39,10 @@ class Case:
         self.facts: dict[str, Any] = {"can_assist": False, "finding": None, "slots": []}
         self.owner = "otto"
         self.s = initial()
+        if memory is not None:
+            self.s["memory"] = memory
+        if knowledge is not None:
+            self.s["knowledge"] = knowledge
         self.read()
 
     def read(self, **changes: Any) -> bool:
@@ -89,6 +98,44 @@ def follow_up(case: Case, check: str = "17:00", by: str = "17:30", **more: Any) 
         "channel": "web",
         **more,
     }
+
+
+def nothing_known() -> dict[str, Any]:
+    """A customer Otto has never saved anything about, with memory switched on."""
+    return {"last": 0, "removed": [], "items": []}
+
+
+def approved(number: int, fact: str, **more: Any) -> dict[str, Any]:
+    """A fact as the application loads it, with the parts that only Dispatch should see."""
+    return {
+        "number": number,
+        "depot": "Croydon",
+        "fact": fact,
+        "source": "Croydon depot",
+        "state": "approved",
+        "confirmed": "2026-12-21T09:00:00+00:00",
+        "check_at": "2027-01-18T09:00:00+00:00",
+        "reference": "OP-SOURCE",
+        "answer": 1,
+        "written_by": "Robin",
+        **more,
+    }
+
+
+def depot(*facts: dict[str, Any], name: str | None = "Croydon") -> dict[str, Any]:
+    """What the application loads for a parcel that this depot handles."""
+    return {"depot": name, "by": "Robin", "at": NOW, "facts": list(facts)}
+
+
+def carried(memory: dict[str, Any]) -> dict[str, Any]:
+    """What the application would load for this customer's next parcel."""
+    items = [dict(i) for i in memory["items"] if i["state"] == "active"]
+    return {"last": memory["last"], "removed": [], "items": items}
+
+
+def next_parcel(case: Case, reference: str = "OP-2", **changes: Any) -> Case:
+    """Another parcel for the same customer."""
+    return Case(carried(case.s["memory"]), reference=reference, **changes)
 
 
 def later(value: str, minutes: int) -> str:

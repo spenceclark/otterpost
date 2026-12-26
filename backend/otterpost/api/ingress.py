@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 from secrets import compare_digest
 from typing import Any
+from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request
 from psycopg.rows import dict_row
@@ -13,6 +14,7 @@ from otterpost.adapters.postgres import Connection
 from otterpost.adapters.spend import SpendLedger
 from otterpost.agent.models import AgentSettings
 from otterpost.agent.otto import run_turn
+from otterpost.agent.review import run_review
 from otterpost.hosting import database, secret, select_runtime_schema, validate_hosted
 
 
@@ -49,6 +51,12 @@ class Wake(BaseModel):
     notes: list[str] = []
 
 
+class Night(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    run: UUID
+    depots: list[dict[str, Any]]
+
+
 def authenticate(request: Request) -> None:
     given = request.headers.get("authorization", "")
     if not compare_digest(given.encode(), app.state.auth.encode()):
@@ -78,4 +86,16 @@ async def turn(request: Request):
         raise HTTPException(422, "Invalid case") from None
     return await run_turn(
         wake.case, wake.notes, settings=app.state.settings, ledger=app.state.ledger
+    )
+
+
+@app.post("/review")
+async def review(request: Request):
+    authenticate(request)
+    try:
+        night = Night.model_validate(await request.json())
+    except ValueError:
+        raise HTTPException(422, "Invalid review") from None
+    return await run_review(
+        night.run, night.depots, settings=app.state.settings, ledger=app.state.ledger
     )

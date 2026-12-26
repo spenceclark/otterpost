@@ -337,3 +337,47 @@ body:has(.handset) .account { margin: 0; min-height: 42px; font-size: .8rem }
 .work p { font-size: .9rem; overflow-wrap: anywhere }
 .work button, .work select { flex: 1 0 auto; max-width: 100%; padding: 10px }
 .work label { display: block }
+
+/* What Otto knows about a customer, on every parcel */
+.known > p { margin-top: 6px; color: var(--muted); font-size: .91rem }
+.known ul { list-style: none; margin: 10px 0 0; padding: 0 }
+.known li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line) }
+.known li div { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.known li small { display: block; margin-top: 3px; color: var(--muted) }
+.known button.secondary { flex: none; padding: 8px 12px; background: white; color: var(--teal); border: 1px solid #98bcb9 }
+.known button.secondary:hover:enabled { background: #e9f4ed }
+
+/* What Dispatch knows about a depot */
+.knowledge { grid-column: 2 / -1 }
+.knowledge > :first-child { margin-top: 0 }
+.knowledge h1 { display: flex; align-items: center; gap: 10px; font-size: 1.65rem; margin: 0 0 8px }
+.knowledge > section > p, .hint, .from { color: var(--muted); font-size: .91rem }
+.knowledge summary + * { margin-top: 12px }
+.knowledge .report select, .depot-choice select, .report select { display: block; width: 100%; margin-top: 7px; background: white; font-weight: 400 }
+.fact-card { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; overflow-wrap: anywhere }
+.fact-card .words { font-size: 1.08rem; font-weight: 650; margin: 2px 0 4px }
+.fact-card blockquote { margin: 12px 0; padding: 10px 14px; background: #edf6f2; border-radius: 10px; font-size: .93rem }
+.fact-card blockquote small, .fact-card > small, .given small { display: block; margin-top: 4px }
+.fact-card .choices { align-items: end; margin-top: 12px }
+.fact-card .choices label { font-size: .85rem }
+.fact-card .choices input { margin: 4px 0 0; padding: 8px 10px }
+.fact-card details { margin: 12px 0 }
+.fact-card button.link, .given button.link { background: none; color: var(--teal); padding: 0; margin: 0; font-size: .88rem }
+.from button.link { display: inline }
+.fact-card button.link:hover:enabled { background: none; color: #9e3900 }
+.fact-card button.secondary { background: white; color: var(--teal) }
+.fact-card button.secondary:hover:enabled { background: #e9f4ed }
+.flag { background: #ffebcf; color: #884009; border-radius: 6px; padding: 2px 8px; font-size: .8rem; font-weight: 650 }
+.flag.warn { background: #ffdcd3; color: #8c2208 }
+.fact-card blockquote strong { display: block; margin-bottom: 3px }
+.nights h2 { display: flex; align-items: center; gap: 9px }
+.nights ul { list-style: none; margin: 14px 0 0; padding: 0 }
+.nights li { display: grid; gap: 3px; border-top: 1px solid var(--line); padding: 10px 0; overflow-wrap: anywhere }
+.nights li.failed > span:first-of-type { color: #8c2208 }
+.nights button.link { background: none; color: var(--teal); padding: 0; margin: 0; font-size: .88rem }
+.given { margin-top: 14px; padding: 12px 16px; background: #edf6f2; border-radius: 12px; font-size: .93rem }
+.given strong { display: flex; align-items: center; gap: 7px }
+.given ul { margin: 6px 0; padding-left: 18px }
+.depot-choice fieldset { border: 0; margin: 14px 0 0; padding: 0 }
+.queue .screen { margin: 0 0 16px; border: 1px solid var(--line) }
+@media (max-width: 1030px) { .knowledge { grid-column: 1 / -1 } }

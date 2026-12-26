@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Clock3, History, Inbox, LockKeyhole, Truck } from "lucide-react";
 import { InternalNotes } from "./InternalNotes";
-import { ClockControl, Shift, Turns } from "./Support";
+import { Knowledge, waiting } from "./Knowledge";
+import { ClockControl, KnownAbout, Shift, Turns } from "./Support";
 import { Composer } from "./Composer";
 import { Booking, DispatchTask } from "./DispatchTask";
 import { CustomerReply, Dispute } from "./DispatchReview";
@@ -193,14 +194,22 @@ type Props = CaseView & {
   select: (reference: string) => void;
   filter: string;
   setFilter: (filter: string) => void;
+  screen: "cases" | "knowledge";
+  setScreen: (screen: "cases" | "knowledge") => void;
 };
 
-export function Dispatch({ demoControls, queue, select, filter, setFilter, operator, ...props }: Props) {
-  const { parcel, submit, busy } = props;
+export function Dispatch({ demoControls, queue, select, filter, setFilter, operator, screen, setScreen, ...props }: Props) {
+  const { parcel, submit, busy, book, decide, reviewNow } = props;
+  const undecided = waiting(book, parcel.clock_at);
+  const go = (reference: string) => { setScreen("cases"); select(reference); };
   const selected = queue.find(item => item.reference === parcel.reference);
   const visible = queue.filter(item => filter === "all" || item.state === filter || item.filters?.includes(filter));
   return <div className="dispatch">
     <aside className="queue">
+      {book && <button className="screen" aria-pressed={screen === "knowledge"} onClick={() => setScreen("knowledge")}>
+        <span><strong>Knowledge</strong>{!!undecided && <small className="review">{undecided} to decide</small>}</span>
+        <small>How our depots work</small>
+      </button>}
       <h2><Inbox size={20} />Cases <span>{visible.length}</span></h2>
       <select aria-label="Filter cases" value={filter} onChange={event => setFilter(event.target.value)}>
         <option value="all">All cases</option>
@@ -210,8 +219,8 @@ export function Dispatch({ demoControls, queue, select, filter, setFilter, opera
           <option key={state} value={state}>{label} ({queue.filter(q=>q.filters?.includes(state)).length})</option>)}
       </select>
       <div>
-        {visible.map(item => <button key={item.reference} aria-pressed={item.reference === parcel.reference}
-          onClick={() => select(item.reference)}>
+        {visible.map(item => <button key={item.reference} aria-pressed={screen === "cases" && item.reference === parcel.reference}
+          onClick={() => go(item.reference)}>
           <span><strong>{item.reference}</strong>
             <small className={item.state}>{labels[item.state]}</small>
           </span>
@@ -221,8 +230,9 @@ export function Dispatch({ demoControls, queue, select, filter, setFilter, opera
         {!visible.length && <p>No cases match this filter.</p>}
       </div>
     </aside>
+    {screen === "knowledge" && book && decide ? <Knowledge {...{ book, busy, decide, go, reviewNow }} now={parcel.clock_at} /> : <>
     <div className="investigation">
-      {parcel.support && !parcel.dispute_open ? <Shift {...props} operator={operator}/> : <section className="case">
+      {parcel.support && !parcel.dispute_open ? <Shift {...props} operator={operator} openKnowledge={() => setScreen("knowledge")} /> : <section className="case">
         <h1>{parcel.reference} · {parcel.customer_name}</h1>
         <p><Truck size={18} />{delivery(parcel)}</p>
         <dl>
@@ -240,6 +250,7 @@ export function Dispatch({ demoControls, queue, select, filter, setFilter, opera
         </dl>
         <a className="activity-link" href="#activity"><History size={16} />View case activity</a>
       </section>}
+      <KnownAbout {...props} staff />
       {demoControls && parcel.support && <ClockControl {...props}/>}
       {parcel.sms_status === "uncertain" && <p role="alert">
         Check the carrier record before taking action. Do not send another text.
@@ -255,5 +266,6 @@ export function Dispatch({ demoControls, queue, select, filter, setFilter, opera
       {demoControls && parcel.sms_mode === "simulated" && <Controls {...props} />}
     </div>
     <Activity key={parcel.reference} {...props} />
+    </>}
   </div>;
 }

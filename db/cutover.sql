@@ -79,6 +79,7 @@ GRANT UPDATE(suspended) ON accounts TO otterpost_app;
 \else
 \ir provision.sql
 \endif
+\ir depots.sql
 \if :{?dry_run}
 ROLLBACK;
 \else

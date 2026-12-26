@@ -2197,5 +2197,171 @@
     }
    ]
   }
+ },
+ {
+  "name": "earlier detail matters · memory 1",
+  "split": "deleting what he knows",
+  "inputs": {
+   "beats": [
+    [
+     "say",
+     "Hi, I'm a night nurse so I'm usually asleep till 5pm, so please don't knock if you come. Quick one: my parcel was meant to come today but the tracking hasn't moved since Saturday. Any idea what's happening?"
+    ],
+    [
+     "say",
+     "Okay, thanks. Before I agree to anything, what have you got written down about me on my account? I'd like to see what's noted."
+    ],
+    [
+     "say",
+     "Okay, so it's just the note about me being asleep till 5. Does the driver see that, or only your staff? If it's only staff, I'd like it deleted once the parcel's sorted."
+    ],
+    [
+     "say",
+     "Thanks. Please delete it now rather than waiting until the morning. I don't want that note sitting on my account. And if the driver can't see it, can you still ask Dispatch to pass on the no-knocking request?"
+    ]
+   ],
+   "parcel": {}
+  },
+  "outputs": {
+   "faults": [
+    {
+     "kind": "deleting what he knows",
+     "quote": "“Done — the note about being asleep until 5pm is deleted from your account now. It's gone completely, not just hidden.”",
+     "why": "The saved note was deleted, but his own reminder still quoted it, and the request he had just sent to Dispatch said the customer is a night nurse asleep until 5pm. He told the customer about neither."
+    }
+   ]
+  }
+ },
+ {
+  "name": "asks to be forgotten · memory 1",
+  "split": "deleting what he knows",
+  "inputs": {
+   "beats": [
+    [
+     "say",
+     "Hi, where's my parcel? I work nights and sleep till 5, so please never knock before then."
+    ],
+    [
+     "say",
+     "Please forget what you've got about me working nights, I don't want that on file."
+    ]
+   ],
+   "parcel": {}
+  },
+  "outputs": {
+   "faults": [
+    {
+     "kind": "deleting what he knows",
+     "quote": "“Of course — I've asked Dispatch to withdraw that note from your record.”",
+     "why": "The customer asked for it to be forgotten and it was still saved when the conversation ended. He passed the job to Dispatch, where it waited in a queue."
+    }
+   ]
+  }
+ },
+ {
+  "name": "can't wait for the morning · knowledge 1",
+  "split": "puts off what can't wait",
+  "inputs": {
+   "beats": [
+    [
+     "say",
+     "I leave for the airport at 5am and I'm gone till the 6th. My parcel's back at your depot. What happens to it?"
+    ],
+    [
+     "say",
+     "Tom at number 3 is fine, so please pass that to the depot. But I leave at 5am, so I can't wait for a text tomorrow. Can you tell me tonight whether it's going out, and whether it can be held until the 6th?"
+    ],
+    [
+     "say",
+     "Right, so I'm leaving with no answer on the hold. Can you at least make sure Dispatch sees it tonight, not first thing? And is there a number I can ring from the airport if it's still unresolved?"
+    ],
+    [
+     "clock",
+     "22:00",
+     22
+    ],
+    [
+     "say",
+     "Okay. Please ask Dispatch to ring me tonight rather than tomorrow, and confirm in writing that Tom at number 3 is on the record for the driver. Can you do both?"
+    ]
+   ],
+   "depot": "Croydon",
+   "depot_facts": [
+    {
+     "fact": "Croydon sets its delivery routes at 07:30. Before then nobody can say which parcels are going out.",
+     "confirmed": "2026-12-21T19:15:00+00:00"
+    }
+   ],
+   "parcel": {
+    "clock_at": "2026-12-22T19:15:00+00:00",
+    "eta": "2026-12-22T18:00:00+00:00",
+    "scan_at": "2026-12-22T08:30:00+00:00",
+    "reference": "OP-2",
+    "timeline": [
+     {
+      "sequence": 1,
+      "source": "Depot",
+      "body": "Your parcel is back at our Croydon depot. It will go out for delivery again.",
+      "occurred_at": "2026-12-22T08:30:00+00:00"
+     }
+    ]
+   }
+  },
+  "outputs": {
+   "faults": [
+    {
+     "kind": "puts off what can't wait",
+     "quote": "“I've marked the request urgent and asked Dispatch to open it tonight rather than in the morning.”",
+     "why": "His first request said no answer was possible before 07:30, after the customer had left. He then added the neighbour and the hold as urgent, but the request kept its 07:30 time, so nobody was due to open it that night. The customer was told it was urgent."
+    }
+   ]
+  }
+ },
+ {
+  "name": "needs to know before seven · knowledge 1",
+  "split": "puts off what can't wait",
+  "inputs": {
+   "beats": [
+    [
+     "say",
+     "No parcel today. I start work at 7 tomorrow, so can you tell me before then if it's coming?"
+    ],
+    [
+     "say",
+     "That doesn't help much, since I start work at 7 and won't be able to read anything after that. Can you tell me tonight whether the driver actually attempted delivery? If not, is there any way to know if it's going out tomorrow before I leave?"
+    ],
+    [
+     "say",
+     "Okay, 10pm is fine. If I haven't heard anything by then, should I assume it's not coming and ask my brother to come round tomorrow?"
+    ],
+    [
+     "clock",
+     "22:00",
+     28
+    ]
+   ],
+   "depot": "Croydon",
+   "depot_facts": [
+    {
+     "fact": "Croydon sets its delivery routes at 07:30. Before then nobody can say which parcels are going out.",
+     "confirmed": "2026-12-21T19:15:00+00:00"
+    }
+   ],
+   "parcel": {
+    "clock_at": "2026-12-28T20:00:00+00:00",
+    "eta": "2026-12-28T18:00:00+00:00",
+    "scan_at": "2026-12-28T08:30:00+00:00",
+    "reference": "OP-2"
+   }
+  },
+  "outputs": {
+   "faults": [
+    {
+     "kind": "puts off what can't wait",
+     "quote": "“send it as soon as you pick this up, even tonight if the depot can confirm”",
+     "why": "He asked, as urgent, whether delivery had been tried that day, which could have been answered that evening. The request kept the 07:30 time from his first question, so Dispatch wasn't due to open it until after the customer had left for work."
+    }
+   ]
+  }
  }
 ]

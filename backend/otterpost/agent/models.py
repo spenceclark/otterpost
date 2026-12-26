@@ -4,7 +4,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Sequence
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -22,6 +22,21 @@ from otterpost.domain.case import Data, active, dt, messages, reply_channel
 DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 # USD per million tokens. The same ceilings drive routing and reservations.
 MAX_PRICE = {"prompt": 1, "completion": 4, "request": 0}
+
+
+def ceiling(messages: Sequence[BaseMessage | None], output_tokens: int) -> Decimal:
+    """The most a request can cost: one token per byte, plus the tool schemas and chat template."""
+    size = 16_000 + sum(len(m.model_dump_json().encode()) for m in messages if m is not None)
+    return Decimal(size * MAX_PRICE["prompt"] + output_tokens * MAX_PRICE["completion"]) / 1_000_000
+
+
+def reported_cost(message: AIMessage) -> Decimal | None:
+    """ChatOpenRouter places the total USD charge beside its usage metadata."""
+    try:
+        amount = Decimal(str(message.response_metadata.get("cost")))
+    except InvalidOperation:
+        return None
+    return amount if amount.is_finite() and amount >= 0 else None
 
 
 class AgentSettings(BaseSettings):

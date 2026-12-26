@@ -15,13 +15,14 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 from otterpost.adapters.twilio import present
-from otterpost.api import queues
+from otterpost.api import knowledge, memory, queues, review
 from otterpost.api.vendor import Facts, Unreachable, Vendor
 from otterpost.domain import events
 from otterpost.domain.case import (
     Data,
     Refused,
     dt,
+    given,
     initial,
     log,
     projection,
@@ -42,11 +43,15 @@ FAULTS = (HTTPException, httpx.HTTPError, ValueError, KeyError, TypeError, Attri
 
 
 async def lookup(db: Any, workspace: Any, ref: str) -> Data | None:
-    """Lock a case and read it with whatever is waiting in its inbox."""
+    """Lock a case and read it with its inbox, what is known about its customer, and its depot."""
     sql = "SELECT * FROM otto_cases WHERE workspace_id=%s AND reference=%s FOR UPDATE"
     row = await (await db.execute(sql, (workspace, ref))).fetchone()
     if row:
         row["inbox"], row["document"]["reasons"] = await queues.waiting(db, workspace, ref)
+        if memory.enabled():
+            row["document"]["memory"] = await memory.load(db, row)
+        if knowledge.enabled():
+            row["document"]["knowledge"] = await knowledge.load(db, row)
     return row
 
 
@@ -60,13 +65,14 @@ async def belonging(db: Any, customer: Any) -> list[Data]:
 
 
 def stored(s: Data) -> Jsonb:
-    return Jsonb({k: v for k, v in s.items() if k != "reasons"})
+    return Jsonb({k: v for k, v in s.items() if k not in ("reasons", "memory", "knowledge")})
 
 
 async def save(
     db: Any, row: Data, s: Data, closed: str = "dropped", turn: str | None = None
 ) -> None:
-    """Keep the case, its inbox and its outbox together. `closed` says how finished wake-ups ended.
+    """Keep the case, its inbox, its outbox, its depot and the customer's memory together. `closed`
+    says how finished wake-ups ended.
 
     A new reason to wake Otto interrupts any turn in progress, so he thinks again with it in view.
     """
@@ -84,8 +90,14 @@ async def save(
         row["failures"] = 0
         await queues.receive(db, row, s, closed, turn)
     await queues.post(db, row, s, turn)
+    await memory.store(db, row, s)
+    await knowledge.store(db, row, s)
     row["revision"] += 1
     row["document"] = s
+
+
+def advised(s: Data) -> Data | None:
+    return given(s) if "knowledge" in s else None
 
 
 async def record(db: Any, row: Data, turn: Data, outcome: str) -> None:
@@ -409,8 +421,11 @@ async def think(state: Any, row: Data, lease: UUID) -> None:
                         s["reasons"] != before["reasons"]
                         or s["owner"] != "otto"
                         or bool(s.get("unreachable")) != bool(before.get("unreachable"))
+                        or s.get("memory") != before.get("memory")
+                        or advised(s) != advised(before)
                     ):
-                        # Something new happened while he was thinking. Start again with it in view.
+                        # Something new happened while he was thinking, or something he was given has
+                        # been removed. Start again with it in view.
                         outcome = "superseded"
                     else:
                         replay(s, turn["calls"])
@@ -603,6 +618,10 @@ async def loop(state: Any) -> None:
                     except FAULTS as exc:
                         # Raw supplier responses and case documents stay out of the log.
                         logger.warning("Case deferred (%s)", type(exc).__name__)
+                try:
+                    await review.tick(state, {row["workspace_id"] for row in rows})
+                except Exception:
+                    logger.exception("Review deferred")
             except Exception:
                 logger.exception("Sweep unavailable")
             await asyncio.sleep(0.6)

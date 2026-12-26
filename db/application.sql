@@ -133,7 +133,84 @@ CREATE TABLE otto_outbox (
 CREATE INDEX outbox_due ON otto_outbox(written_at) WHERE status IN ('waiting','sending');
 INSERT INTO migrations(version) VALUES(7);
 \endif
+-- What Otto knows about a customer across their parcels. Only an item in use keeps its words. The
+-- row stays afterwards, so its number is never used again and Otto can't save it back from the
+-- same message. There is no link to a case, because it outlasts the parcel it came from.
+SELECT NOT EXISTS(SELECT FROM migrations WHERE version=8) AS customer_memory \gset
+\if :customer_memory
+CREATE TABLE customer_memory (
+ workspace_id uuid NOT NULL, customer_id uuid NOT NULL, number int NOT NULL,
+ reference text NOT NULL, message int NOT NULL, note text,
+ state text NOT NULL DEFAULT 'active' CHECK(state IN ('active','replaced','deleted','withdrawn')),
+ clock_at timestamptz NOT NULL, saved_at timestamptz NOT NULL DEFAULT now(),
+ ended_clock_at timestamptz, ended_at timestamptz, ended_by text,
+ PRIMARY KEY(workspace_id,customer_id,number),
+ CHECK((state='active')=(note IS NOT NULL)), CHECK((state='active')=(ended_at IS NULL))
+);
+INSERT INTO migrations(version) VALUES(8);
+\endif
+-- How a depot works, and which depot handles each parcel. Logistics doesn't say. Every wording of a
+-- fact is its own row, so what was approved can always be read back. Dates are the workspace's clock.
+-- `reference` and `answer` point at the answer it came from. Only Dispatch ever sees those.
+SELECT NOT EXISTS(SELECT FROM migrations WHERE version=9) AS business_facts \gset
+\if :business_facts
+CREATE TABLE depots (name text PRIMARY KEY);
+INSERT INTO depots VALUES ('Bristol'),('Bromley'),('Croydon'),('Dartford'),('Exeter'),('Hull'),
+ ('Inverness'),('Leeds'),('Norwich');
+CREATE TABLE parcel_depots (
+ workspace_id uuid NOT NULL, reference text NOT NULL, depot text REFERENCES depots,
+ set_by text NOT NULL, clock_at timestamptz NOT NULL, PRIMARY KEY(workspace_id,reference)
+);
+CREATE TABLE business_facts (
+ workspace_id uuid NOT NULL, number int NOT NULL, request_id uuid UNIQUE NOT NULL,
+ depot text NOT NULL REFERENCES depots, fact text NOT NULL, source text NOT NULL,
+ reference text, answer int, replaces int,
+ state text NOT NULL CHECK(state IN ('draft','approved','rejected','withdrawn','replaced')),
+ first_seen timestamptz NOT NULL, confirmed timestamptz NOT NULL, check_at timestamptz,
+ written_by text NOT NULL, written timestamptz NOT NULL, approved_by text, approved timestamptz,
+ ended_by text, ended timestamptz, revision int NOT NULL DEFAULT 1,
+ PRIMARY KEY(workspace_id,number),
+ CHECK((reference IS NULL)=(answer IS NULL)), CHECK((approved IS NULL)=(approved_by IS NULL)),
+ CHECK(state<>'approved' OR (approved IS NOT NULL AND check_at IS NOT NULL)),
+ CHECK((state IN ('draft','approved'))=(ended IS NULL)), CHECK((ended IS NULL)=(ended_by IS NULL))
+);
+CREATE INDEX facts_in_use ON business_facts(workspace_id,depot) WHERE state='approved';
+INSERT INTO migrations(version) VALUES(9);
+\endif
+-- The overnight review. `answers_read` is how far it has got: an answer is in there once, saved with
+-- whatever came of it. `fact_evidence` is what an answer had to do with a fact, for people to weigh.
+SELECT NOT EXISTS(SELECT FROM migrations WHERE version=10) AS overnight_review \gset
+\if :overnight_review
+CREATE TABLE review_runs (
+ id uuid PRIMARY KEY, position bigint GENERATED ALWAYS AS IDENTITY, workspace_id uuid NOT NULL,
+ night timestamptz, asked_by text, clock_at timestamptz NOT NULL,
+ state text NOT NULL DEFAULT 'waiting' CHECK(state IN ('waiting','running','done','failed')),
+ attempts int NOT NULL DEFAULT 0, lease uuid, lease_until timestamptz, retry_at timestamptz,
+ answers int NOT NULL DEFAULT 0, found jsonb NOT NULL DEFAULT '[]', left_out jsonb NOT NULL DEFAULT '[]',
+ model text, cost_usd numeric NOT NULL DEFAULT 0, seconds numeric NOT NULL DEFAULT 0, error text,
+ created_at timestamptz NOT NULL DEFAULT now(), revision int NOT NULL DEFAULT 1,
+ UNIQUE(workspace_id,night), CHECK((night IS NULL)<>(asked_by IS NULL))
+);
+CREATE UNIQUE INDEX one_review_at_a_time ON review_runs(workspace_id) WHERE state IN ('waiting','running');
+CREATE TABLE answers_read (
+ workspace_id uuid NOT NULL, reference text NOT NULL, answer int NOT NULL,
+ run uuid NOT NULL REFERENCES review_runs, PRIMARY KEY(workspace_id,reference,answer)
+);
+CREATE TABLE fact_evidence (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, workspace_id uuid NOT NULL, number int NOT NULL,
+ kind text NOT NULL CHECK(kind IN ('source','supports','contradicts','again')),
+ reference text NOT NULL, answer int NOT NULL, draft int, run uuid NOT NULL REFERENCES review_runs,
+ clock_at timestamptz NOT NULL, settled_by text,
+ FOREIGN KEY(workspace_id,number) REFERENCES business_facts, FOREIGN KEY(workspace_id,draft) REFERENCES business_facts
+);
+INSERT INTO migrations(version) VALUES(10);
+\endif
 GRANT USAGE ON SCHEMA application TO portal_app;
 GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA application TO portal_app;
 GRANT DELETE ON commands,sessions TO portal_app;
-REVOKE INSERT,UPDATE ON migrations FROM portal_app;
+REVOKE INSERT,UPDATE ON migrations,depots FROM portal_app;
+-- The application can move a fact on, but can't reword one or change where it came from.
+REVOKE UPDATE ON business_facts FROM portal_app;
+GRANT UPDATE(state,confirmed,check_at,approved_by,approved,ended_by,ended,revision) ON business_facts TO portal_app;
+REVOKE UPDATE ON answers_read,fact_evidence FROM portal_app;
+GRANT UPDATE(settled_by) ON fact_evidence TO portal_app;

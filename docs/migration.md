@@ -9,7 +9,7 @@ Starting the stack runs the owner job, [bootstrap.sql](../db/bootstrap.sql). It 
 | Schema | Current version | Notes |
 | --- | --- | --- |
 | `otterpost` (Logistics) | 12 | Frozen, on Logistics 12 and 12.1 alike |
-| `application` | 7 | 5 adds Otto's cases, receipts and turns. 6 adds real texts. 7 adds the inbox and outbox. [Source](../db/application.sql) |
+| `application` | 10 | 5 adds Otto's cases, receipts and turns. 6 adds real texts. 7 adds the inbox and outbox. 8 adds what is known about a customer. 9 adds depots and the facts about them. 10 adds the overnight review. [Source](../db/application.sql) |
 | `otto` | 4 | The spend ledger is the part still in use. [Source](../db/otto.sql) |
 
 Versions 1 to 4 of `application`, and most of `otto`, held the pilot. **Its tables stay so an old database keeps its history, but nothing reads them.** Pilot conversations, notes and promises don't move to the new Otto. Before upgrading a database that has any open, have Dispatch take those cases over.

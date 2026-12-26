@@ -9,7 +9,7 @@ import time
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -39,8 +39,18 @@ from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.runtime import Runtime
 
 from otterpost.adapters.spend import SpendLedger
-from otterpost.agent.models import MAX_PRICE, AgentSettings, build_model
-from otterpost.domain.case import FINAL, TOOLS, Data, Refused, brief, execute
+from otterpost.agent.models import AgentSettings, build_model, ceiling, reported_cost
+from otterpost.domain.case import (
+    FINAL,
+    TOOLS,
+    Data,
+    Refused,
+    brief,
+    execute,
+    given,
+    known,
+    tools_open,
+)
 
 PROMPT = """\
 You are Otto, the AI support agent at OtterPost, a UK parcel delivery company. You look after one \
@@ -98,7 +108,6 @@ Skills are notes on doing parts of this job well. The ones for what has just hap
 These others are optional. You already know how to do the work, so most turns need none. Open one with read_file if you want help with that part:
 
 {skills_list}{skills_locations}{skills_load_warnings}"""
-ALLOWED = {*TOOLS, "read_file"}
 MODEL_CALLS = 10
 TOOL_CALLS = 24
 ASKS = 3  # The model sometimes ends a step without using a tool. Ask again before failing the turn.
@@ -200,16 +209,7 @@ def tools_for(turn: Turn) -> list[BaseTool]:
             args_schema=shown_schema(schema.model_json_schema()),
         )
 
-    return [make(name) for name in TOOLS]
-
-
-def reported_cost(message: AIMessage) -> Decimal | None:
-    """ChatOpenRouter places the total USD charge beside its usage metadata."""
-    try:
-        amount = Decimal(str(message.response_metadata.get("cost")))
-    except InvalidOperation:
-        return None
-    return amount if amount.is_finite() and amount >= 0 else None
+    return [make(name) for name in tools_open(turn.case)]
 
 
 class Loop(AgentMiddleware[AgentState, None]):
@@ -219,6 +219,7 @@ class Loop(AgentMiddleware[AgentState, None]):
         self.turn = turn
         self.ledger = ledger
         self.output_tokens = output_tokens
+        self.allowed = {*tools_open(turn.case), "read_file"}
         self.queue: list[str] = []
         self.moved = asyncio.Condition()
 
@@ -234,8 +235,8 @@ class Loop(AgentMiddleware[AgentState, None]):
         request: ModelRequest[None],
         handler: Callable[[ModelRequest[None]], Awaitable[ModelResponse[Any]]],
     ) -> ModelResponse[Any]:
-        tools = [t for t in request.tools if isinstance(t, BaseTool) and t.name in ALLOWED]
-        if len(tools) != len(ALLOWED):
+        tools = [t for t in request.tools if isinstance(t, BaseTool) and t.name in self.allowed]
+        if len(tools) != len(self.allowed):
             raise TurnFailed("Unexpected tool registry")
         bounded = request.override(tools=[*tools], tool_choice="required")
         for _ in range(ASKS):
@@ -247,7 +248,7 @@ class Loop(AgentMiddleware[AgentState, None]):
             raise TurnFailed("The model did not use a tool")
         # When several tools are called together, the reply goes last so it follows the others' results.
         ordered = sorted(message.tool_calls, key=lambda c: c["name"] in FINAL)
-        self.queue = [str(c["id"]) for c in ordered if c["name"] in ALLOWED]
+        self.queue = [str(c["id"]) for c in ordered if c["name"] in self.allowed]
         return ModelResponse(
             result=[message.model_copy(update={"tool_calls": ordered, "content": ""})]
         )
@@ -280,16 +281,9 @@ class Loop(AgentMiddleware[AgentState, None]):
     ) -> AIMessage:
         reservation = None
         if self.ledger:
-            # At most one token per byte, plus the tool schemas and chat template.
-            size = 16_000 + sum(
-                len(m.model_dump_json().encode())
-                for m in [bounded.system_message, *bounded.messages]
-                if m is not None
-            )
             reservation = await self.ledger.reserve(
                 self.turn.id,
-                Decimal(size * MAX_PRICE["prompt"] + self.output_tokens * MAX_PRICE["completion"])
-                / 1_000_000,
+                ceiling([bounded.system_message, *bounded.messages], self.output_tokens),
             )
         # A cancelled or failed request keeps its reservation, because it may still be charged.
         response = await handler(bounded)
@@ -331,6 +325,16 @@ class Skills(SkillsMiddleware):
 def skills_for(case: Data) -> list[str]:
     """Chosen by the kind of event alone, never by what anyone wrote or the state of the parcel."""
     return list(dict.fromkeys(EVENTS[r["kind"]] for r in case["reasons"] if r["kind"] in EVENTS))
+
+
+def advice(case: Data) -> Data:
+    """Which facts about the depot he had. Being given one isn't proof that he used it."""
+    if "knowledge" not in case:
+        return {}
+    k = given(case)
+    if "facts" in k:
+        k = {"given": [f["number"] for f in k["facts"]], "left_out": k["left_out"]}
+    return {"knowledge": k}
 
 
 def opening(case: Data, notes: list[str] | None) -> BaseMessage:
@@ -400,6 +404,10 @@ async def run_turn(
         "trace": {
             "woken_by": [r["detail"] for r in case["reasons"]],
             "skills_given": skills,
+            **(
+                {"known_about_customer": [i["id"] for i in known(case)]} if "memory" in case else {}
+            ),
+            **advice(case),
             "steps": turn.steps,
             "model": settings.model_id if settings.model_provider == "openrouter" else "scripted",
             "model_calls": turn.model_calls,

@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Clock3 } from "lucide-react";
 import logo from "../../artwork/OtterPost horizontal logo lockup-4.png";
 
-import { type Action, type CaseView, type Session, ApiError, current, logout, save, dispatch, send, stamp, operate } from "./demo";
+import { type Action, type Book, type CaseView, type Session, ApiError, current, decide, logout, readBook, reviewNow, save, dispatch, send, stamp, operate } from "./demo";
 import { SignIn } from "./SignIn";
 import { Customer } from "./Customer";
 import { Dispatch } from "./Dispatch";
@@ -12,12 +12,23 @@ import { useParcel } from "./useParcel";
 import "./style.css";
 
 type Props = { session: Session; reference: string; select: (reference: string) => void;
-  filter: string; setFilter: (value: string) => void };
+  filter: string; setFilter: (value: string) => void;
+  screen: "cases" | "knowledge"; setScreen: (value: "cases" | "knowledge") => void };
 
-function Workspace({ session, reference, select, filter, setFilter }: Props) {
+function Workspace({ session, reference, select, filter, setFilter, screen, setScreen }: Props) {
   const { parcel, queue, unavailable, offline, refreshing, refresh } = useParcel(reference);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [book, setBook] = useState<Book>();
+  // Every change to a case or a fact brings a new parcel reading, so the facts are read with it.
+  useEffect(() => {
+    if (!dispatch || !parcel?.support) return;
+    let latest = true;
+    readBook().then(next => { if (latest) setBook(next); }).catch((err: unknown) => {
+      if (latest && err instanceof ApiError && err.status === 404) setBook(undefined);
+    });
+    return () => { latest = false; };
+  }, [parcel]);
   const retry = useRef<{ action: Action; version: number; id: string } | null>(null);
 
   const pending = useRef<{ fingerprint: string; id: string } | null>(null);
@@ -61,6 +72,16 @@ function Workspace({ session, reference, select, filter, setFilter }: Props) {
       return accepted;
     },
     submit: input => submit(() => save(session, reference, input)),
+    book,
+    reviewNow: session.demo_controls ? () => void submit(() => reviewNow(session)) : undefined,
+    decide: async (operation, args) => {
+      const fingerprint = JSON.stringify([operation, args]);
+      const id = pending.current?.fingerprint === fingerprint ? pending.current.id : crypto.randomUUID();
+      pending.current = { fingerprint, id };
+      const accepted = await submit(() => decide(session, { request_id: id, operation, ...args }));
+      if (accepted) pending.current = null;
+      return accepted;
+    },
   };
 
   return <>
@@ -78,7 +99,7 @@ function Workspace({ session, reference, select, filter, setFilter }: Props) {
       </div>
       {!dispatch && props.parcel.sms_clarification &&
         <SmsPicker {...props} references={session.references} select={select} />}
-      {dispatch ? <Dispatch {...props} operator={session.display_name} demoControls={session.demo_controls === true} queue={queue} select={select} filter={filter} setFilter={setFilter} /> :
+      {dispatch ? <Dispatch {...props} operator={session.display_name} demoControls={session.demo_controls === true} queue={queue} {...{ select, filter, setFilter, screen, setScreen }} /> :
         <Customer {...props} />}
     </>}
   </>;
@@ -87,6 +108,7 @@ function Workspace({ session, reference, select, filter, setFilter }: Props) {
 function App() {
   const [session, setSession] = useState<Session | null>();
   const [filter, setFilter] = useState("all");
+  const [screen, setScreen] = useState<"cases" | "knowledge">("cases");
   const [reference, setReference] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
@@ -130,7 +152,7 @@ function App() {
       {session && !rightRole && <p>Signed in as {session.display_name}. Sign out to switch accounts.</p>}
       {session && rightRole && <>
         {reference ? <Workspace select={setReference} session={session} reference={reference} key={reference}
-          filter={filter} setFilter={setFilter} /> :
+          {...{ filter, setFilter, screen, setScreen }} /> :
           <p>No parcels to show.</p>}
       </>}
     </main>

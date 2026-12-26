@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from cases import Case, follow_up
+from cases import Case, follow_up, nothing_known
 from otterpost.domain import events
 from otterpost.domain.case import (
     TOOLS,
@@ -232,7 +232,7 @@ def test_customer_can_change_and_cancel():
 
 
 def test_takeover_refuses_every_write_and_drops_unsent_work():
-    case = Case()
+    case = Case(nothing_known())
     case.says("hi")
     case.does(("offer_follow_up", follow_up(case)), REPLY)
     case.owner = "operator"

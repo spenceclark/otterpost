@@ -12,5 +12,6 @@ VALUES (:'workspace','20000000-0000-4000-8000-000000000004','terri','Terri Walsh
 UPDATE workspaces SET clock_at='2026-12-21 19:15+00' WHERE id=:'workspace';
 UPDATE shipments SET reference='OP-1082',eta='2026-12-21 20:00+00',scan_at='2026-12-21 14:00+00'
 WHERE workspace_id=:'workspace' AND reference='OP-1047';
+\ir depots.sql
 COMMIT;
 \endif

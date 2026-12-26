@@ -88,6 +88,8 @@ services:
       VENDOR_URL: http://backend:8080
       WORKER_URL: http://otto:8000
       OTTO_ENABLED: ${OTTO_ENABLED:-false}
+      OTTO_MEMORY: ${OTTO_MEMORY:-true}
+      OTTO_KNOWLEDGE: ${OTTO_KNOWLEDGE:-true}
       MODEL_PROVIDER: ${MODEL_PROVIDER:-scripted}
       DEMO_CONTROLS: "true"
       OTTERPOST_E2E: ${OTTERPOST_E2E:-0}

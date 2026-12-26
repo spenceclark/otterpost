@@ -5,6 +5,12 @@ TRUNCATE application.approvals;
 DELETE FROM otto.private_checks WHERE workspace_id='10000000-0000-4000-8000-000000000001';
 DELETE FROM otto.case_notes WHERE workspace_id='10000000-0000-4000-8000-000000000001';
 DELETE FROM application.otto_cases WHERE workspace_id='10000000-0000-4000-8000-000000000001';
+DELETE FROM application.customer_memory WHERE workspace_id='10000000-0000-4000-8000-000000000001';
+DELETE FROM application.fact_evidence WHERE workspace_id='10000000-0000-4000-8000-000000000001';
+DELETE FROM application.answers_read WHERE workspace_id='10000000-0000-4000-8000-000000000001';
+DELETE FROM application.review_runs WHERE workspace_id='10000000-0000-4000-8000-000000000001';
+DELETE FROM application.business_facts WHERE workspace_id='10000000-0000-4000-8000-000000000001';
+DELETE FROM application.parcel_depots WHERE workspace_id='10000000-0000-4000-8000-000000000001';
 -- Keep real opt-outs, spend and SIDs. A waiting reply belongs to the take that is ending.
 UPDATE application.text_inbound SET body=NULL WHERE body IS NOT NULL;
 TRUNCATE application.sessions, application.relay, application.commands, application.activity, application.ratings;
@@ -37,6 +43,7 @@ DELETE FROM otterpost.cases WHERE workspace_id = '10000000-0000-4000-8000-000000
 DELETE FROM otterpost.workspaces WHERE id = '10000000-0000-4000-8000-000000000001';
 \ir seed.sql
 \ir provision.sql
+\ir depots.sql
 \if :enabled
 UPDATE cases SET owner=:'principal' WHERE workspace_id='10000000-0000-4000-8000-000000000001';
 \endif

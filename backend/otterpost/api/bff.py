@@ -23,7 +23,7 @@ from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
 
 from otterpost.adapters.twilio import OPT_OUT, from_environment
-from otterpost.api import cases, texts
+from otterpost.api import cases, knowledge, review, texts
 from otterpost.api.intake import router
 from otterpost.api.portal import healthy, queue_item, snapshot
 from otterpost.api.vendor import Vendor, reference_path
@@ -168,7 +168,7 @@ async def live():
 async def ready():
     state = app.state
     async with state.pool.connection() as db:
-        if not await (await db.execute("SELECT 1 FROM migrations WHERE version=7")).fetchone():
+        if not await (await db.execute("SELECT 1 FROM migrations WHERE version=10")).fetchone():
             raise HTTPException(503)
     # Restarting this application can't bring Logistics back, and it has promises to keep meanwhile.
     if not state.outage and not (await state.vendor.get("/health/ready")).is_success:
@@ -328,7 +328,48 @@ async def turns(request: Request, reference: str):
     """Every step Otto took, for people. Dispatch only."""
     client, user = await session(request, "operator")
     await client.request(reference_path(reference))
-    return await cases.turns(app.state, user["workspace_id"], reference)
+    rows = await cases.turns(app.state, user["workspace_id"], reference)
+    if knowledge.enabled():
+        said = await knowledge.words(app.state, user)
+        for row in rows:
+            numbers = row["trace"].get("knowledge", {}).get("given", [])
+            row["facts"] = [{"number": n, "fact": said.get(n)} for n in numbers]
+    return rows
+
+
+def knows() -> None:
+    if not app.state.enabled or not knowledge.enabled():
+        raise HTTPException(404)
+
+
+@app.get("/api/dispatch/knowledge")
+async def facts(request: Request):
+    _, user = await session(request, "operator")
+    knows()
+    book = await knowledge.listing(app.state, user)
+    return {**book, "review": await review.history(app.state, user)}
+
+
+@app.post("/api/dispatch/knowledge")
+async def fact(request: Request, body: dict[str, Any]):
+    client, user = await session(request, "operator")
+    knows()
+    validate(body, "request_id operation number depot fact source reference answer check_at")
+    # Logistics decides whether this account may still act, and whose name goes on the decision.
+    name = (await client.request("/api/v1/identity"))["actor"]["name"]
+    return await knowledge.command(app.state, user, body, name)
+
+
+@app.post("/api/demo/review", status_code=202)
+async def review_now(request: Request, body: dict[str, Any]):
+    """Ask for tonight's review now. The loop runs it, because this request holds the gate."""
+    client, user = await session(request, "operator")
+    knows()
+    validate(body, "request_id")
+    if os.getenv("DEMO_CONTROLS") != "true":
+        raise HTTPException(404)
+    name = (await client.request("/api/v1/identity"))["actor"]["name"]
+    return await review.ask(app.state, user, body["request_id"], name)
 
 
 async def refresh(client: Vendor, user: dict[str, Any], references: list[str]) -> None:
@@ -411,7 +452,7 @@ async def case_command(request: Request, reference: str, body: dict[str, Any]):
     validate(
         body,
         "request_id revision operation id request_revision title details reason channel body keeps "
-        "check_at depot summary private verified start end review",
+        "check_at depot summary private verified start end review at_depot just_this_case",
     )
     await snapshot(app.state, client, reference, user)
     return await cases.command(app.state, client, user, reference, body)
@@ -543,9 +584,18 @@ async def stream(request: Request):
             async with app.state.pool.connection() as db:
                 row = await (
                     await db.execute(
-                        """SELECT coalesce(sum(revision),0)::bigint AS head FROM otto_cases
-                      WHERE workspace_id=%s AND (%s OR customer_id=%s)""",
-                        (user["workspace_id"], user["role"] == "operator", user["account_id"]),
+                        """SELECT (coalesce(sum(revision),0) + CASE WHEN %(staff)s THEN
+                        (SELECT coalesce(sum(f.revision),0) FROM business_facts f
+                          WHERE f.workspace_id=%(workspace)s) +
+                        (SELECT coalesce(sum(r.revision),0) FROM review_runs r
+                          WHERE r.workspace_id=%(workspace)s) ELSE 0 END)::bigint AS head
+                      FROM otto_cases WHERE workspace_id=%(workspace)s
+                      AND (%(staff)s OR customer_id=%(me)s)""",
+                        {
+                            "workspace": user["workspace_id"],
+                            "staff": user["role"] == "operator",
+                            "me": user["account_id"],
+                        },
                     )
                 ).fetchone()
             local = row["head"]

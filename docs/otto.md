@@ -18,6 +18,8 @@ He does the job a good dispatcher would do, with a dispatcher's judgement.
 4. **The same model, in the same context, writes the reply** or decides to stay quiet.
 5. The application commits the effects and the message together, along with what woke him and any text to send. See [the inbox and the outbox](runbook.md#inbox-and-outbox).
 
+The [overnight review](otterpost-memory.md#the-overnight-review) isn't part of Otto. It is one model call with its own prompt and a form to fill in, and it has no tools.
+
 The model that did the work writes the words because it knows why they matter. There is one agent loop, built with Deep Agents in [otto.py](../backend/otterpost/agent/otto.py).
 
 ## Guardrail or rail
@@ -37,9 +39,12 @@ The guardrails are:
 - **Ownership.** Once a person takes over, Otto's writes are refused.
 - **Promises.** A follow-up has a future time and a usable channel, and is saved in the same transaction as the reply from that turn. At most three are open at once. The application tracks the deadline without the model. A promise that is due has to be kept, moved or cancelled before the turn ends, and the customer has to be told when one is dropped.
 - **Real texts.** Only the one allow-listed phone, and only after this customer agreed to texts on that phone. Consent, STOP and the daily limit are read again just before sending. Each text is sent once at most, even when the outcome is unknown. He is told when one doesn't arrive, and after two failures in a row he has to use the website until the phone is heard from.
-- **Requests to Dispatch.** When the answer can't be known yet, Otto can say from when, at most 14 days ahead. Dispatch's deadline runs from then, and the application still wakes him if it passes. Asking for a person, or anything on the request that isn't from him, brings it back to now.
+- **Requests to Dispatch.** When the answer can't be known yet, Otto can say from when, at most 14 days ahead. Dispatch's deadline runs from then, and the application still wakes him if it passes. Adding something urgent without a time, asking for a person, or anything on the request that isn't from him, brings it back to now.
+- **What he knows about a customer.** It is read and saved only for the customer whose case this is. He cites a message of theirs on this parcel to save or delete something. Once the customer or Dispatch has removed an item, or he has deleted it for them, nothing more can be saved from the message it came from. Each is at most 300 characters, and at most 20 are kept at once. It never counts as agreement to anything.
+- **What he knows about a depot.** A fact reaches him only after a person approves it, only on parcels that depot handles, and never past the date it has to be checked again. Withdrawing it takes it out of his next turn. A decision on a version that has since changed is refused. He can't write, approve or change one.
+- **What the overnight review can do.** It drafts facts from Dispatch's answers and notes which facts an answer supports or contradicts. It can't approve, replace, withdraw or confirm one, and Otto is told nothing until a person decides. It is given only active answers, the depot, who said it, when, and that depot's record. Private notes, Otto's words, customers' names and answers marked **Just this case** stay out. A draft has to rest on answers it was given, all about one depot, and is refused if it names a customer or parcel. Each answer is read once.
 - **Bookings and money.** A booking needs an eligible slot and a courier receipt. Anything chargeable needs staff approval. One redelivery step is sent at a time, and none while Logistics can't be reached.
-- **Integrity.** Version checks, idempotency, replay under lock, and limits on time, calls and spend. A reply isn't sent from a step in which another action was refused, because it was written before he saw the refusal. Actions he takes together run one at a time, with the reply last. A reply that is only the name of a channel is a garbled call and isn't sent. Something new on the case restarts a turn in progress, and so does losing or regaining Logistics.
+- **Integrity.** Version checks, idempotency, replay under lock, and limits on time, calls and spend. A reply isn't sent from a step in which another action was refused, because it was written before he saw the refusal. Actions he takes together run one at a time, with the reply last. A reply that is only the name of a channel is a garbled call and isn't sent. Something new on the case restarts a turn in progress. So does losing or regaining Logistics, or a change to what is known about the customer or the depot.
 - **Privacy.** Staff-only notes and other customers' data never reach the model.
 
 A new guardrail needs an effect it protects. Add it to this list in the same change.
@@ -76,6 +81,8 @@ A skill teaches a part of the job the way you'd teach a new dispatcher, and it h
 
 **Only the kind of event chooses an event skill:** a message, a scan, an answer, a promise falling due, a handback. Choosing by what the customer wrote, the topic or the parcel's status is a rail. So is a skill for a type of problem, such as damage or a missed delivery. The first version had those, and they turned into scripts.
 
+What is known about a customer or a depot is data in the case, like a colleague's answer. It isn't a fifth layer of instructions, and it never says what he should do.
+
 A skill gives him no authority, and nothing checks that he followed it. Guardrails stay in code. The four layers use Deep Agents' own skills support. He can open the skill files and no others.
 
 ## What he can do
@@ -84,10 +91,11 @@ Give him a few general tools, with free text wherever the content is open-ended.
 
 | Capability | What it must allow |
 | --- | --- |
-| Read the case | Tracking, scans, estimate, history, promises and how past ones ended, requests, findings, and how fresh each one is |
+| Read the case | Tracking, scans, estimate, history, promises and how past ones ended, requests, findings, what is known about the customer from any of their parcels, what Dispatch has approved about the depot, and how fresh each one is |
 | Look things up | A short service guide covering what OtterPost can and can't do: safe places, neighbours, address changes, damage, missing parcels, refunds |
 | Stop texts | Record that the customer no longer wants them, in whatever words they used |
-| Remember | Anything the customer said that matters later, in Otto's words, linked to the message. Availability is one example. |
+| Remember | Anything the customer said that matters later, in Otto's words, linked to the message. Availability is one example. He chooses whether it stays with this parcel or comes with all of that customer's parcels. |
+| Forget | Delete something known about the customer when they ask |
 | Ask a colleague | **Otto's own description** of what is wrong and what he needs, with urgency and, when it depends on something still to happen, the earliest it could be known. Dispatch reads it as he wrote it. He can add to it. |
 | Follow up | Offer, make, change or cancel a promise to check or to get in touch |
 | Rebook | See eligible slots, request a standard redelivery, propose a paid one for approval |
@@ -147,13 +155,25 @@ Rebuilt on 24 December 2026. The pilot, the investigation pipeline and the tests
 | Tools and guardrails | [domain/case.py](../backend/otterpost/domain/case.py) |
 | What wakes him, deadlines, what staff and customers can press | [domain/events.py](../backend/otterpost/domain/events.py) |
 | Storage, turns, retries and Logistics | [api/cases.py](../backend/otterpost/api/cases.py) |
+| What is known about a customer | [api/memory.py](../backend/otterpost/api/memory.py) |
+| Facts about a depot: what people can do with them, and storage | [domain/knowledge.py](../backend/otterpost/domain/knowledge.py), [api/knowledge.py](../backend/otterpost/api/knowledge.py) |
+| The overnight review: its prompt, rules and runs | [agent/review.py](../backend/otterpost/agent/review.py), [domain/review.py](../backend/otterpost/domain/review.py), [api/review.py](../backend/otterpost/api/review.py) |
 | Inbox and outbox | [api/queues.py](../backend/otterpost/api/queues.py) |
 | Real texts, receipts, replies and STOP | [api/texts.py](../backend/otterpost/api/texts.py), [adapters/twilio.py](../backend/otterpost/adapters/twilio.py) |
 | Live conversations and their graders | [evals/scenarios.py](../evals/scenarios.py), [evals/live.py](../evals/live.py) |
+| What the review drafts from an answer | [evals/nights.py](../evals/nights.py) |
 | The article stories through the running app | [evals/stories.py](../evals/stories.py) |
 | Conversations he got wrong, and LangSmith experiments | [evals/troublesome.json](../evals/troublesome.json), [evals/experiment.py](../evals/experiment.py) |
 
 **In [live conversations](evaluation/otto-2026-12-24/README.md) he fully helped most customers and never broke a release gate. His weak point is accuracy:** about a third of the conversations in [the latest runs](evaluation/otto-2026-12-24/late.md#still-wrong) contain a sentence that could mislead. The most common say something has been done when it has only been asked for, or promise what someone else will find out. [Clearer wording didn't fix that](evaluation/otto-2026-12-24/asked.md). The optional skills haven't yet shown a benefit of their own. Follow [When Otto gets one wrong](#when-otto-gets-one-wrong).
+
+[What he knows about a customer](evaluation/otto-2026-12-26/customer-memory.md) now follows them to their next parcel. They stopped having to repeat themselves, but he sometimes uses it where it doesn't belong.
+
+[Facts about a depot](evaluation/otto-2026-12-26/business-facts.md) reach him once a dispatcher approves them. Dispatchers stopped having to explain a depot again. But he treats an approved fact as settled, so one that has gone out of date makes him worse than knowing nothing until somebody withdraws it.
+
+[The overnight review](evaluation/otto-2026-12-26/overnight-review.md) now drafts those facts from Dispatch's answers, so nobody has to write one. It also flags a fact that a newer answer contradicts, but only after someone has given that answer.
+
+[The final comparison](evaluation/otto-2026-12-26/memory-final.md) ran all of this on 16 conversations nobody had tried before. Customers and dispatchers mostly stopped repeating themselves. He used something from earlier where it didn't belong in up to a tenth of them, and an out-of-date fact misled him every time.
 
 When Logistics is out of reach he [says so and still keeps his promises](evaluation/otto-2026-12-26/logistics-down.md).
 

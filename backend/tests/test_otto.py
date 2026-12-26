@@ -9,7 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from cases import Case, follow_up
+from cases import Case, follow_up, nothing_known
 from otterpost.agent import otto
 from otterpost.agent.models import AgentSettings, ScriptedChat
 from otterpost.agent.otto import ABOUT, EVENTS, SKILLS, skills_for
@@ -155,7 +155,7 @@ def test_unfinished_turn_commits_nothing():
 
 
 def test_model_gets_only_his_tools_and_an_allowlisted_view():
-    case = Case()
+    case = Case(nothing_known())
     case.says("My number is 07700 900123")
     seen = Seen(plan=[{"name": "reply", "args": {"so_far": "-", "body": "Hello."}}], log=[])
     run(case, model=seen)
@@ -167,7 +167,7 @@ def test_model_gets_only_his_tools_and_an_allowlisted_view():
 
 
 def test_providers_never_see_a_length_they_could_cut_a_message_off_at():
-    for tool in otto.tools_for(otto.Turn(projection(Case().s))):
+    for tool in otto.tools_for(otto.Turn(projection(Case(nothing_known()).s))):
         assert "maxLength" not in json.dumps(tool.args_schema)
     case = Case()
     case.says("hi")

@@ -22,6 +22,8 @@ RESPONSE = {False: timedelta(minutes=30), True: timedelta(minutes=10)}
 CHASE = timedelta(minutes=10)
 LEAD = timedelta(minutes=5)
 VISIBLE = 40
+REMEMBERED = 20  # Things kept about one customer at once.
+GIVEN = 5  # Facts about a depot given to him at once.
 dt = datetime.fromisoformat
 SHOWN = "%a %d %b %Y %H:%M"
 
@@ -218,6 +220,19 @@ class Remember(Args):
     replaces: int | None = Field(default=None, description="Id of an earlier note this corrects.")
 
 
+class RememberCustomer(Args):
+    note: str = Field(min_length=1, max_length=300)
+    message: int = Field(description="Id of the customer message it came from.")
+    replaces: int | None = Field(
+        default=None, description="Id of something known about this customer that this corrects."
+    )
+
+
+class ForgetAboutCustomer(Args):
+    item: int = Field(description="Id of something known about this customer.")
+    message: int = Field(description="Id of the customer message that asks for it.")
+
+
 class Ask(Args):
     title: str = Field(min_length=1, max_length=160, description="A short heading for the queue.")
     details: str = Field(
@@ -228,8 +243,9 @@ class Ask(Args):
     answer_from: str | None = Field(
         default=None,
         description="Only when the answer waits on something that happens at a known time: the "
-        "earliest it could be known. Dispatch's time to answer runs from then. Left out, a new "
-        "request runs from now and an open one keeps its time. London, YYYY-MM-DDTHH:MM.",
+        "earliest it could be known. Dispatch's time to answer runs from then. Left out, it runs "
+        "from now, except that adding something that isn't urgent to an open request keeps its "
+        "time. London, YYYY-MM-DDTHH:MM.",
     )
 
 
@@ -314,6 +330,19 @@ TOOLS: dict[str, tuple[type[Args], str]] = {
         Remember,
         "Save something the customer said, in your own words, for yourself and colleagues to use later in the case.",
     ),
+    "remember_customer": (
+        RememberCustomer,
+        (
+            "Save something about this customer that will still be true on their other parcels, in your own words. "
+            "It comes with every case of theirs. They see it on their page and can delete it, and Dispatch can withdraw it. "
+            "It never counts as their agreement to anything. "
+            "It isn't for door or gate codes, health details or things that are only true for now."
+        ),
+    ),
+    "forget_about_customer": (
+        ForgetAboutCustomer,
+        "Delete something known about this customer because they asked. It goes from all their parcels and can't be brought back.",
+    ),
     "ask_colleague": (
         Ask,
         (
@@ -377,6 +406,14 @@ TOOLS: dict[str, tuple[type[Args], str]] = {
     "stay_quiet": (Quiet, "Finish this turn without sending anything."),
 }
 FINAL = {"reply", "stay_quiet"}
+MEMORY = {"remember_customer", "forget_about_customer"}
+
+
+def tools_open(s: Data) -> list[str]:
+    """With customer memory switched off the case has no `memory`, and Otto has no tools for it."""
+    return [name for name in TOOLS if name not in MEMORY or "memory" in s]
+
+
 BOOKING = {
     "pending": "Sent to the courier. Not confirmed.",
     "submitting": "Sent to the courier. Not confirmed.",
@@ -489,6 +526,82 @@ def end_follow_up(s: Data, f: Data, state: str, note: str, source: str = "Servic
     log(s, f"Follow-up {f['id']} {note}", source, follow_up=f["id"])
 
 
+# What is known about the customer, whichever parcel it came from
+
+
+def known(s: Data) -> list[Data]:
+    return active(s["memory"], "items") if "memory" in s else []
+
+
+def end_memory(s: Data, number: int, state: str, by: str) -> None:
+    """Only this customer's items are ever loaded, so no other id can be found here."""
+    row = next((i for i in known(s) if i["id"] == number), None)
+    require(row, f"Nothing known about this customer has the id {number}.")
+    assert row
+    row.update(state=state, ended=s["now"], ended_by=by)
+    if state != "replaced" and row["parcel"] == s["reference"]:
+        s["memory"]["removed"].append(row["message"])
+
+
+def remember_customer(s: Data, a: Data) -> Data:
+    memory = s["memory"]
+    customer_message(s, a["message"])
+    require(
+        a["message"] not in memory["removed"],
+        "Something saved from that message was removed by the customer or Dispatch, so nothing "
+        "more can be saved from it.",
+    )
+    if a["replaces"] is not None:
+        end_memory(s, a["replaces"], "replaced", "Otto")
+    require(
+        len(known(s)) < REMEMBERED,
+        f"{REMEMBERED} things are already kept about this customer. Replace one instead.",
+    )
+    memory["last"] += 1
+    row = {
+        "id": memory["last"],
+        "state": "active",
+        "at": s["now"],
+        "note": a["note"],
+        "parcel": s["reference"],
+        "message": a["message"],
+    }
+    memory["items"].append(row)
+    return {"saved": row["id"]}
+
+
+# What Dispatch has approved about the depot that handles this parcel
+
+SEEN = ("number", "fact", "source", "confirmed", "check_at")
+
+
+def given(s: Data) -> Data:
+    """The facts a turn starts with. Only the depot selects them, and the newest confirmed go first.
+
+    Built field by field, so nothing else about a fact reaches him.
+    """
+    k = s["knowledge"]
+    if "unavailable" in k:
+        return {"unavailable": k["unavailable"]}
+    facts = [f for f in k["facts"] if dt(f["check_at"]) > dt(s["now"])]
+    facts.sort(key=lambda f: (dt(f["confirmed"]), f["number"]), reverse=True)
+    return {
+        "depot": k["depot"],
+        "facts": [{key: f[key] for key in SEEN} for f in facts[:GIVEN]],
+        "left_out": k.get("left_out", []) + [f["number"] for f in facts[GIVEN:]],
+    }
+
+
+def set_depot(s: Data, depot: str | None, by: str) -> None:
+    require("depot" in s.get("knowledge", {}), "Depots can't be recorded at the moment.")
+    require(depot is None or isinstance(depot, str), "Choose a depot from the list.")
+    k = s["knowledge"]
+    if k["depot"] != depot:
+        # The other depot's facts go with it. Saving the case brings in the right ones.
+        k.update(depot=depot, by=by, at=s["now"], facts=[])
+        log(s, f"Handled by {depot} depot" if depot else "Depot cleared", by)
+
+
 # Requests to Dispatch
 
 
@@ -509,13 +622,14 @@ def ask(
 ) -> Data:
     r = open_request(s)
     entry = {"at": s["now"], "by": by, "body": details}
+    pressing = urgent
     # The timing is Otto's to set only while everything on the request is his own question.
     his = by == "Otto" and not transfer
     if r:
         his = his and not r["transfer"] and all(e["by"] == "Otto" for e in r["entries"])
         urgent = urgent or r["urgent"]
     moved = his and answer_from is not None
-    if r and his and not moved:
+    if r and his and not moved and not pressing:
         answer_from = r.get("answer_from")
     start = answerable(s, {"answer_from": answer_from})
     due = start + RESPONSE[urgent]
@@ -632,7 +746,7 @@ def failing(s: Data) -> bool:
 
 def execute(s: Data, name: str, args: Data) -> Data:
     """Run one tool against the document. Raises Refused with a reason Otto can act on."""
-    require(name in TOOLS, f"There is no tool called {name}.")
+    require(name in tools_open(s), f"There is no tool called {name}.")
     require(not s.get("finished"), "This turn is already finished.")
     require(s["owner"] == "otto", "Dispatch has taken over this case.")
     try:
@@ -658,6 +772,17 @@ def execute(s: Data, name: str, args: Data) -> Data:
             }
             s["notes"].append(row)
             return {"saved_note": row["id"]}
+        case "remember_customer":
+            return remember_customer(s, a)
+        case "forget_about_customer":
+            customer_message(s, a["message"])
+            end_memory(s, a["item"], "deleted", "Otto")
+            log(s, "Deleted something known about the customer, who asked", message=a["message"])
+            return {
+                "deleted": a["item"],
+                "not_deleted": "Only this item went. The conversations, your notes on each parcel, "
+                "follow-ups, and requests to Dispatch keep whatever they say about it.",
+            }
         case "ask_colleague":
             joined = open_request(s)
             possible = moment(a["answer_from"]) if a["answer_from"] else None
@@ -925,6 +1050,36 @@ def ended_view(f: Data) -> Data:
     }
 
 
+def known_view(s: Data, i: Data) -> Data:
+    here = i["parcel"] == s["reference"]
+    return {
+        "id": i["id"],
+        "note": redact(i["note"]),
+        "saved": f"{london(i['at'])} ({ago(s, i['at'])})",
+        "from": f"message {i['message']} on this parcel" if here else f"their parcel {i['parcel']}",
+    }
+
+
+def depot_view(s: Data) -> Data:
+    """Data in the case, like a colleague's answer. With no fact to give there is no block."""
+    k = given(s) if "knowledge" in s else {}
+    if not k.get("facts"):
+        return {}
+    return {
+        "about_the_depot": {
+            "depot_handling_this_parcel": k["depot"],
+            "facts_approved_by_dispatch": [
+                {
+                    "fact": redact(f["fact"]),
+                    "said_by": redact(f["source"]),
+                    "last_confirmed": f"{london(f['confirmed'])} ({ago(s, f['confirmed'])})",
+                }
+                for f in k["facts"]
+            ],
+        }
+    }
+
+
 OUTAGE = (
     "Logistics is the system that holds tracking and bookings. It has been out of reach since {}, and "
     "nobody knows yet when it will be back. The parcel details below are the last ones read. Anything "
@@ -974,6 +1129,11 @@ def brief(s: Data, internal_notes: list[str] | None = None) -> Data:
             {"id": n["id"], "note": redact(n["note"]), "from_message": n["message"]}
             for n in active(s, "notes")
         ],
+        **(
+            {"known_about_this_customer": [known_view(s, i) for i in known(s)]}
+            if "memory" in s
+            else {}
+        ),
         "follow_ups_promised": [follow_up_view(f) for f in active(s, "follow_ups")],
         # A changed promise lives on as the one that replaced it.
         "follow_ups_ended": [
@@ -1016,6 +1176,7 @@ def brief(s: Data, internal_notes: list[str] | None = None) -> Data:
             }
             for f in active(s, "answers")[-5:]
         ],
+        **depot_view(s),
         "your_reminders": [
             {"at": london(x["at"]), "note": x["note"]} for x in active(s, "reminders")
         ],
@@ -1028,6 +1189,9 @@ def brief(s: Data, internal_notes: list[str] | None = None) -> Data:
     }
 
 
+UNSEEN = ("private", "actor", "handled_by", "just_this_case")  # Parts of an answer kept from him.
+
+
 def projection(s: Data) -> Data:
     """The document the worker simulates on. Drop every private or identifying field."""
     view = {k: v for k, v in s.items() if k not in ("history", "requests", "answers", "effects")}
@@ -1037,8 +1201,14 @@ def projection(s: Data) -> Data:
         if m["shared"]
     ]
     view["requests"] = [{k: v for k, v in r.items() if k != "actor"} for r in s["requests"]]
-    view["answers"] = [
-        {k: v for k, v in f.items() if k not in ("private", "actor")} for f in s["answers"]
-    ]
+    view["answers"] = [{k: v for k, v in f.items() if k not in UNSEEN} for f in s["answers"]]
     view["effects"] = [{"id": "", "state": e["state"]} for e in s["effects"]]
+    if "memory" in s:
+        view["memory"] = {
+            "last": s["memory"]["last"],
+            "removed": s["memory"]["removed"],
+            "items": [{**i, "note": redact(i["note"])} for i in known(s)],
+        }
+    if "knowledge" in s:
+        view["knowledge"] = given(s)
     return view
