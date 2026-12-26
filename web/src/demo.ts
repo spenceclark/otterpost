@@ -63,6 +63,8 @@ export type Turn = {
     steps: { tool: string; args: object; result: { refused?: string } }[] };
 };
 export type Parcel = {
+  /** Set while Logistics can't be reached. Everything about the parcel is as it stood then. */
+  unreachable_since?: string;
   support?: Support;
   notes?: OperationalNote[];
   delivery_id?: string;

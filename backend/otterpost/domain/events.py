@@ -4,7 +4,7 @@ Everything here records a fact, tracks a deadline or wakes Otto. Nothing decides
 should say or do about it.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from otterpost.domain.case import (
@@ -47,12 +47,15 @@ SYSTEM = "OtterPost"
 def observe(s: Data, p: Data, customer: str, owner: str, facts: Data | None = None) -> bool:
     """Bring in a fresh reading from Logistics. Returns False if it is older than what we have."""
     first = "now" not in s
-    if not first and (dt(p["clock_at"]) < dt(s["now"]) or p["control_version"] < s["version"]):
+    # Compare with the last reading. After an outage the case's own clock can be ahead of it.
+    last = p["clock_at"] if first else s.get("read_at") or s["now"]
+    if dt(p["clock_at"]) < dt(last) or p["control_version"] < s.get("version", 0):
         return False
     before = {k: s.get(k) for k in ("scan_status", "eta", "tracking_uncertain", "owner")}
     s.update(
         reference=p["reference"],
-        now=p["clock_at"],
+        now=p["clock_at"] if first else max(s["now"], p["clock_at"], key=dt),
+        read_at=p["clock_at"],
         eta=p["eta"],
         scan_at=p["scan_at"],
         scan_status=p["scan_status"],
@@ -63,6 +66,7 @@ def observe(s: Data, p: Data, customer: str, owner: str, facts: Data | None = No
         owner=owner,
         dispute=p["dispute_open"],
     )
+    regain(s)
     read_timeline(s, p["timeline"], customer, first)
     phone = p.get("phone", "simulated")
     if s.get("phone", "simulated") != phone:
@@ -87,6 +91,35 @@ def observe(s: Data, p: Data, customer: str, owner: str, facts: Data | None = No
     if p["delivered_at"] and not s["delivered_at"]:
         delivered(s, p["delivered_at"], quietly=first)
     return True
+
+
+def lose(s: Data, clock: str, lost: datetime, now: datetime) -> None:
+    """Logistics is out of reach. Keep time from its last answer, so deadlines still arrive.
+
+    `clock` is the last time it gave. `lost` and `now` are real times, saved so that a restart
+    partway through carries on from the right place.
+    """
+    gone = s.get("unreachable")
+    if not gone:
+        gone = s["unreachable"] = {
+            "since": max(s["now"], clock, key=dt),
+            "lost": lost.isoformat(),
+            "after": s["history"][-1]["id"] if s["history"] else 0,
+        }
+    # Whole minutes, as every deadline is, so an open page isn't refreshed every second.
+    passed = timedelta(minutes=int((now - dt(gone["lost"])).total_seconds() // 60))
+    s["now"] = max(s["now"], (dt(gone["since"]) + passed).isoformat(), key=dt)
+
+
+def regain(s: Data) -> None:
+    """Logistics answers again. Wake Otto only if the customer was told something meanwhile."""
+    gone = s.pop("unreachable", None)
+    if not gone or s["owner"] != "otto":
+        return
+    told = [m for m in messages(s) if m["id"] > gone["after"] and not m.get("sequence")]
+    if any(not m.get("inbound") for m in told):
+        news = f"Logistics can be reached again, after being out of reach from {london(gone['since'])}."
+        wake(s, "reconnected", f"{news} You wrote to the customer in between.")
 
 
 def read_timeline(s: Data, timeline: list[Data], customer: str, first: bool) -> None:
@@ -500,7 +533,7 @@ def view(s: Data, revision: int, staff: bool) -> Data:
         "offer": next((terms(o) for o in active(s, "offers")), None),
         "follow_ups": [terms(f) for f in active(s, "follow_ups")],
         "texts": bool(s["texts"]),
-        "checked_at": s["now"],
+        "checked_at": s["read_at"] if s.get("unreachable") else s["now"],
         "asked": shown_status(r) if r and raised_by_otto(r) else None,
         "answer": None,
     }

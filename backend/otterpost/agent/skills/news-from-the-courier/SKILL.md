@@ -1,8 +1,8 @@
 ---
 name: news-from-the-courier
-description: Reading a new scan, estimate or booking result.
+description: Reading a new scan, estimate or booking result, or tracking that has come back after an outage.
 metadata:
-  events: scan redelivery
+  events: scan redelivery reconnected
 ---
 
 # News from the courier

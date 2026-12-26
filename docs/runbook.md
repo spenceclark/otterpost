@@ -245,6 +245,38 @@ This follows a promised text from the wake-up to the carrier:
 docker compose exec -T db psql -U otterpost -c "SELECT i.kind, i.received_at::time(0) AS woken, i.status AS wake_up, i.closed_at::time(0) AS handled, o.status AS outbox, o.closed_at::time(0) AS sent, t.status AS carrier FROM application.otto_inbox i LEFT JOIN application.otto_outbox o USING (turn_id) LEFT JOIN application.texts t ON t.id = o.id ORDER BY i.id"
 ```
 
+## When Logistics is out of reach
+
+After 15 seconds without an answer the application treats it as an outage and carries on from what it last read. [cases.py](../backend/otterpost/api/cases.py) decides that in `reach`, and [events.py](../backend/otterpost/domain/events.py) handles the case in `lose` and `regain`.
+
+| | During the outage |
+| --- | --- |
+| Time | Runs on from the last time Logistics gave, in whole minutes. The starting point is saved with the case, so a restart partway through keeps its place |
+| Otto | Still woken by messages and deadlines. He is told since when Logistics has been unreachable, and that his tracking is the last he read |
+| Bookings and access checks | Refused. One already on its way waits, with its original ID |
+| Signed-in customers | Can read, write to Otto, and accept or cancel follow-ups. The page says its tracking is old |
+| New sign-ins and Dispatch | Unavailable, because both need Logistics. Requests to Dispatch are saved and appear when it's back |
+| Ownership | The last known owner keeps the case. Taking over also needs Logistics, so it can't change |
+| `/health/ready` | Stays healthy and reports `"logistics": "unreachable"`, so a host doesn't restart the application for it |
+
+When Logistics answers again, Otto is woken only for customers who were sent something meanwhile.
+
+- **Messages written during an outage stay in the application.** Logistics never gets a copy, and Dispatch sees both together as usual.
+- **The demo clock stands still while Logistics is down**, so afterwards a case can be a few minutes ahead of it. The case waits for the clock to catch up and never goes back.
+- **An application that starts while Logistics is already down** picks up at the last minute saved with the case, unless it had already noticed the outage.
+- Stopping every text from the simulated phone needs Logistics. STOP from a real phone doesn't.
+- For those minutes the application trusts its own session cookie, which lasts eight hours. Logistics can't be asked whether the account is still allowed in.
+
+To try it, sign in as Alex, then stop and start it:
+
+```powershell
+docker compose stop backend
+```
+
+```powershell
+docker compose start backend
+```
+
 ## Code map
 
 | Location | Current responsibility |

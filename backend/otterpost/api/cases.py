@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 from copy import deepcopy
+from datetime import UTC, datetime, timedelta
 from time import monotonic
 from typing import Any
 from uuid import UUID, uuid4
@@ -15,7 +16,7 @@ from psycopg.types.json import Jsonb
 
 from otterpost.adapters.twilio import present
 from otterpost.api import queues
-from otterpost.api.vendor import Facts, Vendor
+from otterpost.api.vendor import Facts, Unreachable, Vendor
 from otterpost.domain import events
 from otterpost.domain.case import (
     Data,
@@ -32,6 +33,8 @@ from otterpost.domain.case import (
 logger = logging.getLogger(__name__)
 ATTEMPTS = 3
 PATIENCE = 45  # Seconds a customer waits for an unreachable Otto before a person is asked.
+# How long Logistics can fail to answer before it counts as an outage.
+GRACE = timedelta(seconds=15)
 FAULTS = (HTTPException, httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError)
 
 
@@ -143,14 +146,80 @@ async def attach(state: Any, p: Data, user: Data, staff: bool, customer_id: Any)
         events.observe(s, p, row["customer_name"], p["owner"])
         del p["phone"]
         if state.phone and not staff:
-            sql = "SELECT 1 FROM text_inbound WHERE customer_id=%s AND body IS NOT NULL"
-            p["sms_clarification"] = bool(await (await db.execute(sql, (customer_id,))).fetchone())
+            p["sms_clarification"] = await unplaced(db, customer_id)
         if s != row["document"]:
             await save(db, row, s)
     state.clock = p["clock_at"]
     p["support"] = events.view(s, row["revision"], staff)
     p["pending_messages"] = sum(r["kind"] == "customer" for r in s["reasons"])
     merge(p, s, staff)
+
+
+async def unplaced(db: Any, customer: Any) -> bool:
+    """Whether a text is waiting for the customer to say which parcel it is about."""
+    sql = "SELECT 1 FROM text_inbound WHERE customer_id=%s AND body IS NOT NULL"
+    return bool(await (await db.execute(sql, (customer,))).fetchone())
+
+
+async def known(state: Any, user: Data) -> list[Data]:
+    """This customer's cases, for a signed-in page while Logistics can't be asked."""
+    async with state.pool.connection() as db:
+        rows = await belonging(db, user["account_id"])
+    return [r for r in rows if r["workspace_id"] == user["workspace_id"]]
+
+
+async def remembered(state: Any, user: Data, ref: str) -> Data:
+    """A customer's page during an outage, built from what was last read and said."""
+    async with state.pool.connection() as db:
+        row = await lookup(db, user["workspace_id"], ref)
+        if not row or row["customer_id"] != user["account_id"] or "now" not in row["document"]:
+            raise HTTPException(404)
+        waiting = bool(state.phone) and await unplaced(db, user["account_id"])
+    s = row["document"]
+    p: Data = {
+        "reference": ref,
+        "customer_name": row["customer_name"],
+        "control_version": s["version"],
+        "owner": s["owner"],
+        "clock_at": s["now"],
+        "eta": s["eta"],
+        "scan_at": s["scan_at"],
+        "scan_status": s["scan_status"],
+        "tracking_uncertain": s["tracking_uncertain"],
+        "delivered_at": s["delivered_at"],
+        "dispute_open": s["dispute"],
+        "booking_status": (s["redelivery"] or {}).get("booking"),
+        "unreachable_since": (s.get("unreachable") or {}).get("since") or s["now"],
+        "automation_enabled": not state.paused,
+        "paused": state.paused,
+        "sms_mode": "simulated",
+        "sms_contact": "demo number",
+        "sms_opted_out": not s["can_sms"],
+        "sms_consent": False,
+        "can_release_sms": False,
+        "can_request_delay": False,
+        "due_at": None,
+        "status": None,
+        "timeline": [
+            {
+                "sequence": m["sequence"],
+                "source": row["customer_name"] + (" · SMS" if m["channel"] == "sms" else "")
+                if m.get("inbound")
+                else m["source"],
+                "body": m["body"],
+                "occurred_at": m["at"],
+            }
+            for m in s["history"]
+            if m["shared"] and m.get("sequence")
+        ],
+        "support": events.view(s, row["revision"], False),
+        "pending_messages": sum(r["kind"] == "customer" for r in s["reasons"]),
+    }
+    present(p, state.phone, state.stopped, user["account_id"])
+    del p["phone"]
+    p["sms_clarification"] = waiting
+    merge(p, s, False)
+    return p
 
 
 def merge(p: Data, s: Data, staff: bool) -> None:
@@ -199,7 +268,7 @@ async def command(state: Any, client: Vendor, user: Data, ref: str, b: Data) -> 
     if not state.enabled:
         raise HTTPException(404)
     staff = user["role"] == "operator"
-    name = (await client.request("/api/v1/identity"))["actor"]["name"]
+    name = (await client.request("/api/v1/identity"))["actor"]["name"] if staff else ""
     return await receipted(
         state,
         user,
@@ -292,7 +361,12 @@ def absorb(state: Any, s: Data, row: Data, facts: Facts | None) -> None:
             raise ValueError("Case scope mismatch")
         present(facts.parcel, state.phone, state.stopped, facts.customer_id)
         events.observe(s, facts.parcel, row["customer_name"], "otto", facts.model_dump(mode="json"))
-    elif state.clock and dt(state.clock) > dt(s["now"]):
+        return
+    if state.outage:
+        events.lose(s, state.clock or s["now"], state.outage, datetime.now(UTC))
+        return
+    events.regain(s)
+    if state.clock and dt(state.clock) > dt(s["now"]):
         s["now"] = state.clock
 
 
@@ -303,7 +377,7 @@ async def think(state: Any, row: Data, lease: UUID) -> None:
     turn: Data | None = None
     try:
         notes = []
-        if not before["delivered_at"]:
+        if not before["delivered_at"] and not state.outage:
             notes = [
                 n["body"]
                 for n in await state.service.notes(ref)
@@ -321,7 +395,8 @@ async def think(state: Any, row: Data, lease: UUID) -> None:
         if turn["error"]:
             raise ValueError(turn["error"])
         async with state.gate:
-            facts = None if before["delivered_at"] else await state.service.facts(ref)
+            hidden = before["delivered_at"] or state.outage
+            facts = None if hidden else await state.service.facts(ref)
             async with state.pool.connection() as db:
                 saved = await lookup(db, row["workspace_id"], ref)
                 s = None
@@ -330,7 +405,11 @@ async def think(state: Any, row: Data, lease: UUID) -> None:
                 else:
                     s = deepcopy(saved["document"])
                     absorb(state, s, row, facts)
-                    if s["reasons"] != before["reasons"] or s["owner"] != "otto":
+                    if (
+                        s["reasons"] != before["reasons"]
+                        or s["owner"] != "otto"
+                        or bool(s.get("unreachable")) != bool(before.get("unreachable"))
+                    ):
                         # Something new happened while he was thinking. Start again with it in view.
                         outcome = "superseded"
                     else:
@@ -343,10 +422,16 @@ async def think(state: Any, row: Data, lease: UUID) -> None:
                     await save(
                         db, saved, s, "handled" if done else "dropped", turn["id"] if done else None
                     )
+                    await db.execute(
+                        """UPDATE otto_cases SET lease=NULL, lease_until=NULL
+                        WHERE workspace_id=%s AND reference=%s AND lease=%s""",
+                        (row["workspace_id"], ref, lease),
+                    )
         return
     except HTTPException as exc:
         # Delivered or taken over during the turn. The next read of the case explains which.
-        failed = exc.status_code not in (403, 404)
+        # Logistics being out of reach isn't Otto's failure either.
+        failed = exc.status_code not in (403, 404) and not isinstance(exc, Unreachable)
         reason = type(exc).__name__
     except Exception as exc:  # noqa: BLE001 - background work must always release its lease
         failed = True
@@ -425,7 +510,9 @@ async def sweep(state: Any, row: Data, assigned: set[str]) -> None:
             row = current
             s = deepcopy(row["document"])
             absorb(state, s, row, facts)
-            mine = s["owner"] == "otto" and (facts is not None or bool(s["delivered_at"]))
+            # In an outage nobody can take a case over, so the last known owner still holds it.
+            visible = facts is not None or bool(s["delivered_at"]) or bool(state.outage)
+            mine = s["owner"] == "otto" and visible
             waiting = bool(s["reasons"]) and mine
             if waiting and not state.available:
                 since = state.waiting.setdefault(key, monotonic())
@@ -459,6 +546,36 @@ async def sweep(state: Any, row: Data, assigned: set[str]) -> None:
     work.add_done_callback(state.thinking.discard)
 
 
+async def reach(state: Any) -> list[Data] | None:
+    """Otto's cases in Logistics. None means leave every case alone on this pass.
+
+    An empty list during an outage lets each case carry on from what was last read.
+    """
+    now = datetime.now(UTC)
+    try:
+        cases = await state.service.assigned()
+    except Unreachable:
+        state.lost = state.lost or now
+        if now - state.lost < GRACE:
+            return None
+        if not state.outage:
+            logger.warning("Logistics is out of reach. Carrying on from the last readings")
+            state.outage = state.lost
+        return None if state.paused else []
+    except HTTPException as exc:
+        if exc.status_code != 401:
+            raise
+        state.paused, cases = True, None
+    else:
+        state.paused = False
+        for c in cases:
+            state.clock = c["clock_at"]
+    if state.outage:
+        logger.warning("Logistics can be reached again")
+    state.lost = state.outage = None
+    return cases
+
+
 async def loop(state: Any) -> None:
     """Watch every case. One broken case never stops the next one's deadline being kept."""
     state.thinking = set()
@@ -475,22 +592,14 @@ async def loop(state: Any) -> None:
                 except httpx.HTTPError:
                     state.available = False
                 state.beat = monotonic()
-                try:
-                    cases = await state.service.assigned()
-                    paused = False
-                except HTTPException as exc:
-                    if exc.status_code != 401:
-                        raise
-                    cases, paused = [], True
-                for c in cases:
-                    state.clock = c["clock_at"]
+                cases = await reach(state)
                 async with state.pool.connection() as db:
                     rows = await (
                         await db.execute("SELECT workspace_id,reference FROM otto_cases")
                     ).fetchall()
-                for row in [] if paused else rows:
+                for row in [] if cases is None else rows:
                     try:
-                        await sweep(state, row, {c["reference"] for c in cases})
+                        await sweep(state, row, {c["reference"] for c in cases or []})
                     except FAULTS as exc:
                         # Raw supplier responses and case documents stay out of the log.
                         logger.warning("Case deferred (%s)", type(exc).__name__)

@@ -9,6 +9,13 @@ from fastapi import HTTPException
 from pydantic import BaseModel
 
 
+class Unreachable(HTTPException):
+    """Logistics didn't answer, or answered that it can't. A write may still have gone through."""
+
+    def __init__(self) -> None:
+        super().__init__(503, "Parcel service unavailable. Refresh to check the outcome.")
+
+
 class Facts(BaseModel):
     parcel: dict[str, Any]
     case_id: UUID
@@ -37,19 +44,25 @@ class Vendor:
         self.headers = {"Authorization": "Bearer " + token} if token else {}
 
     async def request(
-        self, path: str, body: dict[str, Any] | None = None, method: str | None = None
+        self,
+        path: str,
+        body: dict[str, Any] | None = None,
+        method: str | None = None,
+        **options: Any,
     ) -> Any:
-        response = await self.http.request(
-            method or ("GET" if body is None else "POST"),
-            path,
-            json=body,
-            headers=self.headers,
-        )
+        try:
+            response = await self.http.request(
+                method or ("GET" if body is None else "POST"),
+                path,
+                json=body,
+                headers=self.headers,
+                **options,
+            )
+        except httpx.HTTPError:
+            raise Unreachable from None
         if not response.is_success:
             if response.status_code >= 500:
-                raise HTTPException(
-                    503, "Parcel service unavailable. Refresh to check the outcome."
-                )
+                raise Unreachable
             try:
                 message = response.json()["detail"]
             except ValueError, KeyError, TypeError:
@@ -75,7 +88,7 @@ class Vendor:
     async def assigned(self) -> list[dict[str, Any]]:
         rows = []
         while True:
-            page = await self.request(f"/api/v1/cases?offset={len(rows)}&limit=100")
+            page = await self.request(f"/api/v1/cases?offset={len(rows)}&limit=100", timeout=5)
             rows.extend(page)
             if len(page) < 100:
                 return rows

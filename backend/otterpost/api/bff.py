@@ -50,6 +50,10 @@ async def lifespan(app: FastAPI):
     state.available = False
     state.beat = 0.0
     state.clock = None
+    # When Logistics stopped answering, and the same once that has lasted long enough to count.
+    state.lost = state.outage = None
+    state.paused = False
+    state.sms_mode = "simulated"
     state.polls = {}
     state.phone = from_environment()
     state.stopped = False
@@ -166,10 +170,12 @@ async def ready():
     async with state.pool.connection() as db:
         if not await (await db.execute("SELECT 1 FROM migrations WHERE version=7")).fetchone():
             raise HTTPException(503)
-    if not (await state.vendor.get("/health/ready")).is_success:
+    # Restarting this application can't bring Logistics back, and it has promises to keep meanwhile.
+    if not state.outage and not (await state.vendor.get("/health/ready")).is_success:
         raise HTTPException(503)
     return {
         "ready": True,
+        "logistics": "unreachable" if state.outage else "healthy",
         "automation": "disabled"
         if not state.enabled
         else "healthy"
@@ -211,8 +217,22 @@ async def session(request: Request, role: str | None = None) -> tuple[Vendor, di
     return Vendor(app.state.vendor, user["bearer"]), user
 
 
-async def describe(client: Vendor, token: str):
+async def identify(client: Vendor, user: dict[str, Any] | None) -> dict[str, Any]:
+    if app.state.outage and user and user["role"] == "customer":
+        rows = await cases.known(app.state, user)
+        if rows:
+            return {
+                "actor": {"name": rows[0]["customer_name"], "role": "customer"},
+                "references": [r["reference"] for r in rows],
+                "sms_mode": app.state.sms_mode,
+            }
     info = await client.request("/api/v1/identity")
+    app.state.sms_mode = info["sms_mode"]
+    return info
+
+
+async def describe(client: Vendor, token: str, user: dict[str, Any] | None = None):
+    info = await identify(client, user)
     actor = info["actor"]
     return {
         "model_provider": os.getenv("MODEL_PROVIDER", "scripted"),
@@ -260,8 +280,8 @@ async def login(request: Request, response: Response, body: dict[str, Any]):
 
 @app.get("/api/session")
 async def who(request: Request):
-    client, _ = await session(request)
-    return await describe(client, request.cookies[COOKIE])
+    client, user = await session(request)
+    return await describe(client, request.cookies[COOKIE], user)
 
 
 @app.post("/api/session/logout")
@@ -327,13 +347,21 @@ def validate(data: dict[str, Any], fields: str):
         raise HTTPException(422, "Invalid request ID.") from None
 
 
+def held(p: dict[str, Any]) -> bool:
+    """Whether this application takes the customer's message itself.
+
+    Logistics closes the conversation at delivery, and can't take anything during an outage.
+    """
+    closed = p["delivered_at"] and not p["dispute_open"]
+    return bool(app.state.enabled and (closed or app.state.outage))
+
+
 @app.post("/api/me/parcels/{reference}/messages", status_code=202)
 async def message(request: Request, reference: str, body: dict[str, Any]):
     client, user = await session(request, "customer")
     validate(body, "request_id body")
     p = await snapshot(app.state, client, reference, user)
-    if p["delivered_at"] and not p["dispute_open"] and app.state.enabled:
-        # Logistics closes the conversation at delivery. Customers still need help after it.
+    if held(p):
         return await cases.message(app.state, user, reference, body)
     return await client.submit(reference, dict(body, action="customer.message"))
 
@@ -360,7 +388,7 @@ async def customer_command(request: Request, reference: str, body: dict[str, Any
     if app.state.enabled:
         if body["action"] in ("subscribe", "cancel"):
             raise HTTPException(409, "Use the follow-ups on this page.")
-        if body["action"] == "sms_reply" and p["delivered_at"] and not p["dispute_open"]:
+        if body["action"] == "sms_reply" and held(p):
             if p["sms_opted_out"]:
                 raise HTTPException(409, "Texts are off.")
             if str(body.get("body", "")).strip().upper() in OPT_OUT:
@@ -493,12 +521,17 @@ async def stream(request: Request):
     async def frames():
         last = request.headers.get("last-event-id", "")
         cursor = int(last) if last.isdecimal() and len(last) < 19 else -1
-        active = app.state.available
+        active = (app.state.available, app.state.outage)
         while True:
             try:
                 await session(request)
                 after = cursor % (1 << 32) if cursor >= 0 else -1
-                change = await changes(client, request.cookies[COOKIE], after)
+                # In an outage only this application's own changes can be reported.
+                change = (
+                    {"head": max(after, 0), "rows": []}
+                    if app.state.outage
+                    else await changes(client, request.cookies[COOKIE], after)
+                )
             except httpx.HTTPError:
                 return
             except HTTPException as error:
@@ -521,10 +554,10 @@ async def stream(request: Request):
                 after < 0
                 or head - after != len(rows)
                 or cursor >> 32 != local
-                or active != app.state.available
+                or active != (app.state.available, app.state.outage)
             ):
                 cursor = prefix + head
-                active = app.state.available
+                active = (app.state.available, app.state.outage)
                 yield f"id: {cursor}\nevent: snapshot\ndata: {{}}\n\n"
             else:
                 for row in rows:

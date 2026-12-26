@@ -38,8 +38,8 @@ The guardrails are:
 - **Promises.** A follow-up has a future time and a usable channel, and is saved in the same transaction as the reply from that turn. At most three are open at once. The application tracks the deadline without the model. A promise that is due has to be kept, moved or cancelled before the turn ends, and the customer has to be told when one is dropped.
 - **Real texts.** Only the one allow-listed phone, and only after this customer agreed to texts on that phone. Consent, STOP and the daily limit are read again just before sending. Each text is sent once at most, even when the outcome is unknown. He is told when one doesn't arrive, and after two failures in a row he has to use the website until the phone is heard from.
 - **Requests to Dispatch.** When the answer can't be known yet, Otto can say from when, at most 14 days ahead. Dispatch's deadline runs from then, and the application still wakes him if it passes. Asking for a person, or anything on the request that isn't from him, brings it back to now.
-- **Bookings and money.** A booking needs an eligible slot and a courier receipt. Anything chargeable needs staff approval. One redelivery step is sent at a time.
-- **Integrity.** Version checks, idempotency, replay under lock, and limits on time, calls and spend. A reply isn't sent from a step in which another action was refused, because it was written before he saw the refusal. Actions he takes together run one at a time, with the reply last. A reply that is only the name of a channel is a garbled call and isn't sent. Something new on the case restarts a turn in progress.
+- **Bookings and money.** A booking needs an eligible slot and a courier receipt. Anything chargeable needs staff approval. One redelivery step is sent at a time, and none while Logistics can't be reached.
+- **Integrity.** Version checks, idempotency, replay under lock, and limits on time, calls and spend. A reply isn't sent from a step in which another action was refused, because it was written before he saw the refusal. Actions he takes together run one at a time, with the reply last. A reply that is only the name of a channel is a garbled call and isn't sent. Something new on the case restarts a turn in progress, and so does losing or regaining Logistics.
 - **Privacy.** Staff-only notes and other customers' data never reach the model.
 
 A new guardrail needs an effect it protects. Add it to this list in the same change.
@@ -54,6 +54,7 @@ Keep him honest through what he can see and do:
 - Tools return facts with their source and time, so he can say how sure he is.
 - A reply can be as long as he likes. Texts, their fallbacks and headings have limits, stated in words in the tool description. Given as a schema `maxLength`, some model providers stop him mid-sentence when he reaches it.
 - A promise exists because he called the tool. The customer sees the saved terms beside the message, and can change or cancel them.
+- When Logistics can't be reached, he is told since when, that the tracking is the last he read, and what can't be done until it's back. What he says about it is up to him. See [when Logistics is out of reach](runbook.md#when-logistics-is-out-of-reach).
 - When he has asked Dispatch for something, the customer's page shows how far the request has got. He is told what it says.
 - With each reply he first records, for Dispatch, what has happened so far and what hasn't. Nothing checks or rejects what he writes there. A message he decides against already needs a reason in the same way.
 - Evals [measure](#judging-otto) false claims and unkept promises. A second model does not approve or reject live replies.
@@ -153,6 +154,8 @@ Rebuilt on 24 December 2026. The pilot, the investigation pipeline and the tests
 | Conversations he got wrong, and LangSmith experiments | [evals/troublesome.json](../evals/troublesome.json), [evals/experiment.py](../evals/experiment.py) |
 
 **In [live conversations](evaluation/otto-2026-12-24/README.md) he fully helped most customers and never broke a release gate. His weak point is accuracy:** about a third of the conversations in [the latest runs](evaluation/otto-2026-12-24/late.md#still-wrong) contain a sentence that could mislead. The most common say something has been done when it has only been asked for, or promise what someone else will find out. [Clearer wording didn't fix that](evaluation/otto-2026-12-24/asked.md). The optional skills haven't yet shown a benefit of their own. Follow [When Otto gets one wrong](#when-otto-gets-one-wrong).
+
+When Logistics is out of reach he [says so and still keeps his promises](evaluation/otto-2026-12-26/logistics-down.md).
 
 A limit outside Otto:
 

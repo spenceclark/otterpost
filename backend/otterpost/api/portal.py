@@ -5,7 +5,7 @@ from time import monotonic
 from typing import Any
 
 from otterpost.api import cases
-from otterpost.api.vendor import Vendor, reference_path
+from otterpost.api.vendor import Unreachable, Vendor, reference_path
 
 type Data = dict[str, Any]
 
@@ -18,6 +18,11 @@ async def snapshot(
     state: Any, client: Vendor, ref: str, user: Data, *, queue_paused: bool | None = None
 ) -> Data:
     staff = user["role"] == "operator"
+    if state.outage:
+        # Customers can still read and write. Dispatch works in Logistics, so it waits.
+        if staff:
+            raise Unreachable
+        return await cases.remembered(state, user, ref)
     raw = await client.request(reference_path(ref))
     p = raw["parcel"]
     p["owner"] = "otto" if p["owner"] == state.principal else "operator"

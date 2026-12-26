@@ -43,6 +43,7 @@ Staff can also use `schedule`, `send` and `cancel` when Otto is switched off. Wi
 - Booking needs current verified evidence and an eligible slot. The £5 premium slot also needs a staff approval that hasn't expired.
 - Taking over changes the assignment, so anything Otto still had in flight is refused.
 - After delivery, customer messages are refused unless staff have reopened a dispute. The application holds the conversation itself until then.
+- When Logistics doesn't answer, the application [carries on from what it last read](runbook.md#when-logistics-is-out-of-reach). A write that got no answer may still have gone through.
 
 ## Notifications
 

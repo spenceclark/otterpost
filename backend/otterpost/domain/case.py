@@ -555,6 +555,8 @@ def ask(
 
 
 def progress(s: Data, r: Data) -> str:
+    if s.get("unreachable"):
+        return "Saved, but Dispatch can't open it until Logistics is back. Nothing in it has been done."
     if r.get("attempted"):
         return f"A colleague tried at {london(r['attempted'])} and has no answer yet."
     if r["claimant"]:
@@ -563,6 +565,11 @@ def progress(s: Data, r: Data) -> str:
         "Nobody in Dispatch has picked this request up yet. So far you have only asked: nothing in "
         "it has been done, recorded or passed on to a depot, driver or sender."
     )
+
+
+def answer_time(s: Data, r: Data) -> Data:
+    """Dispatch can't aim for a time while they can't see the request."""
+    return {} if s.get("unreachable") else {"dispatch_aims_to_answer_by": london(r["due"])}
 
 
 def raised_by_otto(r: Data) -> bool:
@@ -664,7 +671,7 @@ def execute(s: Data, name: str, args: Data) -> Data:
                 "result": "Added to the open request." if joined else "Added to Dispatch's queue.",
                 "progress": progress(s, r),
                 "customer_sees": shown_status(r),
-                "dispatch_aims_to_answer_by": london(r["due"]),
+                **answer_time(s, r),
             }
         case "close_request":
             r = find(s, "requests", a["request"], "request")
@@ -744,7 +751,7 @@ def execute(s: Data, name: str, args: Data) -> Data:
                 "result": "Added to Dispatch's queue. You stay on the conversation until they take over.",
                 "progress": progress(s, r),
                 "customer_sees": shown_status(r),
-                "dispatch_aims_to_answer_by": london(r["due"]),
+                **answer_time(s, r),
             }
         case "reply":
             channel = a["channel"] or reply_channel(s)
@@ -807,6 +814,10 @@ def accept(s: Data, offer: Data, message: Data | None, basis: str) -> Data:
 def redeliver(s: Data, name: str, a: Data) -> Data:
     r = s["redelivery"] or {}
     require(not s["delivered_at"], "The parcel has been delivered.")
+    require(
+        not s.get("unreachable"),
+        "Logistics can't be reached, so nothing can be booked or checked there. Nothing was sent.",
+    )
     require(
         name != "request_access_check" or not checking_access(s),
         "An access check is already under way, so none of this was passed on. "
@@ -914,6 +925,15 @@ def ended_view(f: Data) -> Data:
     }
 
 
+OUTAGE = (
+    "Logistics is the system that holds tracking and bookings. It has been out of reach since {}, and "
+    "nobody knows yet when it will be back. The parcel details below are the last ones read. Anything "
+    "since then can't be seen, including a delivery. Nothing can be booked, and Dispatch can't open "
+    "requests or their own screens until it is back. If you write to the customer before then, you "
+    "will be woken when it returns."
+)
+
+
 def brief(s: Data, internal_notes: list[str] | None = None) -> Data:
     """Everything Otto needs, from an allowlist. Staff-only text never enters this view."""
     shown = messages(s)
@@ -929,7 +949,10 @@ def brief(s: Data, internal_notes: list[str] | None = None) -> Data:
         parcel["courier_estimate"] = f"{london(s['eta'])} ({ago(s, s['eta'])}" + (
             ", passed)" if dt(s["eta"]) <= dt(s["now"]) else ")"
         )
-    if s["tracking_uncertain"]:
+    gone = s.get("unreachable")
+    if gone:
+        parcel["warning"] = f"Last read at {london(s.get('read_at'))}. It can't be refreshed now."
+    elif s["tracking_uncertain"]:
         parcel["warning"] = "Courier scans conflict. The status is unverified."
     elif s.get("tracking_stale") and not s["delivered_at"]:
         parcel["warning"] = "Tracking hasn't refreshed. There may be a newer scan."
@@ -943,6 +966,7 @@ def brief(s: Data, internal_notes: list[str] | None = None) -> Data:
     return {
         "now": london(s["now"]) + " (London)",  # type: ignore[operator]
         "why_you_are_awake": [x["detail"] for x in s["reasons"]],
+        **({"logistics_out_of_reach": OUTAGE.format(london(gone["since"]))} if gone else {}),
         "parcel": parcel,
         "conversation": [message_view(m) for m in shown[-VISIBLE:]],
         "earlier_messages_not_shown": max(0, len(shown) - VISIBLE),
@@ -976,7 +1000,7 @@ def brief(s: Data, internal_notes: list[str] | None = None) -> Data:
             "progress": progress(s, r),
             **({"customer_sees": shown_status(r)} if raised_by_otto(r) else {}),
             **({"answer_possible_from": london(r["answer_from"])} if r.get("answer_from") else {}),
-            "dispatch_aims_to_answer_by": london(r["due"]),
+            **answer_time(s, r),
         },
         "answers_from_colleagues": [
             {

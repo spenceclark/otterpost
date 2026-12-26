@@ -100,6 +100,10 @@ export function Customer(props: CaseView) {
   const { parcel } = props;
   if (location.pathname === "/phone") return <div className="handset"><PhoneInbox {...props} /></div>;
   return <div className="customer">
+    {parcel.unreachable_since && <p className="outage" role="status">
+      <strong>We can’t reach our parcel system right now.</strong> The tracking here is from {stamp(parcel.unreachable_since)} London.
+      {parcel.owner === "otto" && " You can still write to Otto."}
+    </p>}
     <div className="summary">
       <section className="hero">
         <div>

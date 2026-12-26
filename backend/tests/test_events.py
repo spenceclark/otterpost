@@ -1,9 +1,11 @@
 """Readings, requests and ownership, with nothing decided on Otto's behalf."""
 
+from datetime import timedelta
+
 import pytest
 from cases import Case, follow_up
 from otterpost.domain import events
-from otterpost.domain.case import Refused, active, brief, open_request
+from otterpost.domain.case import Refused, active, brief, dt, execute, open_request
 
 REPLY = ("reply", {"so_far": "-", "body": "Hello."})
 
@@ -190,3 +192,74 @@ def test_text_follow_up_is_blocked_not_lost_after_stop():
     case.s["reasons"] = []
     case.clock("17:30", stuck=True)
     assert not case.texts() and "texts are off" in case.s["risk"]
+
+
+# Logistics out of reach
+
+
+LOST = dt("2026-12-26T09:00:00+00:00")  # Real time, which has nothing to do with the case's clock.
+
+
+def lose(case: Case, minutes: float, stuck: bool = False) -> None:
+    events.lose(case.s, case.parcel["clock_at"], LOST, LOST + timedelta(minutes=minutes))
+    events.tick(case.s, stuck)
+
+
+def test_time_and_deadlines_carry_on_without_logistics():
+    case = Case()
+    case.says("keep me posted")
+    case.does(("make_follow_up", follow_up(case, "16:10", "16:20")), REPLY)
+    lose(case, 0.5)
+    assert case.s["now"].startswith("2026-12-21T16:00")
+    lose(case, 9.9)
+    assert not case.s["reasons"]
+    lose(case, 10)
+    assert case.kinds() == {"due"}
+    lose(case, 20, stuck=True)
+    assert "Automatic message" in case.sent()[-1]["body"]
+
+
+def test_he_is_told_what_he_cannot_see_and_nothing_is_booked():
+    case = Case(scan_status="attempt_failed")
+    case.facts["can_assist"] = True
+    case.says("bring it back tomorrow")
+    lose(case, 1)
+    view = brief(case.s)
+    assert "out of reach since Mon 21 Dec 2026 16:00" in view["logistics_out_of_reach"]
+    assert "Last read at" in view["parcel"]["warning"]
+    lose(case, 20)
+    assert events.view(case.s, 1, False)["checked_at"] == "2026-12-21T16:00:00+00:00"
+    with pytest.raises(Refused, match="Logistics can't be reached"):
+        execute(case.s, "request_access_check", {"reason": "Gate"})
+    asked = execute(case.s, "ask_colleague", {"title": "Gate", "details": "Which one?"})
+    assert "can't open it" in asked["progress"] and "dispatch_aims_to_answer_by" not in asked
+
+
+def test_an_outage_alone_wakes_nobody():
+    case = Case()
+    lose(case, 30)
+    case.read()
+    assert not case.s["reasons"] and "unreachable" not in case.s
+    assert "logistics_out_of_reach" not in brief(case.s)
+
+
+def test_reconnecting_wakes_him_when_he_wrote_and_never_turns_time_back():
+    case = Case()
+    case.says("any news?")
+    lose(case, 30)
+    case.does(REPLY)
+    # The demo clock stood still meanwhile. A new reading still counts, and time doesn't go back.
+    assert case.read(scan_status="attempt_failed")
+    assert case.kinds() == {"reconnected", "scan"}
+    assert dt(case.s["now"]) == dt("2026-12-21T16:30:00+00:00")
+    assert not case.read(clock_at="2026-12-21T15:59:00+00:00")
+
+
+def test_reconnecting_to_a_case_a_person_holds_wakes_nobody():
+    case = Case()
+    case.says("any news?")
+    lose(case, 1)
+    case.does(REPLY)
+    case.owner = "operator"
+    case.read()
+    assert not case.s["reasons"]

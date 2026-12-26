@@ -90,6 +90,7 @@ small { color: var(--muted) }
 .phone > button.link { color: var(--muted); margin: 10px 0 -4px; font-size: .85rem; padding-left: 0 }
 .stop-texts { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px }
 .stop-texts .form-actions { margin-top: 10px; font-size: .9rem }
+.outage { grid-column: 1 / -1; margin: 0; padding: 14px 18px; background: white; border-left: 5px solid var(--orange) }
 .sms-picker { margin: 0 0 16px; border-left: 5px solid var(--orange) }
 .sms-picker p { margin-top: 6px }
 .sms-picker div { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px }
