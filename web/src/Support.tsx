@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Bot, CheckCircle2, Clock3, Headphones, MessageCircle, RadioTower, Truck } from "lucide-react";
-import { DepotChoice, FactFromAnswer, Given } from "./Knowledge";
+import { DepotChoice, FactFromAnswer, Given, Told } from "./Knowledge";
 import { londonInput, readTurns, stamp, time, type Answer, type CaseView, type FollowUp, type Support, type Turn } from "./demo";
 
 const byText = (f: FollowUp) => f.channel === "sms";
@@ -124,7 +124,19 @@ function RequestPanel(props: CaseView & { operator: string; openKnowledge?: () =
     <ol className="entries">
       {r.entries.map((e, i) => <li key={i}><small>{e.by} · {stamp(e.at)}</small><p>{e.body}</p></li>)}
     </ol>
-    <Given parcel={p} open={props.openKnowledge} />
+    {r.check_wait ? <section className="given wait" aria-label="Does it have to wait?">
+      <strong><Clock3 size={16} />Otto is waiting until {stamp(r.answer_from!)} for this</strong>
+      <p>When he chose that time, he had been told this. Is it still right, and does this have to wait?</p>
+      <ul>{r.hold!.told.map(f => <Told key={f.number} f={f} />)}</ul>
+      <div className="choices">
+        <button disabled={busy} onClick={() => change("wait")}>Yes, it has to wait</button>
+        <button className="secondary" disabled={busy} onClick={() => change("answer_now")}>No, we can look now</button>
+      </div>
+      {props.openKnowledge && <button className="link" onClick={props.openKnowledge}>Not right any more?</button>}
+    </section> : <>
+      {r.hold?.by && early && <p className="from">{r.hold.by} agreed that it waits · {stamp(r.hold.at!)}</p>}
+      <Given parcel={p} open={props.openKnowledge} />
+    </>}
     <div className="choices">
       {!r.claimant && <button disabled={busy} onClick={() => change("claim")}>Claim request</button>}
       {mine && <button disabled={busy} onClick={() => change("release")}>Release request</button>}
@@ -238,7 +250,8 @@ export function Turns({ reference, revision }: { reference: string; revision: nu
         {t.outcome === "superseded" ? "Restarted, because something new happened" : t.outcome === "failed" ? "Failed" : ""}
         <span>{t.trace.model_calls} model {t.trace.model_calls === 1 ? "call" : "calls"} · {t.trace.seconds} s</span></div>
       <p>{t.trace.woken_by.join(" ")}</p>
-      {t.facts?.map(f => <p className="from" key={f.number}>Told about the depot · fact {f.number} · {f.fact}</p>)}
+      {t.facts?.map(f => <p className="from" key={f.number}>Told about the depot · fact {f.number} · {f.fact}
+        {t.trace.knowledge?.disputed?.includes(f.number) && " · told that an answer disagrees"}</p>)}
       {!!t.trace.knowledge?.left_out?.length && <p className="from">Over the limit, so not told: fact {t.trace.knowledge.left_out.join(", ")}</p>}
       {t.trace.knowledge?.unavailable && <p className="from">Facts about the depot couldn’t be read, so he worked without them.</p>}
       <ol>{t.trace.steps.map((step, i) => <li key={i} className={step.result.refused ? "refused" : ""}>

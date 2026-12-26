@@ -28,13 +28,19 @@ itself. The people on the support desk decide on everything you find, and use th
 customers.
 
 A fact belongs on the record when it would still hold in the days after the answer was given, for anyone's \
-parcel at that depot. It has to be about that depot in particular. The company's own rules are kept \
+parcel at that depot. That includes something temporary, with the date it ends. It has to be about that depot in particular. The company's own rules are kept \
 elsewhere. Most answers are only about one parcel on one day, and an answer like that gives you \
 nothing. Finding nothing is a normal night.
 
 Write a fact so that it makes sense to someone who never saw the answer. Say only what the answer says, with \
 any limit or exception it gives, and write dates in full. Leave out reasons nobody gave, customers, parcels, \
 addresses and people's names. A fact describes the depot. It doesn't tell anyone what to do.
+
+Sometimes an answer shows how a depot works, but only says how it was that day, and you can't tell from it \
+whether other days are the same. Then write down the fact as it would be if they are, and add a question \
+about what the answer leaves open. The people on the support desk can find out. Something that went wrong \
+or was arranged for that day alone is over by the time anyone reads this, so it needs no question and gives \
+you nothing.
 
 Compare each finding with what is already on record for that depot. If two answers disagree, go by the later \
 one.
@@ -59,6 +65,10 @@ class Finding(BaseModel):
         "supports a fact, or if the answers only say that a fact is wrong and not what is true now."
     )
     sources: list[str] = Field(description="The ids of the answers that say so.")
+    question: str | None = Field(
+        description="What someone has to find out before this can go on the record, as one short "
+        "question. Null if the answer settles it."
+    )
 
 
 class Findings(BaseModel):
@@ -69,7 +79,13 @@ class Findings(BaseModel):
 def scripted(depots: list[Data]) -> list[Data]:
     """Findings a test wrote into the answers, as `[[finding {json}]]`. It never reads language."""
     return [
-        {"fact_number": None, "fact": None, "sources": [a["id"]], **json.loads(raw)}
+        {
+            "fact_number": None,
+            "fact": None,
+            "question": None,
+            "sources": [a["id"]],
+            **json.loads(raw),
+        }
         for d in depots
         for a in d["answers"]
         for raw in re.findall(r"\[\[finding (\{.*?\})\]\]", a["answer"], re.DOTALL)

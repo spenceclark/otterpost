@@ -15,6 +15,7 @@ from otterpost.domain.case import (
     Data,
     accept,
     active,
+    agree_to_wait,
     ask,
     can_text,
     describe,
@@ -37,6 +38,7 @@ from otterpost.domain.case import (
     send,
     set_depot,
     shown_status,
+    unchecked,
     wake,
 )
 
@@ -456,6 +458,10 @@ def staff_command(s: Data, b: Data, actor: str, name: str) -> None:
     )
     assert r
     mine = r.get("actor") == actor
+    if op in ("wait", "answer_now"):
+        agree_to_wait(s, r, op == "wait", name)
+        r["revision"] += 1
+        return
     match op:
         case "claim":
             require(not r["claimant"], "Already claimed.")
@@ -566,7 +572,12 @@ def view(s: Data, revision: int, staff: bool) -> Data:
         result["answer"] = {k: replies[-1][k] for k in keys if k in replies[-1]}
     if staff:
         result.update(
-            request=r and {**r, "escalate_at": (dt(r["due"]) - CHASE).isoformat()},
+            request=r
+            and {
+                **r,
+                "escalate_at": (dt(r["due"]) - CHASE).isoformat(),
+                "check_wait": unchecked(s, r),
+            },
             notes=[{**n, "sequence": sequence_of(s, n["message"])} for n in active(s, "notes")],
             answers=s["answers"],
             history=[terms(f) for f in s["follow_ups"] if f["state"] != "active"],

@@ -115,6 +115,25 @@ def test_removed_means_gone_everywhere_and_not_saved_back(who):
     assert len(seen(case)) == 1
 
 
+@pytest.mark.parametrize("who", ["customer", "dispatch", "otto"])
+def test_he_is_told_when_dispatch_took_something_away_and_never_what(who):
+    case, _ = told("SENTINEL I work nights")
+    if who == "customer":
+        events.customer_command(case.s, {"operation": "forget", "id": 1})
+    elif who == "dispatch":
+        case.desk("forget", id=1)
+    else:
+        asked = case.says("Forget that please")
+        case.does(("forget_about_customer", {"item": 1, "message": asked}), QUIET)
+    line = brief(projection(case.s)).get("withdrawn_by_dispatch")
+    if who == "dispatch":
+        assert line and line.startswith("Dispatch removed something known about this customer at")
+        assert "SENTINEL" not in line and "nights" not in line
+        assert not case.s["reasons"], "It isn't a reason to write to the customer"
+    else:
+        assert line is None
+
+
 def test_a_message_can_be_saved_from_again_only_on_another_parcel_or_after_a_correction():
     case, message = told()
     case.does(("remember_customer", {"note": "Nights.", "message": message, "replaces": 1}), QUIET)

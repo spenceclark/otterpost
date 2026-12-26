@@ -46,19 +46,26 @@ export type Answer = {
 };
 export type SupportRequest = {
   id: number; title: string; revision: number; due: string; escalate_at: string; urgent: boolean; transfer: boolean;
-  claimant: string | null; answer_from?: string | null; escalated?: string; attempted?: string; entries: { at: string; by: string; body: string }[];
+  claimant: string | null; answer_from?: string | null;
+  /** Otto put it off, and these are the facts he had. `check_wait` until a dispatcher agrees or says it needn't wait. */
+  hold?: { told: GivenFact[]; by?: string; at?: string }; check_wait: boolean;
+  escalated?: string; attempted?: string; entries: { at: string; by: string; body: string }[];
 };
 /** Something Otto knows about the customer, whichever of their parcels it came from. */
 export type Known = { id: number; at: string; note: string; parcel: string; message: number };
 /** A fact about a depot, as Otto is given it. */
-export type GivenFact = { number: number; fact: string; source: string; confirmed: string; check_at: string };
+export type GivenFact = { number: number; fact: string; source: string; confirmed: string; check_at: string;
+  /** When an answer disagreed with it, until somebody decides. Otto is told the same. */
+  disputed: string | null };
 /** One wording of a fact. Changing the words makes another. */
 export type Fact = Omit<GivenFact, "check_at"> & {
   depot: string; state: "draft" | "approved" | "rejected" | "withdrawn" | "replaced"; check_at: string | null;
   reference: string | null; answer: number | null; replaces: number | null; first_seen: string;
   written_by: string; written: string; approved_by: string | null; approved: string | null;
-  ended_by: string | null; ended: string | null; given_to: string[];
-  /** The answers behind it, others that say the same, and newer ones that disagree. */
+  ended_by: string | null; ended: string | null;
+  /** What the overnight review couldn't tell from the answer. */
+  question: string | null; given_to: string[];
+  /** The answers behind it, others that say the same, and ones that disagree. */
   sources: Quote[]; also: Quote[]; against: (Quote & { draft: number | null })[];
   /** Facts a review's draft contradicts, or says again after someone turned it down. One at most. */
   disagrees_with: number[]; turned_down: number[];
@@ -89,7 +96,7 @@ export type Turn = {
   id: string; clock_at: string; outcome: "committed" | "superseded" | "failed";
   facts?: { number: number; fact: string | null }[];
   trace: { woken_by: string[]; model_calls: number; seconds: number;
-    knowledge?: { given?: number[]; left_out?: number[]; unavailable?: string };
+    knowledge?: { given?: number[]; left_out?: number[]; disputed?: number[]; unavailable?: string };
     steps: { tool: string; args: object; result: { refused?: string } }[] };
 };
 export type Parcel = {

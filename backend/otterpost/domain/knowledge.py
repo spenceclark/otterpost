@@ -55,7 +55,9 @@ def add(
         0 < len(fact) <= 300 and 0 < len(source) <= 60,
         "Say what is true, in up to 300 characters, and who said so.",
     )
-    leaves_customers_out(f"{fact} {source}", cases, sources or [more.get("reference")])
+    leaves_customers_out(
+        f"{fact} {source} {more.get('question') or ''}", cases, sources or [more.get("reference")]
+    )
     row = {
         "number": max((f["number"] for f in facts), default=0) + 1,
         "request_id": b["request_id"],
@@ -74,6 +76,7 @@ def add(
         "approved": None,
         "ended_by": None,
         "ended": None,
+        "question": None,  # What the review couldn't tell, for whoever decides.
         **more,
     }
     facts.append(row)

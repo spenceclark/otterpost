@@ -333,7 +333,12 @@ def advice(case: Data) -> Data:
         return {}
     k = given(case)
     if "facts" in k:
-        k = {"given": [f["number"] for f in k["facts"]], "left_out": k["left_out"]}
+        disputed = [f["number"] for f in k["facts"] if f["disputed"]]
+        k = {
+            "given": [f["number"] for f in k["facts"]],
+            "left_out": k["left_out"],
+            **({"disputed": disputed} if disputed else {}),
+        }
     return {"knowledge": k}
 
 
@@ -406,6 +411,11 @@ async def run_turn(
             "skills_given": skills,
             **(
                 {"known_about_customer": [i["id"] for i in known(case)]} if "memory" in case else {}
+            ),
+            **(
+                {"told_of_withdrawal": case["memory"]["withdrawn"]}
+                if case.get("memory", {}).get("withdrawn")
+                else {}
             ),
             **advice(case),
             "steps": turn.steps,

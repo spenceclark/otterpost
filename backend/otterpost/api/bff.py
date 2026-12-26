@@ -168,7 +168,7 @@ async def live():
 async def ready():
     state = app.state
     async with state.pool.connection() as db:
-        if not await (await db.execute("SELECT 1 FROM migrations WHERE version=10")).fetchone():
+        if not await (await db.execute("SELECT 1 FROM migrations WHERE version=11")).fetchone():
             raise HTTPException(503)
     # Restarting this application can't bring Logistics back, and it has promises to keep meanwhile.
     if not state.outage and not (await state.vendor.get("/health/ready")).is_success:

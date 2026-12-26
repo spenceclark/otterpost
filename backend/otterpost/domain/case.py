@@ -539,6 +539,8 @@ def end_memory(s: Data, number: int, state: str, by: str) -> None:
     require(row, f"Nothing known about this customer has the id {number}.")
     assert row
     row.update(state=state, ended=s["now"], ended_by=by)
+    if state == "withdrawn":
+        s["memory"]["withdrawn"] = s["now"]
     if state != "replaced" and row["parcel"] == s["reference"]:
         s["memory"]["removed"].append(row["message"])
 
@@ -572,7 +574,7 @@ def remember_customer(s: Data, a: Data) -> Data:
 
 # What Dispatch has approved about the depot that handles this parcel
 
-SEEN = ("number", "fact", "source", "confirmed", "check_at")
+SEEN = ("number", "fact", "source", "confirmed", "check_at", "disputed")
 
 
 def given(s: Data) -> Data:
@@ -587,7 +589,7 @@ def given(s: Data) -> Data:
     facts.sort(key=lambda f: (dt(f["confirmed"]), f["number"]), reverse=True)
     return {
         "depot": k["depot"],
-        "facts": [{key: f[key] for key in SEEN} for f in facts[:GIVEN]],
+        "facts": [{key: f.get(key) for key in SEEN} for f in facts[:GIVEN]],
         "left_out": k.get("left_out", []) + [f["number"] for f in facts[GIVEN:]],
     }
 
@@ -627,6 +629,7 @@ def ask(
     his = by == "Otto" and not transfer
     if r:
         his = his and not r["transfer"] and all(e["by"] == "Otto" for e in r["entries"])
+        his = his and not r.get("timed_by_dispatch")
         urgent = urgent or r["urgent"]
     moved = his and answer_from is not None
     if r and his and not moved and not pressing:
@@ -663,9 +666,40 @@ def ask(
         s["requests"].append(r)
     r["due"] = due.isoformat()
     r["answer_from"] = start.isoformat() if start > dt(s["now"]) else None
+    if moved or not r["answer_from"]:
+        r.pop("hold", None)
+    if moved and r["answer_from"] and (told := given(s).get("facts") if "knowledge" in s else None):
+        # He may have put it off because of one of these, and any of them can be out of date.
+        r["hold"] = {"told": told}
     r["transfer"] = r["transfer"] or transfer
     log(s, f"{title} · {details}", by, request=r["id"])
     return r
+
+
+def unchecked(s: Data, r: Data) -> bool:
+    """Held back by Otto, who had facts about the depot, and no dispatcher has agreed to the wait."""
+    hold = r.get("hold")
+    return bool(hold and not hold.get("by") and dt(r["answer_from"]) > dt(s["now"]))
+
+
+def agree_to_wait(s: Data, r: Data, wait: bool, name: str) -> None:
+    require(unchecked(s, r), "Nobody needs to decide on that wait any more.")
+    until = london(r["answer_from"])
+    if wait:
+        r["hold"].update(by=name, at=s["now"])
+        log(s, f"Agreed it waits until {until} · {r['title']}", name, request=r["id"])
+        return
+    # A dispatcher knows better, so Otto can't put this one off again.
+    r.pop("hold")
+    r.update(answer_from=None, timed_by_dispatch=True)
+    due = dt(s["now"]) + RESPONSE[r["urgent"]]
+    for f in active(s, "follow_ups"):
+        if dt(s["now"]) < dt(f["contact_by"]) < due:
+            due = dt(f["contact_by"])
+    r["due"] = due.isoformat()
+    r.pop("escalated", None)
+    r.pop("overdue", None)
+    log(s, f"No need to wait until {until} · {r['title']}", name, request=r["id"])
 
 
 def progress(s: Data, r: Data) -> str:
@@ -1060,6 +1094,17 @@ def known_view(s: Data, i: Data) -> Data:
     }
 
 
+def withdrawn_view(s: Data) -> Data:
+    """That Dispatch took something away, and when. What it said is deleted, so he can't be told."""
+    at = s.get("memory", {}).get("withdrawn")
+    if not at:
+        return {}
+    return {
+        "withdrawn_by_dispatch": f"Dispatch removed something known about this customer at {london(at)} "
+        f"({ago(s, at)}). It was deleted, so what it said isn't kept."
+    }
+
+
 def depot_view(s: Data) -> Data:
     """Data in the case, like a colleague's answer. With no fact to give there is no block."""
     k = given(s) if "knowledge" in s else {}
@@ -1073,6 +1118,14 @@ def depot_view(s: Data) -> Data:
                     "fact": redact(f["fact"]),
                     "said_by": redact(f["source"]),
                     "last_confirmed": f"{london(f['confirmed'])} ({ago(s, f['confirmed'])})",
+                    **(
+                        {
+                            "disputed": f"An answer Dispatch gave at {london(f['disputed'])} disagrees "
+                            "with this. Nobody has decided yet which is right."
+                        }
+                        if f["disputed"]
+                        else {}
+                    ),
                 }
                 for f in k["facts"]
             ],
@@ -1134,6 +1187,7 @@ def brief(s: Data, internal_notes: list[str] | None = None) -> Data:
             if "memory" in s
             else {}
         ),
+        **withdrawn_view(s),
         "follow_ups_promised": [follow_up_view(f) for f in active(s, "follow_ups")],
         # A changed promise lives on as the one that replaced it.
         "follow_ups_ended": [
@@ -1200,13 +1254,16 @@ def projection(s: Data) -> Data:
         for m in s["history"]
         if m["shared"]
     ]
-    view["requests"] = [{k: v for k, v in r.items() if k != "actor"} for r in s["requests"]]
+    view["requests"] = [
+        {k: v for k, v in r.items() if k not in ("actor", "hold")} for r in s["requests"]
+    ]
     view["answers"] = [{k: v for k, v in f.items() if k not in UNSEEN} for f in s["answers"]]
     view["effects"] = [{"id": "", "state": e["state"]} for e in s["effects"]]
     if "memory" in s:
         view["memory"] = {
             "last": s["memory"]["last"],
             "removed": s["memory"]["removed"],
+            "withdrawn": s["memory"].get("withdrawn"),
             "items": [{**i, "note": redact(i["note"])} for i in known(s)],
         }
     if "knowledge" in s:

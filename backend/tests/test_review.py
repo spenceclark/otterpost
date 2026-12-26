@@ -154,15 +154,44 @@ def test_a_new_finding_is_a_draft_with_its_answers_and_their_dates():
     assert (fact["depot"], fact["source"], fact["check_at"]) == ("Croydon", "Croydon depot", None)
 
 
-def test_saying_the_same_again_is_evidence_and_only_a_person_moves_the_dates():
+def test_saying_the_same_again_moves_when_it_was_last_confirmed_and_nothing_else():
     night = Night(answer(1)).in_use(answer(2))
     before = dict(night.facts[0])
     kept, _ = night.reads({"kind": "supports", "fact_number": 1, "fact": "x", "sources": ["A1"]})
-    assert night.facts == [before] and (kept[0]["number"], kept[0]["draft"]) == (1, None)
+    assert night.facts == [{**before, "confirmed": "2026-12-21T10:00:00+00:00"}]
+    assert (kept[0]["number"], kept[0]["draft"]) == (1, None)
     # The model called it new, but the words are already on record.
     night.cases[1]["answers"].append(answer(3))
     kept, _ = night.reads({"fact": ROUTES.upper().rstrip("."), "sources": ["A1"]})
-    assert night.facts == [before] and kept[0]["kind"] == "supports"
+    assert night.facts == [{**before, "confirmed": "2026-12-21T11:00:00+00:00"}]
+    assert kept[0]["kind"] == "supports"
+
+
+def test_an_older_answer_or_an_uncertain_one_confirms_nothing():
+    night = Night(answer(5)).in_use(answer(2), answer(6))
+    before = dict(night.facts[0])
+    same = {"kind": "supports", "fact_number": 1}
+    kept, _ = night.reads(
+        {**same, "sources": ["A1"]}, {**same, "sources": ["A2"], "question": "Every day?"}
+    )
+    assert night.facts == [before] and len(kept) == 2
+
+
+def test_a_draft_carries_what_the_review_could_not_tell_and_otto_never_sees_it():
+    night = Night(answer(1))
+    night.reads({"fact": ROUTES, "question": " Is that\nevery day? ", "sources": ["A1"]})
+    assert night.facts[0]["question"] == "Is that every day?"
+    night.press("approve", 1, check_at=CHECK)
+    case = Case(knowledge=depot(*night.facts))
+    assert "every day" not in json.dumps([projection(case.s), brief(case.s)])
+
+
+def test_a_question_cannot_name_a_customer_or_run_on():
+    night = Night(answer(1))
+    for question in ("Did Jo Bloggs mean every day?", "x" * 301):
+        _, left_out = night.reads({"fact": ROUTES, "question": question, "sources": ["A1"]})
+        night.done.clear()
+        assert left_out and not night.facts
 
 
 def test_a_draft_said_again_takes_the_later_date():
@@ -290,7 +319,13 @@ def read(form: dict) -> dict:
 
 
 def test_a_form_that_does_not_fit_fails_the_run_and_still_reports_its_cost():
-    good = {"kind": "new", "fact_number": None, "fact": ROUTES, "sources": ["A1"]}
+    good = {
+        "kind": "new",
+        "fact_number": None,
+        "fact": ROUTES,
+        "sources": ["A1"],
+        "question": None,
+    }
     done = read({"findings": [good]})
     assert (done["findings"], done["error"], done["cost_usd"]) == ([good], None, "0.002")
     bad = read({"findings": [{**good, "approve": True}]})

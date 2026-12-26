@@ -22,6 +22,7 @@ from test_business_facts import (
     facts,
     given,
     press,
+    turns,
 )
 
 pytestmark = pytest.mark.skipif(
@@ -217,7 +218,9 @@ def test_it_never_reads_a_private_note_or_an_answer_for_just_this_case(client: A
     assert finished(client, 2)["answers"] == 1 and facts(client) == []
 
 
-def test_a_wrong_fact_can_be_flagged_and_a_person_settles_it(client: Actors) -> None:
+def test_a_wrong_fact_can_be_flagged_and_a_person_settles_it(
+    client: Actors, sam: httpx.Client
+) -> None:
     answered(client, ALEX, finding(fact=ROUTES))
     tonight(client)
     finished(client, 2)
@@ -227,8 +230,71 @@ def test_a_wrong_fact_can_be_flagged_and_a_person_settles_it(client: Actors) -> 
     finished(client, 3)
     (fact,) = facts(client)
     assert fact["state"] == "approved" and fact["against"][0]["draft"] is None
+
+    def told() -> tuple[list[int], list[int]]:
+        """What he was given on the next turn, and which of it he was told is disputed."""
+        given(client, sam, CROYDON)
+        trace = turns(client, CROYDON)[0]["trace"]["knowledge"]
+        return trace["given"], trace.get("disputed", [])
+
+    assert fact["disputed"] and told() == ([1], [1])
     press(client.dispatch, "confirm", number=1, check_at=CHECK).raise_for_status()
-    assert facts(client)[0]["against"] == []
+    assert facts(client)[0]["against"] == [] and not facts(client)[0]["disputed"]
+    assert told() == ([1], [])
+
+
+def test_a_dispute_ends_with_the_decision_on_the_draft_or_a_corrected_answer(
+    client: Actors, sam: httpx.Client
+) -> None:
+    answered(client, ALEX, finding(fact=ROUTES))
+    tonight(client)
+    finished(client, 2)
+    approve(client, 1)
+    answered(client, CROYDON, finding("contradicts", fact_number=1, fact=EARLY))
+    tonight(client)
+    finished(client, 3)
+    assert facts(client)[0]["disputed"]
+    words = {"fact": EARLY + " It was 07:30.", "source": "Croydon depot"}
+    press(client.dispatch, "edit", number=2, **words).raise_for_status()
+    assert facts(client)[0]["disputed"], "Better words for the draft decide nothing"
+    press(client.dispatch, "reject", number=3).raise_for_status()
+    assert not facts(client)[0]["disputed"]
+
+    answered(client, CROYDON, finding("contradicts", fact_number=1))
+    tonight(client)
+    finished(client, 4)
+    assert facts(client)[0]["disputed"]
+    desk = client.dispatch.get(f"/api/dispatch/parcels/{CROYDON}").json()["support"]
+    fixed = {"operation": "correct", "id": 2, "depot": "Croydon depot", "summary": "Not so."}
+    body = {"request_id": str(uuid4()), "revision": desk["revision"], "verified": True, **fixed}
+    client.dispatch.post(f"/api/cases/{CROYDON}", json=body).raise_for_status()
+    assert not facts(client)[0]["disputed"]
+
+
+def test_an_answer_that_agrees_moves_the_date_and_not_the_next_check(client: Actors) -> None:
+    answered(client, ALEX, finding(fact=ROUTES))
+    tonight(client)
+    finished(client, 2)
+    approve(client, 1)
+    before = facts(client)[0]
+    client.dispatch.get("/api/dispatch/queue").raise_for_status()
+    command(client, "morning_review").raise_for_status()  # Another day.
+    answered(client, CROYDON, finding("supports", fact_number=1))
+    tonight(client)
+    until(lambda: facts(client)[0]["also"], "The answer was never read")
+    after = facts(client)[0]
+    assert after["confirmed"] > before["confirmed"] and after["check_at"] == before["check_at"]
+    assert after["approved"] == before["approved"]
+
+
+def test_what_it_could_not_tell_is_put_to_the_person_who_decides(client: Actors) -> None:
+    answered(client, ALEX, finding(fact=ROUTES, question="Is that every day?"))
+    tonight(client)
+    finished(client, 2)
+    assert facts(client)[0]["question"] == "Is that every day?"
+    words = {"fact": "Croydon sets its routes at 07:30 on weekdays.", "source": "Croydon depot"}
+    press(client.dispatch, "edit", number=1, **words).raise_for_status()
+    assert facts(client)[1]["question"] is None and facts(client)[1]["state"] == "draft"
 
 
 def test_better_words_for_a_draft_keep_the_answers_behind_it(client: Actors) -> None:

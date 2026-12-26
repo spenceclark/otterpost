@@ -20,17 +20,19 @@ def enabled() -> bool:
 
 
 async def load(db: Any, row: Data) -> Data:
-    """What is in use for this customer, the last number given out, and which messages on this
-    parcel had something removed."""
+    """What is in use for this customer, the last number given out, which messages on this parcel
+    had something removed, and when Dispatch last removed anything from any of their parcels."""
     rows = await (
         await db.execute(
-            """SELECT number,reference,message,note,state,clock_at FROM customer_memory
+            """SELECT number,reference,message,note,state,clock_at,ended_clock_at FROM customer_memory
             WHERE workspace_id=%s AND customer_id=%s ORDER BY number""",
             (row["workspace_id"], row["customer_id"]),
         )
     ).fetchall()
+    withdrawn = [r["ended_clock_at"] for r in rows if r["state"] == "withdrawn"]
     return {
         "last": rows[-1]["number"] if rows else 0,
+        "withdrawn": max(withdrawn).astimezone(UTC).isoformat() if withdrawn else None,
         "removed": [
             r["message"]
             for r in rows

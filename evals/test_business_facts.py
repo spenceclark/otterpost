@@ -5,6 +5,7 @@ model does what a test tells it to, so these say nothing about how Otto uses a f
 """
 
 import os
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -88,6 +89,30 @@ def test_robin_explains_once_and_another_customer_benefits(
     press(client.dispatch, "withdraw", number=number).raise_for_status()
     assert given(client, sam, CROYDON) == []
     assert facts(client)[0]["state"] == "withdrawn"
+
+
+def test_a_wait_that_may_rest_on_a_fact_comes_to_dispatch_at_once(client: Actors) -> None:
+    def queued() -> dict[str, Any]:
+        rows = client.dispatch.get("/api/dispatch/queue").raise_for_status().json()
+        return next(r for r in rows if r["reference"] == ALEX)
+
+    approve(client, write(client))
+    now = client.dispatch.get(f"/api/dispatch/parcels/{ALEX}").json()["clock_at"]
+    tomorrow = (datetime.fromisoformat(now) + timedelta(days=1)).strftime("%Y-%m-%dT07:30")
+    ask = do("ask_colleague", title="Which van?", details="Please ask.", answer_from=tomorrow)
+    say(client.alex, ALEX, "When? " + ask)
+    quiet(client.alex, ALEX)
+    row = queued()
+    assert (row["state"], row["next_action"]) == ("review", "Does it have to wait?")
+    assert row["deadline"][:10] == tomorrow[:10]
+    r = client.dispatch.get(f"/api/dispatch/parcels/{ALEX}").json()["support"]["request"]
+    assert r["check_wait"] and [f["fact"] for f in r["hold"]["told"]] == [ROUTES]
+    assert ROUTES not in str(page(client.alex, ALEX)), "A customer was shown it"
+    press_it = {"id": r["id"], "request_revision": r["revision"]}
+    case(client.dispatch, "answer_now", **press_it).raise_for_status()
+    assert case(client.dispatch, "wait", **press_it).status_code == 409
+    row = queued()
+    assert (row["next_action"], row["deadline"][:10]) == ("Which van?", now[:10])
 
 
 def test_withdrawing_during_a_turn_restarts_it(client: Actors, sam: httpx.Client) -> None:

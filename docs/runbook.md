@@ -87,6 +87,8 @@ To show it with one customer helping another:
 4. Under **Knowledge**, approve it. Write as Sam again, and he does. **What Otto did** on the case shows the facts he was given each turn.
 5. Withdraw it. It is gone from his next turn, though he can still repeat what he has already told Sam.
 
+If Otto puts a request off after being told something about the depot, the queue says **Does it have to wait?** Open the case to see what he had been told, then press **Yes, it has to wait** or **No, we can look now**.
+
 A fact past its check-again date stops reaching Otto and goes back under **Waiting for a decision**. A reset clears all facts and puts the demo's depots back.
 
 #### The overnight review
@@ -96,7 +98,9 @@ At 02:15 London on the demo clock, a review reads the answers Dispatch has given
 1. Answer a request with something about the depot, as in step 1 above.
 2. Move the clock past 02:15, or press **Run tonight's review now** under **Knowledge**.
 3. The draft appears under **Waiting for a decision** with the answer behind it. Approve it.
-4. Answer another request with something that contradicts it, and run the review again. The old fact is flagged and stays in use until you approve the new one, or withdraw it.
+4. Answer another request with something that contradicts it, and run the review again. The old fact is flagged and stays in use until you approve the new one, or withdraw it. Until then Otto is told that an answer disagrees.
+
+A draft may come with a question, under **Find out before you approve it**, when the answer didn't show whether it's always so.
 
 Let Otto finish before you move the clock or approve a fact. Either can interrupt what he is doing, and a jump past a time he promised a customer makes that message late.
 
@@ -114,7 +118,7 @@ uv run python evals/nights.py --repeat 5 --output docs/evaluation/new-run.md
 
 #### Switching it off
 
-Set `OTTO_KNOWLEDGE=false` and run Compose again to switch off the facts and the review. Nothing is deleted. A database made before 26 December 2026 gets the new tables the next time you run `docker compose up`.
+Set `OTTO_KNOWLEDGE=false` and run Compose again to switch off the facts and the review. Nothing is deleted. An older database gets what it needs the next time you run `docker compose up`.
 
 ### Run against a named Logistics release
 
@@ -182,6 +186,14 @@ Add `--repeat 3` for steadier rates, or `--only "neighbour"` for one scenario. R
 ```powershell
 uv run python evals/memory.py --set practice --repeat 3 --output dist/memory/new-run.md
 ```
+
+[evals/doubt.py](../evals/doubt.py) plays conversations where what he was told is out of date, disputed or has been withdrawn, and some where it's still right. It runs them with and without what the desk and Otto are now shown.
+
+```powershell
+uv run python evals/doubt.py --repeat 5 --output dist/memory/new-run.md
+```
+
+It stops if OpenRouter runs out of credit, so check the balance first.
 
 [evals/keeping.py](../evals/keeping.py) sends single messages and lists what Otto chose to keep about the customer. Read it for codes, health details and things that were only true that day. Sixty turns take under a minute and cost about $0.06.
 

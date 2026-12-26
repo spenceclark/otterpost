@@ -205,6 +205,12 @@ CREATE TABLE fact_evidence (
 );
 INSERT INTO migrations(version) VALUES(10);
 \endif
+-- What the review couldn't tell from an answer, for whoever decides on the draft.
+SELECT NOT EXISTS(SELECT FROM migrations WHERE version=11) AS review_question \gset
+\if :review_question
+ALTER TABLE business_facts ADD COLUMN question text;
+INSERT INTO migrations(version) VALUES(11);
+\endif
 GRANT USAGE ON SCHEMA application TO portal_app;
 GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA application TO portal_app;
 GRANT DELETE ON commands,sessions TO portal_app;

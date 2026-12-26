@@ -1,11 +1,12 @@
 """Readings, requests and ownership, with nothing decided on Otto's behalf."""
 
+import json
 from datetime import timedelta
 
 import pytest
-from cases import Case, follow_up
+from cases import Case, approved, depot, follow_up
 from otterpost.domain import events
-from otterpost.domain.case import Refused, active, brief, dt, execute, open_request
+from otterpost.domain.case import Refused, active, brief, dt, execute, open_request, projection
 
 REPLY = ("reply", {"so_far": "-", "body": "Hello."})
 
@@ -177,6 +178,68 @@ def test_asking_for_a_person_does_not_wait_for_a_later_answer():
     assert r["due"].startswith("2026-12-21T16:10") and r["answer_from"] is None
     case.does(later, REPLY)
     assert r["due"].startswith("2026-12-21T16:10"), "a deadline already set stands"
+
+
+def held(**fact) -> Case:
+    """Otto has put a request off until tomorrow, and had been told something about the depot."""
+    known = depot(approved(1, "Croydon sets its delivery routes at 07:30.", **fact))
+    case = Case(knowledge=known)
+    case.does(("ask_colleague", {**LATER, "answer_from": case.at("07:00", 22)}), REPLY)
+    return case
+
+
+def request(case: Case) -> dict:
+    shown = events.view(case.s, 1, True)["request"]
+    assert shown
+    return shown
+
+
+def test_dispatch_is_asked_about_a_wait_that_may_rest_on_a_fact():
+    case = held()
+    shown = request(case)
+    assert shown["check_wait"] and shown["hold"]["told"][0]["number"] == 1
+    # Without a fact there is nothing to doubt, and without a wait there is nothing to ask.
+    without = Case(knowledge=depot())
+    without.does(("ask_colleague", {**LATER, "answer_from": case.at("07:00", 22)}), REPLY)
+    assert not request(without)["check_wait"]
+    at_once = Case(knowledge=depot(approved(1, "Croydon sets its delivery routes at 07:30.")))
+    at_once.does(("ask_colleague", LATER), REPLY)
+    assert not request(at_once)["check_wait"]
+    # It is between the desk and the facts. Otto isn't told that he is being checked.
+    assert "hold" not in json.dumps([projection(case.s)["requests"], brief(case.s)])
+
+
+def test_agreeing_to_the_wait_changes_no_time():
+    case = held()
+    due = request(case)["due"]
+    case.desk("wait")
+    shown = request(case)
+    assert (shown["check_wait"], shown["due"]) == (False, due)
+    assert shown["hold"]["by"] == "Robin" and not case.s["reasons"]
+    with pytest.raises(Refused, match="any more"):
+        case.desk("answer_now")
+
+
+def test_dispatch_can_say_that_it_need_not_wait_and_he_cannot_put_it_off_again():
+    case = held()
+    case.desk("answer_now")
+    r = open_request(case.s)
+    assert r and r["due"].startswith("2026-12-21T16:10") and r["answer_from"] is None
+    assert not request(case)["check_wait"] and not case.s["reasons"]
+    assert "answer_possible_from" not in brief(case.s)["request_to_dispatch"]
+    case.does(("ask_colleague", {**LATER, "answer_from": case.at("07:00", 22)}), REPLY)
+    assert r["due"].startswith("2026-12-21T16:10") and r["answer_from"] is None
+    case.clock("16:10")
+    assert "request" in case.kinds()
+
+
+def test_a_new_time_is_a_new_wait_to_check():
+    case = held()
+    case.desk("wait")
+    case.does(("ask_colleague", {**LATER, "answer_from": case.at("08:00", 22)}), REPLY)
+    assert request(case)["check_wait"]
+    case.clock("08:00", 22)
+    assert not request(case)["check_wait"], "the wait is over"
 
 
 def test_an_answer_cannot_be_put_off_for_ever():

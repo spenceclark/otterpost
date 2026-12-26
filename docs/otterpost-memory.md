@@ -1,6 +1,6 @@
 # OtterPost · What Otto remembers
 
-**Status: released by Spencer on 26 December 2026. All five [stages](#stages) are done and waiting for Spencer.** Results: [final comparison](evaluation/otto-2026-12-26/memory-final.md) and [film](evaluation/otto-2026-12-26/memory-film.md). This replaces the first version of the brief, which is in Git at `cee9e0d`. [otto.md](otto.md) still outranks this page.
+**Status: released by Spencer on 26 December 2026. All five [stages](#stages) are done and waiting for Spencer.** Results: [final comparison](evaluation/otto-2026-12-26/memory-final.md) and [film](evaluation/otto-2026-12-26/memory-film.md). Five changes followed from them. [Three still need their live comparison](evaluation/otto-2026-12-26/doubt.md). This replaces the first version of the brief, which is in Git at `cee9e0d`. [otto.md](otto.md) still outranks this page.
 
 ## Why
 
@@ -36,6 +36,7 @@ Alex, Sam, Robin and Croydon are the demo. They are [one test of a general agent
 
 - Otto saves it in his own words, linked to the customer's message, as he does with [case notes](otto.md#what-he-can-do). He decides whether something will still matter on another parcel.
 - The customer sees every item on their page and can delete it, or ask Otto to. Dispatch can withdraw it. Each takes effect on Otto's next turn, and restarts one in progress.
+- When Dispatch withdraws something, Otto is told that it happened and when. He isn't told what it was.
 - A newer item can replace an older one.
 - It is read by customer ID, which the server supplies. Another customer's memory can't be asked for.
 - Once removed, it can't be saved again from the same message. If the customer says it again, it can.
@@ -61,7 +62,8 @@ A fact says how a depot works, where that came from and when it was last seen. *
 | Depot | One depot, chosen from a list |
 | Fact | One or two sentences, with no customer details |
 | Sources | The answers it came from. Dispatch can open them, and Otto sees only who said it and when. |
-| Dates | First seen, last confirmed and a date to check it again |
+| Dates | First seen, last confirmed and a date to check it again. An answer that agrees moves the second. Only a person sets the third. |
+| Question | What the overnight review couldn't tell from the answer. Only the person deciding sees it. |
 | State | Draft, approved, rejected, withdrawn or replaced |
 
 - An approved wording never changes. An edit makes a new version, and approving it retires the old one.
@@ -76,6 +78,8 @@ A fact says how a depot works, where that came from and when it was last seen. *
 **Only the depot selects a fact.** Selecting by what the customer wrote, the topic or the parcel's status would be a rail.
 
 Withdrawing a fact also restarts a turn in progress that was given it. Promises he has already made stay, and Dispatch sees which cases had the fact.
+
+If an answer disagrees with a fact, he goes on being given it, with a line saying that an answer given on that date disagrees and nobody has decided. He isn't told what the answer said, because nobody has approved that and it was about somebody else's parcel. The line goes when a person decides, or when the answer is corrected.
 
 If the facts can't be read, he works without them and the turn records why.
 
@@ -95,14 +99,16 @@ It can't approve, replace or withdraw anything. One clear answer from a colleagu
 
 **Built on 26 December 2026.** [Monday to Wednesday runs without anyone writing a fact](evaluation/otto-2026-12-26/overnight-review.md). The [runbook](runbook.md#the-overnight-review) covers showing it. Building it settled three things:
 
-- **An answer that supports a fact** is listed under it. Only a person moves the date it was last confirmed.
-- **An answer that contradicts a fact** flags it and drafts the replacement. Otto keeps the old one until a person decides.
+- **An answer that supports a fact** is listed under it and moves the date it was last confirmed. The date to check it again stays where a person put it.
+- **An answer that contradicts a fact** flags it and drafts the replacement. Otto keeps the old one until a person decides, and is told that an answer disagrees.
+- **An answer that may only have been true that day** becomes a draft with a question, such as "Is that every evening?"
 - **Something said again after it was rejected or withdrawn** comes back as a new draft, marked as turned down before.
 
 ## In Dispatch
 
 - **On an answer:** a choice of depot, and "Just this case". Both are optional, and an urgent answer never waits for them. "Just this case" comes with stage 4, because only the review reads it.
 - **Knowledge:** drafts, approved facts and history. Approve, edit, reject or withdraw, each with a name and time. A dispatcher can write a fact directly.
+- **On a request Otto has put off:** if he had facts about the depot, the queue says **Does it have to wait?** and the request shows what he had been told. **Yes, it has to wait** changes nothing. **No, we can look now** makes it due now.
 - **On a case:** which facts Otto was given on each turn, beside what he did. Being given a fact isn't proof that he used it.
 
 ## Where it lives

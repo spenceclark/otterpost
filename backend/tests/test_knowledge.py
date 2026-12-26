@@ -92,6 +92,20 @@ def test_only_so_many_are_given_newest_confirmation_first_and_the_rest_are_recor
     assert trace == {"given": [7, 6, 5, 4, 3], "left_out": [2, 1]}
 
 
+def test_he_is_told_that_an_answer_disagrees_and_not_what_it_said():
+    against = "2026-12-21T11:00:00+00:00"
+    case = Case(knowledge=depot(approved(1, ROUTES, disputed=against), approved(2, "Other.")))
+    block = seen(case)
+    assert block
+    first, second = sorted(block["facts_approved_by_dispatch"], key=lambda f: f["fact"])
+    assert first["fact"] == ROUTES and first["disputed"].startswith(
+        "An answer Dispatch gave at Mon 21 Dec 2026 11:00 disagrees"
+    )
+    assert "disputed" not in second
+    trace = otto.advice(projection(case.s))["knowledge"]
+    assert trace["disputed"] == [1] and sorted(trace["given"]) == [1, 2]
+
+
 def test_a_fact_stops_when_it_is_due_to_be_checked():
     case = Case(knowledge=depot(approved(1, ROUTES, check_at="2026-12-21T16:30:00+00:00")))
     assert seen(case)

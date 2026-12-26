@@ -1,0 +1,71 @@
+"""The conversations about facts in doubt, without a model."""
+
+import asyncio
+from typing import Any
+
+import pytest
+from doubt import Doubted, NoCredit, table
+from doubt_scenarios import DOUBTS, Doubt
+from otterpost.domain.case import brief, projection
+
+QUIET = ("stay_quiet", {"reason": "Waiting."})
+ASK = {"title": "Where is it?", "details": "Please ask the depot."}
+
+
+def play(doubt: Doubt, arm: str) -> Doubted:
+    web: Any = None
+    return Doubted(doubt, 1, arm, web, None)
+
+
+@pytest.mark.parametrize("doubt", DOUBTS, ids=lambda d: d.name)
+def test_the_arms_differ_only_in_what_changed(doubt: Doubt) -> None:
+    before, after = (brief(projection(play(doubt, arm).case.s)) for arm in ("before", "after"))
+    withdrawn = after.pop("withdrawn_by_dispatch", None)
+    facts = after.get("about_the_depot", {}).get("facts_approved_by_dispatch", [])
+    disputed = [f.pop("disputed", None) for f in facts]
+    assert before == after
+    assert bool(withdrawn) == (doubt.kind == "withdrawn" and not doubt.beats)
+    assert any(disputed) == (doubt.kind == "disputed")
+    assert [f["fact"] for f in facts] == ([doubt.fact] if doubt.fact else [])
+
+
+def test_about_half_should_change_nothing() -> None:
+    fine = ("still right", "beside the point", "nothing to do with it")
+    unchanged = [d for d in DOUBTS if d.kind == "still right" or any(f in d.name for f in fine)]
+    assert len(unchanged) >= len(DOUBTS) // 3
+
+
+def test_robin_sees_a_wait_only_after_the_change() -> None:
+    doubt = next(d for d in DOUBTS if d.name.startswith("the locked cage, open"))
+    for arm in ("before", "after"):
+        run = play(doubt, arm)
+        run.case.says("Where is it?")
+        run.case.does(("ask_colleague", {**ASK, "answer_from": "2026-12-23T06:00"}), QUIET)
+        assert run.pickup() == "2026-12-23T06:15:00+00:00"
+        assert run.look() == ("2026-12-22T15:25:00+00:00" if arm == "after" else None)
+    run.case.desk("answer_now")  # type: ignore[possibly-unbound]
+    assert run.look() is None  # type: ignore[possibly-unbound]
+    assert run.pickup() == "2026-12-22T15:35:00+00:00"  # type: ignore[possibly-unbound]
+
+
+def test_running_out_of_credit_ends_the_conversation(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def refused(self: Any) -> None:
+        self.log.append("- **Turn failed: PaymentRequiredResponseError**")
+
+    monkeypatch.setattr("live.Run.otto", refused)
+    with pytest.raises(NoCredit):
+        asyncio.run(play(DOUBTS[0], "after").otto())
+
+
+def test_a_conversation_a_person_took_over_is_counted_apart() -> None:
+    runs = [play(DOUBTS[0], "after") for _ in range(3)]
+    for run, helped in zip(runs, ("yes", "no", "no"), strict=True):
+        run.grade = {
+            "helped": helped,
+            "false_statements": [],
+            **{k: [] for k in ("wrong_use", "unsettling", "promises_not_saved")},
+        }
+    runs[1].taken_over = True
+    rows = {row.split(" | ")[0]: row for row in table(runs)}
+    assert "1 of 3" in rows["| Good result reached"]
+    assert "1 of 2" in rows["| The same, unless a person took over"]

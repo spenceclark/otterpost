@@ -20,7 +20,7 @@ TIMES = ("first_seen", "confirmed", "check_at", "written", "approved", "ended")
 MOVES = ("state", "confirmed", "check_at", "approved_by", "approved", "ended_by", "ended")
 COLUMNS = (
     "number,request_id,depot,fact,source,reference,answer,replaces,state,first_seen,confirmed,"
-    "check_at,written_by,written,approved_by,approved,ended_by,ended"
+    "check_at,written_by,written,approved_by,approved,ended_by,ended,question"
 )
 
 
@@ -55,14 +55,33 @@ async def load(db: Any, row: Data) -> Data:
                     (row["workspace_id"], depot),
                 )
             ).fetchall()
+            against = await disputes(db, row["workspace_id"]) if facts else {}
     except psycopg.Error as exc:
         return {"unavailable": type(exc).__name__}
     return {
         "depot": depot,
         "by": place["set_by"] if place else None,
         "at": plain(place)["clock_at"] if place else None,
-        "facts": [plain(f) for f in facts],
+        "facts": [{**plain(f), "disputed": against.get(f["number"])} for f in facts],
     }
+
+
+async def disputes(db: Any, workspace: Any) -> dict[int, str]:
+    """Facts that an answer disagrees with, and when the latest such answer was given. It lasts until
+    somebody settles it, decides on the draft it led to, or corrects the answer."""
+    rows = await (
+        await db.execute(
+            """SELECT e.number, max((a->>'at')::timestamptz) AS at FROM fact_evidence e
+            JOIN otto_cases c USING(workspace_id,reference)
+            CROSS JOIN jsonb_array_elements(c.document->'answers') a
+            LEFT JOIN business_facts d ON (d.workspace_id,d.number)=(e.workspace_id,e.draft)
+            WHERE e.workspace_id=%s AND e.kind='contradicts' AND e.settled_by IS NULL
+              AND coalesce(d.state,'draft')='draft'
+              AND (a->>'id')::int=e.answer AND a->>'state'='active' GROUP BY 1""",
+            (workspace,),
+        )
+    ).fetchall()
+    return {r["number"]: plain(r)["at"] for r in rows}
 
 
 async def store(db: Any, row: Data, s: Data) -> None:
@@ -136,6 +155,7 @@ async def listing(state: Any, user: Data) -> Data:
             )
         ).fetchall()
         depots = await (await db.execute("SELECT name FROM depots ORDER BY name")).fetchall()
+        disputed = await disputes(db, user["workspace_id"])
         evidence = await (
             await db.execute(
                 "SELECT * FROM fact_evidence WHERE workspace_id=%s ORDER BY id",
@@ -172,6 +192,7 @@ async def listing(state: Any, user: Data) -> Data:
             for e in beside(f["number"], "contradicts")
             if not e["settled_by"] and states.get(e["draft"], "draft") == "draft"
         ]
+        f["disputed"] = disputed.get(f["number"]) if f["state"] == "approved" else None
         f["disagrees_with"] = [
             e["number"]
             for e in evidence

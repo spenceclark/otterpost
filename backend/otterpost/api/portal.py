@@ -81,6 +81,8 @@ def queue_item(p: Data) -> Data:
         return item("review", "Review queued SMS", due)
     if case:
         if request := case["request"]:
+            if request["check_wait"]:
+                return item("review", "Does it have to wait?", request["answer_from"])
             state = "overdue" if request.get("escalated") else "review"
             return item(state, request["title"], request["due"])
         if case["risk"]:

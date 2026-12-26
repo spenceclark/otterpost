@@ -120,6 +120,8 @@ def place(facts: list[Data], finding: Data, given: list[Data], cases: list[Data]
     depot = sources[0]["depot"]
     require(all(a["depot"] == depot for a in sources), "It mixed answers about two depots.")
     kind, words = finding["kind"], (finding.get("fact") or "").strip()
+    question = " ".join((finding.get("question") or "").split()) or None
+    require(len(question or "") <= 300, "Its question was too long.")
     known = on_record(facts, depot)
     old = next((f for f in known if f["number"] == finding.get("fact_number")), None)
     if kind == "new":
@@ -135,9 +137,8 @@ def place(facts: list[Data], finding: Data, given: list[Data], cases: list[Data]
     evidence = [{"reference": a["reference"], "answer": a["answer"]} for a in sources]
     result: Data = {"kind": kind, "number": old and old["number"], "draft": None, "from": evidence}
     if old and kind == "supports" and old["state"] in ("approved", "draft"):
-        if old["state"] == "draft":
-            # Nobody relies on a draft, so its dates follow its answers. An approved fact's dates
-            # reach Otto, so only a person moves them.
+        if not question:
+            # When it was last heard, which Otto is told. When to check it again stays as a person set it.
             old["confirmed"] = max(old["confirmed"], sources[-1]["at"], key=dt)
         return result
     if old and kind == "supports":
@@ -158,6 +159,7 @@ def place(facts: list[Data], finding: Data, given: list[Data], cases: list[Data]
         sources=[a["reference"] for a in sources],
         depot=depot,
         replaces=replaces,
+        question=question,
         **evidence[0],
         first_seen=sources[0]["at"],
         confirmed=sources[-1]["at"],

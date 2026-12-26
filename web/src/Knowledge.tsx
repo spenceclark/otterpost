@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { BookOpen, Clock3, Moon } from "lucide-react";
-import { type Answer, type Book, type BookView, type CaseView, type Fact, type Quote, type ReviewRun, londonInput, stamp } from "./demo";
+import { type Answer, type Book, type BookView, type CaseView, type Fact, type GivenFact, type Quote, type ReviewRun, londonInput, stamp } from "./demo";
 
 const DAY = 86400000;
 const fields = (event: FormEvent<HTMLFormElement>) => {
@@ -51,13 +51,18 @@ export function FactFromAnswer({ parcel, book, decide, busy, answer }: CaseView 
   </details>;
 }
 
+export function Told({ f }: { f: GivenFact }) {
+  return <li>{f.fact}<small>{f.source} · last confirmed {stamp(f.confirmed)}
+    {f.disputed && <> · an answer on {stamp(f.disputed)} disagrees, and he’s told so</>}</small></li>;
+}
+
 /** Beside a request, so that a dispatcher who knows better notices. */
 export function Given({ parcel, open }: Pick<CaseView, "parcel"> & { open?: () => void }) {
   const k = parcel.support?.knowledge;
   if (!k?.facts.length) return null;
   return <section className="given" aria-label="What Otto knows about the depot">
     <strong><BookOpen size={16} />What Otto is told about {k.depot}</strong>
-    <ul>{k.facts.map(f => <li key={f.number}>{f.fact}<small>{f.source} · last confirmed {stamp(f.confirmed)}</small></li>)}</ul>
+    <ul>{k.facts.map(f => <Told key={f.number} f={f} />)}</ul>
     {open && <button className="link" onClick={open}>Not right any more?</button>}
   </section>;
 }
@@ -90,9 +95,10 @@ function FactCard({ f, now, go, busy, decide, book }: Row) {
     <div className="byline"><strong>{f.depot} · Fact {f.number}</strong>
       {late ? <span className="flag">Due a check. Otto isn’t using it</span> : f.state === "draft" ? <span className="flag">Draft</span> : null}
       {!!f.disagrees_with.length && f.state === "draft" && <span className="flag warn">Contradicts fact {f.disagrees_with[0]}</span>}
-      {!!f.against.length && f.state === "approved" && <span className="flag warn">A newer answer disagrees</span>}
+      {!!f.against.length && f.state === "approved" && <span className="flag warn">An answer disagrees</span>}
     </div>
     <p className="words">{f.fact}</p>
+    {f.state === "draft" && f.question && <p className="question"><strong>Find out before you approve it</strong>{f.question}</p>}
     <p className="from">{f.source} · first said {stamp(f.first_seen)}, last confirmed {stamp(f.confirmed)}
       {f.check_at && <> · check again {stamp(f.check_at)}</>}</p>
     {replaces && <p className="from">Would replace: “{replaces.fact}”</p>}
@@ -103,7 +109,8 @@ function FactCard({ f, now, go, busy, decide, book }: Row) {
     {f.also.map((q, i) => <Said key={i} {...{ q, go }} label="Said again" />)}
     {f.state === "approved" && f.against.map((q, i) => <Said key={i} {...{ q, go }}
       label={q.draft ? `Disagrees. See fact ${q.draft}, waiting for a decision` : "Disagrees, without saying what is true now"} />)}
-    {f.state === "approved" && !!f.against.length && <p className="from">Otto goes on using this until you decide.</p>}
+    {f.state === "approved" && !!f.against.length && <p className="from">
+      Otto goes on being given this until you decide.{f.disputed && " He’s told that an answer disagrees, not what it said."}</p>}
     {f.state === "draft" && <form className="choices" onSubmit={event => press("approve", fields(event))}>
       <label>Check it again on · London<input type="datetime-local" name="check_at" required defaultValue={checkDate(now)} /></label>
       <button disabled={busy}>Approve</button>
@@ -121,6 +128,7 @@ function FactCard({ f, now, go, busy, decide, book }: Row) {
       }}>
         <Words fact={f.fact} source={f.source} />
         {f.state === "approved" && <p className="hint">Otto keeps the old words until the new ones are approved.</p>}
+        {f.state === "draft" && f.question && <p className="hint">Write in what you found out. The question goes.</p>}
         <button disabled={busy}>Save as a draft</button>
       </form>
     </details>}

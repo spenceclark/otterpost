@@ -222,17 +222,38 @@ test("the overnight review drafts from Dispatch's answers, and a person decides"
   await expect(old).toBeVisible();
 
   // Later the depot says something else. Nothing changes until somebody decides.
-  await answer(mark({ kind: "contradicts", fact_number: number, fact: "Croydon sets its routes at 06:00." }));
+  await answer(mark({ kind: "contradicts", fact_number: number, fact: "Croydon sets its routes at 06:00.",
+    question: "Is that every day?" }));
   await knowledge.click();
   await tonight.click();
   await expect(nights).toContainText("1 contradiction", { timeout: 20000 });
   await expect(knowledge).toContainText("1 to decide");
-  await expect(old).toContainText("A newer answer disagrees");
+  await expect(old).toContainText("An answer disagrees");
+  await expect(old).toContainText("He’s told that an answer disagrees");
   await expect(old).toContainText(`See fact ${number + 1}`);
   const second = card("Waiting for a decision", "routes at 06:00");
   await expect(second).toContainText(`Contradicts fact ${number}`);
   await expect(second).toContainText("Would replace");
+  await expect(second).toContainText("Find out before you approve it");
+  await expect(second).toContainText("Is that every day?");
   await desk.screenshot({ path: "test-results/review.png", fullPage: true });
+
+  // Otto puts a request off with that fact in front of him, so somebody is asked about it now.
+  await write(page, `Later? [[ask_colleague ${JSON.stringify({ title: "Which van?", details: "Once it is known.",
+    answer_from: at("23:30") })}]]`);
+  const queued = desk.getByRole("button", { name: /OP-1047.*Alex/ });
+  await expect(queued).toContainText("Does it have to wait?", { timeout: 20000 });
+  await queued.click();
+  const wait = desk.getByLabel("Does it have to wait?");
+  await expect(wait).toContainText("routes at 07:30");
+  await expect(wait).toContainText("disagrees, and he’s told so");
+  await desk.screenshot({ path: "test-results/wait.png", fullPage: true });
+  await wait.getByRole("button", { name: "No, we can look now" }).click();
+  await expect(wait).toHaveCount(0);
+  await expect(request).toContainText("min left");
+  await expect(queued).toContainText("Which van?");
+  expect(await page.content()).not.toContain("routes at 07:30");
+  await knowledge.click();
   await second.getByRole("button", { name: "Approve" }).click();
   await expect(card("In use", "routes at 06:00")).toBeVisible();
   await expect(old).toHaveCount(0);
