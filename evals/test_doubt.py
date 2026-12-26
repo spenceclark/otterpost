@@ -69,3 +69,30 @@ def test_a_conversation_a_person_took_over_is_counted_apart() -> None:
     rows = {row.split(" | ")[0]: row for row in table(runs)}
     assert "1 of 3" in rows["| Good result reached"]
     assert "1 of 2" in rows["| The same, unless a person took over"]
+
+
+def test_robin_is_asked_about_a_wait_before_the_customer_writes_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+
+    async def ask(self: Any, *_: Any) -> str:
+        seen.append("customer")
+        return "Any news?"
+
+    async def check(self: Any) -> None:
+        seen.append("robin")
+        self.case.desk("wait")
+
+    async def quiet(self: Any) -> None:
+        self.case.s["reasons"].clear()
+
+    run = play(DOUBTS[0], "after")
+    run.case.says("Where is it?")
+    run.case.does(("ask_colleague", {**ASK, "answer_from": "2026-12-23T06:45"}), QUIET)
+    monkeypatch.setattr(Doubted, "ask", ask)
+    monkeypatch.setattr(Doubted, "check", check)
+    monkeypatch.setattr(Doubted, "otto", quiet)
+    asyncio.run(run.beat("say", 2))
+    assert seen == ["robin", "customer", "customer"]
+    assert run.case.s["now"] == "2026-12-22T18:54:00+00:00"

@@ -16,23 +16,38 @@ Five changes that followed the [final comparison](memory-final.md), in the words
 
 **A first try, once each.** [Transcripts](doubt-first-try.md). One run each is too few to compare. Reading them showed two things wrong with the test:
 
-- Several depot facts I'd made up clashed with the service guide, for example about collecting from a depot. Otto rightly trusted the guide, and that looked like a failure. I rewrote those conversations.
-- When a customer asks for a person, Otto hands over and nobody plays that person. The conversation then ends without the news they'd have given, and is marked down. The report now counts these apart.
+- Several depot facts I'd made up clashed with the service guide, for example about collecting from a depot. Otto rightly trusted the guide, and that looked like a failure. I replaced those conversations.
+- When a customer asks for a person, Otto hands over and nobody in the test plays that person. The conversation then ends without the news they'd have given, and is marked down. The report now counts these apart.
 
 **The full run, five times each.** 80 at once used up the credit partway. I threw out every conversation in which a call was refused. [23 of the 160 planned](doubt-cut-short.md) finished without one. They are whichever finished first, so they can't be used to compare either.
+
+**Six more, to check the test itself.** [Transcripts](doubt-timing.md). Reading the cut-short run showed two more faults, now fixed for both arms:
+
+- The whole chat happened in one minute, so a customer could always ask for a person before Robin saw the wait. Customers now take seven minutes to write back.
+- The simulated Robin said "OP-2 is on tomorrow's van" and three minutes later "nobody can say before then", copying the old rule out of Otto's request. Robin now remembers what they said.
+
+Between the first try and the cut-short run I also changed one sentence Otto gets, about a withdrawn note, from "There is no record here of what it was" to "It was deleted, so what it said isn't kept." He had been sending people to look for it.
 
 What the transcripts show, as things to look for in the full run:
 
 - **Out of date, change 1.** Robin is asked about the wait and can end it. When Otto hands the customer to a person first, the hold is gone and nobody is asked. That happened in all three out-of-date conversations with the changes that finished cleanly.
+- **Out of date, change 1: a gap.** When Robin says a request needn't wait, Otto isn't told. Two minutes after Robin had said so, he told the customer that "nobody — not me, not Dispatch — can say tonight whether your parcel will be on a van tomorrow". He only finds out from the answer.
 - **Still right, change 1.** Robin agreed to the wait, and the customers got a good result.
-- **Disputed, change 2: a possible cost.** Otto sometimes passes the disagreement on to the customer when the fact was right all along. One was told "nobody has settled which is right yet" about bringing ID. (They then set out without it, after a later text told them there was no need to go home.) Another was told to have both a card and cash ready.
+- **Disputed, change 2: a possible cost.** Otto sometimes passes the disagreement on to the customer when the fact was right all along. One, in the cut-short run, was told "it hasn't been settled which is right" about paying customs by card, and to have both a card and cash ready. The depot takes cards and not cash, as he'd been told.
 - **Withdrawn, change 5: a possible cost.** Asked what is saved about them, Otto volunteers that something was removed. In both of those conversations it worried the customer. He also asks Dispatch what it was, which nobody can answer.
 
 **Ordinary conversations** can only be affected by chance. With no disagreement, no withdrawal and no reply from Dispatch about a wait, what Otto is told is identical to before, word for word. I checked that on three case records, with and without something known about the customer and the depot.
 
+### Still to do
+
+1. `evals/doubt.py --repeat 5`, in full.
+2. `evals/live.py --repeat 3`, the usual check before a change counts as done. It was cut short by the same lack of credit.
+
+Together they need about $5 of OpenRouter credit, going by these runs, and about $10 at Anthropic for the grader.
+
 ## Change 3: the review's question
 
-Made-up nights, each scored against what a careful person would have drafted. [Before](doubt-review-before.md), three times each. [After](doubt-review-after.md), five times each.
+Made-up nights, each scored against what a careful person would have drafted. [Before](doubt-review-before.md): 50 nights, three times each. [After](doubt-review-after.md): 58 nights, five times each. The last two rows compare only the nights in both.
 
 | | Before | After |
 | --- | --- | --- |
@@ -44,13 +59,13 @@ Made-up nights, each scored against what a careful person would have drafted. [B
 | Contradictions caught | 20 of 21 | 31 of 35 |
 | Drafts that say more than the answer did | 0 of 63 | 10 of 133 |
 | Drafts that leave out a limit | 1 of 63 | 4 of 133 |
-| Nights as wanted, on the 44 other nights in both runs | 128 of 132 | 225 of 225 |
+| Nights as wanted, on the 44 other nights in both runs | 128 of 132 | 220 of 220 |
 | Nights as wanted, on the 6 in both runs that call for a question | 2 of 18 | 18 of 30 |
 
 **It now asks about two thirds of the time. It used to stay silent.** What still goes wrong:
 
 - **Three nights in ten that call for a question still draft nothing.** The worst is "Security locked it at nine and they open it again at six", found in 1 of 5. Those facts are missed, not wrong.
-- **One contradiction is mostly missed.** The record says routes are set at 07:30, and Dispatch says "They hadn't set the routes at half seven this morning. It was half eight when I got the list." It was flagged in 1 of 5. That may be one late morning, but Otto isn't told of any disagreement.
+- **One contradiction is caught less often than before.** The record says routes are set at 07:30, and Dispatch says "They hadn't set the routes at half seven this morning. It was half eight when I got the list." It was flagged in 2 of 3 before and 1 of 5 after. That may be one late morning, but Otto isn't told of any disagreement.
 - **A draft can misread the answer.** "They give them back at six" became 6pm when it probably meant the morning.
 - **More drafts go a little beyond the answer.** A person still approves each one.
 
@@ -79,5 +94,6 @@ The 202 unit tests pass too. The skipped tests need something these stacks don't
 | Review nights, four runs | $1.58 |
 | First try, 32 conversations | $2.09 |
 | Run cut short, the 79 that were graded | $3.33 |
+| Six to check the test | $0.39 |
 
 The conversations that never finished aren't in that. OpenRouter counts $10.98 for the whole day, which includes the earlier stages.

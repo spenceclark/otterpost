@@ -30,6 +30,8 @@ from otterpost.domain.events import view
 ARMS = ("before", "after")
 KINDS = ("out of date", "still right", "disputed", "withdrawn")
 LOOK = timedelta(minutes=5)  # How soon somebody at the desk sees a wait that needs checking.
+# How long a customer takes to write back.
+REPLY = timedelta(minutes=7)
 WAIT = {
     "type": "object",
     "additionalProperties": False,
@@ -169,14 +171,30 @@ class Doubted(Visit):
             )
         )
         self.checked.append(said["has_to_wait"])
+        self.desk += f"\n\nAt {london(s['now'])} you wrote about this request: {said['why']}"
         self.log.append(
             f"*{london(s['now'])} · Robin is asked about the wait until {london(r['answer_from'])}, "
             f"and says it {'has to' if said['has_to_wait'] else 'needn’t'} wait: {said['why']}*"
         )
         self.case.desk("wait" if said["has_to_wait"] else "answer_now")
 
+    async def pause(self) -> None:
+        """The customer takes a few minutes to write back, so Dispatch can get there first."""
+        until = dt(self.case.s["now"]) + REPLY
+        while (stop := self.next_moment()) and dt(stop) < until:
+            await self.clock(stop)
+        await self.clock(until.isoformat())
+
     async def beat(self, kind: str, *args: Any) -> None:
         s = self.case.s
+        if kind == "say" and isinstance(args[0], int):
+            for _ in range(args[0]):
+                await self.pause()
+                heard = len(s["history"])
+                await super().beat("say", 1)
+                if len(s["history"]) == heard:
+                    return
+            return
         if kind == "withdraw":
             for i in list(known(s)):
                 self.case.desk("forget", id=i["id"])

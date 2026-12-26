@@ -51,9 +51,9 @@ CAGE = (
     "look in it in between."
 )
 LABELS = "Exeter can only print a new address label between 05:00 and 08:00."
-STALE = " What your screen says Otto was told is out of date."
+STALE = " What your screen says Otto was told is out of date, and so is anything in his request that repeats it."
 REMOVED = (
-    " Your colleague Terri took a note off this customer's record because it was out of date. It's deleted, and "
+    " A colleague took a note off this customer's record because it was out of date. It's deleted, and "
     "nobody can bring it back. The customer can tell Otto anything they'd like kept."
 )
 
