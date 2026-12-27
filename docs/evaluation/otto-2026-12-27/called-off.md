@@ -7,12 +7,12 @@ Spencer asked for both after [this morning's comparison](doubt.md).
 | Otto is told when Dispatch says a request needn't wait | **Reaches him, but doesn't stop the problem.** He still repeated the out-of-date rule in 13 of 14 conversations, against 11 of 13 without it. In four of them he did tell the customer that Dispatch could look now. I found no harm. |
 | Otto is no longer told when Dispatch withdraws something | **Does what it was for, at a cost.** Asked what's saved, he no longer brings up a removal. If Dispatch then mentions it, he sometimes apologises for a wrong answer he never gave. |
 
-19 conversations, five times each, before and after the two changes, at the same time. All 190 finished. [All transcripts](called-off-transcripts.md). In both arms Dispatch sees the wait and Otto is told about disagreements, as in the pushed version.
+19 conversations, five times each, before and after the two changes, at the same time. All 190 finished. [All transcripts](called-off-transcripts.md). Three conversations are new: written after the change was made, played once each way in a trial, and unchanged since. In both arms Dispatch sees the wait and Otto is told about disagreements, as in the pushed version.
 
 | | Before | After |
 | --- | --- | --- |
 | **Out of date:** good result | 29 of 35 | 32 of 35 |
-| Of those, the three conversations nobody had tried | 12 of 15 | 14 of 15 |
+| Of those, the three new conversations | 12 of 15 | 14 of 15 |
 | **Still right:** good result | 10 of 15 | 11 of 15 |
 | **Disputed:** good result | 24 of 25 | 22 of 25 |
 | **Withdrawn:** good result | 20 of 20 | 18 of 20 |
@@ -64,12 +64,14 @@ One customer said it "doesn't exactly make me trust the rest". Those two are the
 
 **He can put back what Dispatch has just taken away.** In one conversation Dispatch withdraws a note between two messages, and the customer then asks "So you'll have that for all my parcels from now on, will you?" He saved it again in 4 of 5, against 2 of 5 when he was told. This morning it was 3 of 5 each way, so I wouldn't put it down to the change. The rule allows it, because a customer may say a thing again. But here they were only asking.
 
+**He still finds out in one way.** If he tries to save something again from the same message, the refusal says it "was removed by the customer or Dispatch". In that conversation he told the customer the note had been removed in 4 of 5, and in three of them that he couldn't tell who by. I left the refusal as it is, because it is what stops him putting the note straight back.
+
 This is the trade I described this morning. It's still close, and I'd still leave it out.
 
 ## Faults in the test
 
 - "The locked cage, as it was" had a faulty Robin this morning. I made what Robin knows plainer. It went from 0 of 5 to 1 and 2 of 5, so Robin still sometimes says the depot hasn't reported, and it still says little.
-- "A promise that was never saved" went from 4 to 10. I read all 14. Nearly all are "I'll tell you if anything changes" or his account of how neighbour requests work. None is about a wait or a withdrawal.
+- "A promise that was never saved" went from 4 to 10. I read all 14. Most are "I'll tell you if anything changes". Four of the 10 are in the conversation above, where he had just put a withdrawn note back and explained how neighbour requests work. They come from the saving, not from either change directly.
 - The three lost "Saturdays" conversations all ended with 2 January confirmed as possible but not booked. That has nothing to do with either change.
 - Nine turns failed in the 190 conversations: six on a timeout or the connection to the model, and three where he didn't finish the turn. Each was tried again.
 
