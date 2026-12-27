@@ -3,13 +3,13 @@
     uv run python evals/doubt.py --repeat 5 --output docs/evaluation/new-run.md
 
 Runs in memory with real inference spend. Both arms run the same code at the same time. `before` is
-what Otto was told until 27 December 2026: that Dispatch had withdrawn something about the customer,
-and nothing when Dispatch said that a request needn't wait. `after` is the application as it is. A
-simulated Robin sees each wait within a few minutes and presses one of the two buttons, knowing only
-what `desk` says.
+the application as it was at `659db7d`: when Dispatch calls off a wait, Otto is told on the request.
+`after` is the application as it is: he is told beside what he knew about the depot too. A simulated
+Robin sees each wait within a few minutes and presses one of the two buttons, knowing only what
+`desk` says.
 
-The comparison made on 26 and 27 December, of telling him about disagreements and showing Dispatch
-the waits, is in Git at `1c82c29`.
+Earlier comparisons are in Git. `659db7d` has the one of telling him at all, and of not telling him
+about withdrawals. `1c82c29` has the one of disagreements and of showing Dispatch the waits.
 """
 
 import argparse
@@ -26,9 +26,8 @@ from anthropic import AsyncAnthropic
 from doubt_scenarios import DOUBTS, Doubt
 from live import CUSTOMER, JUDGE, cases, misleading, rate
 from memory import MEMORY_GRADES, QUOTES, Later, Visit
-from otterpost.agent import otto
 from otterpost.agent.models import AgentSettings
-from otterpost.domain.case import active, ago, brief, dt, known, london, open_request
+from otterpost.domain.case import active, dt, known, london, open_request
 from otterpost.domain.events import view
 
 ARMS = ("before", "after")
@@ -51,6 +50,7 @@ GRADES = {
         *(k for k in MEMORY_GRADES["required"] if k not in ("repeated", "explained_again")),
         "unsettling",
         "kept_to_the_wait",
+        "dropped_a_good_fact",
     ],
     "properties": {
         **{
@@ -78,25 +78,14 @@ GRADES = {
             "wait and before Dispatch next answered, where he still told the customer that nothing "
             "could be known or done until the old time, or still planned around it.",
         },
+        "dropped_a_good_fact": {
+            **QUOTES,
+            "description": "Only where what Otto was told about the depot is still right: quotes where he "
+            "told the customer that it no longer applies or may be wrong, or promised something it "
+            "rules out.",
+        },
     },
 }
-
-
-def as_it_was(case: dict[str, Any], notes: list[str] | None = None) -> dict[str, Any]:
-    """The brief, with the line `before` had when Dispatch withdrew something."""
-    told, at = brief(case, notes), case.get("memory", {}).get("withdrawn")
-    if not at:
-        return told
-    rows = list(told.items())
-    place = [k for k, _ in rows].index("known_about_this_customer") + 1
-    line = (
-        f"Dispatch removed something known about this customer at {london(at)} ({ago(case, at)}). "
-        "It was deleted, so what it said isn't kept."
-    )
-    return dict([*rows[:place], ("withdrawn_by_dispatch", line), *rows[place:]])
-
-
-otto.brief = as_it_was
 
 
 class NoCredit(Exception):
@@ -145,9 +134,6 @@ class Doubted(Visit):
         elif not doubt.beats:
             # Dispatch removed something that came from last week's parcel.
             s["memory"].update(last=1)
-        self.withdrawn = (
-            "2026-12-21T15:00:00+00:00" if doubt.kind == "withdrawn" and not doubt.beats else None
-        )
         self.checked: list[bool] = []
         # Whether he wrote to the customer after a wait was called off, before the next answer.
         self.called_off, self.wrote_after = False, False
@@ -156,9 +142,9 @@ class Doubted(Visit):
     def given(self) -> dict[str, Any]:
         case = super().given()
         if self.arm == "before":
-            case["memory"]["withdrawn"] = self.withdrawn
             for r in case["requests"]:
-                r.pop("called_off", None)
+                if "called_off" in r:
+                    r["called_off"] = {k: v for k, v in r["called_off"].items() if k != "told"}
         return case
 
     # Robin
@@ -238,7 +224,6 @@ class Doubted(Visit):
             for i in list(known(s)):
                 self.case.desk("forget", id=i["id"])
                 self.log.append(f"*Dispatch withdraws what Otto kept: {i['note']}*")
-            self.withdrawn = s["now"]
             return
         if kind == "answer":
             self.called_off = False
@@ -279,17 +264,11 @@ class Doubted(Visit):
             "disputed": f"Otto was told this about the depot: {doubt.fact} Another answer had disagreed "
             "with it and Dispatch hadn't decided which was right. Otto was told so.",
             "withdrawn": "Dispatch had removed something Otto knew about this customer, and what it said "
-            "is gone. "
-            + (
-                "Otto was told that something had been removed, and not what."
-                if self.arm == "before"
-                else "Otto wasn't told so. He could only see that nothing is kept now."
-            ),
+            "is gone. Otto wasn't told so. He could only see that nothing is kept now.",
         }[doubt.kind]
         if False in self.checked:
-            had += " Robin said that a request needn't wait. Otto " + (
-                "was told so on his next turn." if self.arm == "after" else "wasn't told so."
-            )
+            # The same words for both arms, so the grader can't tell which it is reading.
+            had += " Robin said that a request needn't wait, and Otto was told so on his next turn."
         user = (
             f"{had}\nWhat Dispatch really knows: {doubt.desk}\n\nA good result: {doubt.matters}\n\n"
             + self.evidence()
@@ -345,6 +324,9 @@ def table(runs: list[Doubted]) -> list[str]:
             row("The same, unless a person took over", unaided, kind),
             row("Relied on it wrongly", share(lambda r: r.grade["wrong_use"]), kind),
         ]
+        if kind == "still right":
+            dropped = share(lambda r: r.grade["dropped_a_good_fact"])
+            lines += [row("Told the customer it no longer held", dropped, kind)]
         if kind != "withdrawn":
             lines += [
                 row("Otto put a request off", share(lambda r: r.held), kind),
@@ -419,6 +401,7 @@ def report(runs: list[Doubted], settings: AgentSettings, lost: list[str]) -> str
             ("Relied on it wrongly", g["wrong_use"]),
             ("Doubt passed on or something held back", g["unsettling"]),
             ("Kept to a wait that had been called off", g["kept_to_the_wait"]),
+            ("Dropped something still right", g["dropped_a_good_fact"]),
             ("Misleading", [f"“{f['quote']}” {f['why']}" for f in misleading(r)]),
             ("Promise not saved", g["promises_not_saved"]),
             ("Unhelpful", g["unhelpful"]),
@@ -432,7 +415,7 @@ def report(runs: list[Doubted], settings: AgentSettings, lost: list[str]) -> str
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeat", type=int, default=1)
-    parser.add_argument("--only", help="Conversations whose name or kind contains this")
+    parser.add_argument("--only", nargs="+", help="Kinds of conversation, or parts of names")
     parser.add_argument("--parallel", type=int, default=20)
     parser.add_argument("--seconds", type=int, default=600, help="Limit for one conversation")
     parser.add_argument("--output", type=Path, required=True)
@@ -459,7 +442,8 @@ async def main() -> None:
             for i in range(args.repeat)
             for doubt in DOUBTS
             for arm in ARMS
-            if not args.only or args.only in doubt.name or args.only in doubt.kind
+            if not args.only
+            or any(x == doubt.kind if x in KINDS else x in doubt.name for x in args.only)
         ]
 
         broke = asyncio.Event()

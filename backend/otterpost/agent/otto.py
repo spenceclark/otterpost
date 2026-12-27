@@ -46,6 +46,7 @@ from otterpost.domain.case import (
     Data,
     Refused,
     brief,
+    doubted_wait,
     execute,
     given,
     known,
@@ -334,10 +335,12 @@ def advice(case: Data) -> Data:
     k = given(case)
     if "facts" in k:
         disputed = [f["number"] for f in k["facts"] if f["disputed"]]
+        called_off = [f["number"] for f in k["facts"] if doubted_wait(case, f)]
         k = {
             "given": [f["number"] for f in k["facts"]],
             "left_out": k["left_out"],
             **({"disputed": disputed} if disputed else {}),
+            **({"wait_called_off": called_off} if called_off else {}),
         }
     return {"knowledge": k}
 

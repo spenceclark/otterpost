@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import pytest
 from cases import Case, approved, depot, follow_up
+from otterpost.agent import otto
 from otterpost.domain import events
 from otterpost.domain.case import Refused, active, brief, dt, execute, open_request, projection
 
@@ -252,6 +253,49 @@ def test_he_hears_of_a_wait_only_when_it_is_called_off_and_only_on_that_request(
     case.desk("complete", depot="Croydon", summary="It's on a van tomorrow.", verified=True)
     case.does(("ask_colleague", LATER), REPLY)
     assert "wait_called_off" not in brief(case.s)["request_to_dispatch"]
+
+
+def beside_the_facts(case: Case) -> dict:
+    block = brief(projection(case.s)).get("about_the_depot", {})
+    return {
+        f["fact"][:7]: f.get("wait_called_off") for f in block.get("facts_approved_by_dispatch", [])
+    }
+
+
+def test_a_called_off_wait_is_shown_beside_what_he_had_been_told():
+    case = held()
+    assert beside_the_facts(case) == {"Croydon": None}
+    case.desk("answer_now")
+    said = beside_the_facts(case)["Croydon"]
+    assert said.startswith(
+        "You had been told this when you asked Dispatch to wait until Tue 22 Dec"
+    )
+    assert "At Mon 21 Dec 2026 16:00 they were shown it" in said
+    assert "didn't say then whether this still holds" in said
+    # A fact approved since had nothing to do with that wait.
+    case.s["knowledge"]["facts"].append(approved(2, "Another fact."))
+    assert beside_the_facts(case)["Another"] is None
+    assert otto.advice(projection(case.s))["knowledge"]["wait_called_off"] == [1]
+    # It outlasts the request, and goes when somebody confirms the fact again.
+    case.desk("claim")
+    case.desk("complete", depot="Croydon", summary="It's on a van tomorrow.", verified=True)
+    assert beside_the_facts(case)["Croydon"] == said
+    case.s["knowledge"]["facts"][0]["confirmed"] = "2026-12-21T16:01:00+00:00"
+    assert beside_the_facts(case)["Croydon"] is None
+
+
+def test_agreeing_to_a_wait_says_nothing_beside_the_fact():
+    case = held()
+    case.desk("wait")
+    assert beside_the_facts(case) == {"Croydon": None}
+
+
+def test_a_wait_called_off_before_the_facts_were_noted_still_reads():
+    case = held()
+    case.desk("answer_now")
+    del case.s["requests"][0]["called_off"]["told"]
+    assert beside_the_facts(case) == {"Croydon": None}
+    assert "wait_called_off" in brief(projection(case.s))["request_to_dispatch"]
 
 
 def test_a_new_time_is_a_new_wait_to_check():

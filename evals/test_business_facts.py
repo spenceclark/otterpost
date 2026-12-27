@@ -130,7 +130,10 @@ def test_calling_off_a_wait_during_a_turn_restarts_it(client: Actors) -> None:
     case(client.dispatch, "answer_now", **press_it).raise_for_status()
     until(lambda: len(turns(client, ALEX)) == 3, "The turn was not restarted")
     quiet(client.alex, ALEX)
+    last, dropped, _ = turns(client, ALEX)
     assert [t["outcome"] for t in turns(client, ALEX)] == ["committed", "superseded", "committed"]
+    assert "wait_called_off" not in dropped["trace"]["knowledge"]
+    assert last["trace"]["knowledge"]["wait_called_off"] == last["trace"]["knowledge"]["given"]
 
 
 def test_withdrawing_during_a_turn_restarts_it(client: Actors, sam: httpx.Client) -> None:

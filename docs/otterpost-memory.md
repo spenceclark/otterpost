@@ -1,6 +1,6 @@
 # OtterPost · What Otto remembers
 
-**Status: released by Spencer on 26 December 2026. All five [stages](#stages) are done and waiting for Spencer.** Results: [final comparison](evaluation/otto-2026-12-26/memory-final.md) and [film](evaluation/otto-2026-12-26/memory-film.md). [Five changes](evaluation/otto-2026-12-26/doubt.md) followed from them, and [the live comparison](evaluation/otto-2026-12-27/doubt.md) of three is done. [Two more](evaluation/otto-2026-12-27/called-off.md) came out of that: Otto is told when a wait is called off, and no longer told about withdrawals. This replaces the first version of the brief, which is in Git at `cee9e0d`. [otto.md](otto.md) still outranks this page.
+**Status: released by Spencer on 26 December 2026. All five [stages](#stages) are done and waiting for Spencer.** Results: [final comparison](evaluation/otto-2026-12-26/memory-final.md) and [film](evaluation/otto-2026-12-26/memory-film.md). [Five changes](evaluation/otto-2026-12-26/doubt.md) followed from them, and [the live comparison](evaluation/otto-2026-12-27/doubt.md) of three is done. [Two more](evaluation/otto-2026-12-27/called-off.md) came out of that: Otto is told when a wait is called off, and no longer told about withdrawals. He is now [told beside the fact as well](evaluation/otto-2026-12-27/beside.md). This replaces the first version of the brief, which is in Git at `cee9e0d`. [otto.md](otto.md) still outranks this page.
 
 ## Why
 
@@ -108,7 +108,7 @@ It can't approve, replace or withdraw anything. One clear answer from a colleagu
 
 - **On an answer:** a choice of depot, and "Just this case". Both are optional, and an urgent answer never waits for them. "Just this case" comes with stage 4, because only the review reads it.
 - **Knowledge:** drafts, approved facts and history. Approve, edit, reject or withdraw, each with a name and time. A dispatcher can write a fact directly.
-- **On a request Otto has put off:** if he had facts about the depot, the queue says **Does it have to wait?** and the request shows what he had been told. **Yes, it has to wait** changes nothing. **No, we can look now** makes it due now, and Otto is told the next time he wakes.
+- **On a request Otto has put off:** if he had facts about the depot, the queue says **Does it have to wait?** and the request shows what he had been told. **Yes, it has to wait** changes nothing. **No, we can look now** makes it due now, and Otto is told the next time he wakes, on the request and beside each fact he had been told.
 - **On a case:** which facts Otto was given on each turn, beside what he did. Being given a fact isn't proof that he used it.
 
 ## Where it lives

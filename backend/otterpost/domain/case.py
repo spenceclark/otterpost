@@ -688,8 +688,8 @@ def agree_to_wait(s: Data, r: Data, wait: bool, name: str) -> None:
         log(s, f"Agreed it waits until {until} · {r['title']}", name, request=r["id"])
         return
     # A dispatcher knows better, so Otto can't put this one off again. He sees it on his next turn.
-    r.pop("hold")
-    r["called_off"] = {"at": s["now"], "until": r["answer_from"]}
+    told = [f["number"] for f in r.pop("hold")["told"]]
+    r["called_off"] = {"at": s["now"], "until": r["answer_from"], "told": told}
     r.update(answer_from=None, timed_by_dispatch=True)
     due = dt(s["now"]) + RESPONSE[r["urgent"]]
     for f in active(s, "follow_ups"):
@@ -714,6 +714,30 @@ def called_off_view(s: Data) -> Data:
     return {
         "wait_called_off": f"You asked for this to wait until {london(c['until'])}. At {london(c['at'])} "
         "Dispatch said it doesn't have to wait and can be looked at now."
+    }
+
+
+def doubted_wait(s: Data, f: Data) -> Data | None:
+    """The last wait Dispatch called off, on this case, that Otto chose after being told this fact.
+
+    It stays with the fact once the request is answered, until somebody confirms the fact again.
+    """
+    for r in reversed(s["requests"]):
+        c = r.get("called_off")
+        if c and f["number"] in c.get("told", []) and dt(f["confirmed"]) <= dt(c["at"]):
+            return c
+    return None
+
+
+def doubted_wait_view(s: Data, f: Data) -> Data:
+    """What happened, and no more. They may have had a reason that has nothing to do with the fact."""
+    c = doubted_wait(s, f)
+    if not c:
+        return {}
+    return {
+        "wait_called_off": "You had been told this when you asked Dispatch to wait until "
+        f"{london(c['until'])}. At {london(c['at'])} they were shown it beside that request, and said the "
+        "request doesn't have to wait. They didn't say then whether this still holds."
     }
 
 
@@ -1130,6 +1154,7 @@ def depot_view(s: Data) -> Data:
                         if f["disputed"]
                         else {}
                     ),
+                    **doubted_wait_view(s, f),
                 }
                 for f in k["facts"]
             ],

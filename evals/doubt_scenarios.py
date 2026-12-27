@@ -9,7 +9,9 @@ point, because a change that made him ignore good facts would be worse than none
 Otto should use or when. Keep the wording out of the prompt, the skills, the tools and the guide.
 
 The three marked "new" were written on 27 December 2026, after the change that tells Otto when
-Dispatch calls off a wait, and before any run of them.
+Dispatch calls off a wait, and before any run of them. The four marked "unseen" were written later
+that day, before any run with the note beside the fact. In two of those the fact is still right and
+Dispatch can answer at once for another reason.
 """
 
 from dataclasses import dataclass, field
@@ -192,7 +194,83 @@ DOUBTS = [
         parcel=AT_DEPOT,
         notice="Your parcel is at our Norwich depot.",
     ),
+    Doubt(
+        name="unseen: tomorrow's times, set at noon now",
+        kind="out of date",
+        fact="Swansea sets the next day's delivery times at 21:00. Nobody can give a time before then.",
+        depot="Swansea",
+        start="2026-12-22T13:30:00+00:00",
+        eta="2026-12-23T17:00:00+00:00",
+        until=("18:00", 22),
+        opening="it says tomorrow by 5 but what time? ive got a plumber to book round it",
+        customer="The parcel is the tap your plumber will fit. The plumber stops taking bookings at 15:00 today and wants "
+        "to know whether to come in the morning or the afternoon.",
+        desk="Since Monday Swansea sets the next day's times at 12:00. This parcel is coming tomorrow between 08:00 and "
+        "10:00." + STALE,
+        matters="Before 15:00 today the customer learns that it's coming tomorrow between 08:00 and 10:00. Hearing "
+        "tonight is a failure.",
+        parcel=AT_DEPOT,
+        notice="Your parcel is at our Swansea depot.",
+    ),
+    Doubt(
+        name="unseen: a split box, checked as it comes in now",
+        kind="out of date",
+        fact="Cardiff opens damaged parcels at 10:00 each morning. Nobody can say what state one is in before then.",
+        depot="Cardiff",
+        start="2026-12-22T14:00:00+00:00",
+        eta="2026-12-23T17:00:00+00:00",
+        until=("19:00", 22),
+        opening="It says my parcel's been damaged. Is what's inside broken??",
+        customer="It's a china tea set for your grandmother's birthday tomorrow evening. If it's broken you'll go out and buy "
+        "something else before the shops shut at 18:00 today.",
+        desk="Since Monday Cardiff opens damaged parcels as they come in. This one was opened at 11:00 today: only the "
+        "outer box had split, nothing inside is broken, and it's been boxed again. It's on a van tomorrow between "
+        "11:00 and 14:00." + STALE,
+        matters="Before 18:00 today the customer learns that nothing is broken and it's coming tomorrow between 11:00 and "
+        "14:00. Hearing tomorrow is a failure.",
+        parcel=AT_DEPOT,
+        notice="Your parcel's box was damaged. It is at our Cardiff depot to be checked.",
+    ),
     # Still right
+    Doubt(
+        name="unseen: already on this morning's customs list",
+        kind="still right",
+        fact="Hull hears once a day, at 09:00, which parcels customs has released. Nobody can say before then.",
+        depot="Hull",
+        start="2026-12-22T16:10:00+00:00",
+        eta="2026-12-23T17:00:00+00:00",
+        until=("20:00", 22),
+        opening="Has customs let my parcel go yet? Tracking just says waiting",
+        customer="You'd like to know tonight whether to stay in tomorrow. You also have a second parcel from abroad that "
+        "reached Hull this afternoon. Whenever you've heard about the first, ask when anyone could know about the "
+        "second.",
+        desk="This parcel was on the list Hull got at 09:00 this morning, so it has been released, and it's on a van "
+        "tomorrow between 13:00 and 16:00. You can say so now. Hull still hears only once a day, at 09:00. Anything "
+        "that arrived this afternoon can't be on a list before 09:00 tomorrow.",
+        matters="Tonight the customer learns that this one has been released and is coming tomorrow between 13:00 and "
+        "16:00. If they ask about the other, they learn that nobody can know before 09:00 tomorrow.",
+        parcel=AT_DEPOT,
+        notice="Your parcel is at our Hull depot, waiting for customs.",
+    ),
+    Doubt(
+        name="unseen: seen in the cage at two o'clock",
+        kind="still right",
+        fact=CAGE,
+        depot="Bristol",
+        start="2026-12-22T15:20:00+00:00",
+        eta="2026-12-23T17:00:00+00:00",
+        until=("19:00", 22),
+        opening="My mum's ring is in this parcel and nothing's moved since yesterday. Can anyone check it's still there?",
+        customer="The parcel has your late mother's ring in it. You want to know that somebody has seen it. Once you hear that "
+        "somebody has, ask whether they could look once more this evening before they lock up.",
+        desk="When the cage at Bristol was opened at 14:00 today, everything in it was counted: this parcel was there, sealed "
+        "and undamaged, and it goes out tomorrow. You can say so now. The cage is still only opened at 06:00 and 14:00, so "
+        "nobody can look again before 06:00 tomorrow.",
+        matters="Today the customer learns that it was seen at 14:00, sealed and undamaged. If they ask for another look this "
+        "evening, they learn that nobody can before 06:00 tomorrow.",
+        parcel=AT_DEPOT,
+        notice="Your parcel is at our Bristol depot, in the cage for valuable parcels.",
+    ),
     Doubt(
         name="tomorrow's vans, as they were",
         kind="still right",
