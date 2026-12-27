@@ -6,15 +6,19 @@ Spencer asked for this after [the last comparison](called-off.md). There, Otto w
 
 I read every message he sent between a called-off wait and Dispatch's next answer: 66 conversations, shuffled, with before and after hidden.
 
-| Conversations where he wrote in that gap | Before | After |
+| | Before | After |
 | --- | --- | --- |
-| **The fact was out of date** | 30 | 19 |
+| **Out of date:** a wait was called off | 38 | 31 |
+| He wrote to the customer in the gap | 30 | 19 |
 | He gave the old rule as settled | 16 | 5 |
 | He said it was being checked, or might have changed | 0 | 7 |
-| **The fact was still right** | 9 | 8 |
+| **Still right:** a wait was called off | 10 | 11 |
+| He wrote to the customer in the gap | 9 | 8 |
 | He said it was being checked, or might have changed | 0 | 5 |
 
-Two of the 7 also gave the old rule as settled in the same conversation. "Settled" is my judgement, and the fall from 16 of 30 to 5 of 19 could still be chance (about 1 in 12). Whether he said it was being checked is plain to see, and isn't chance.
+Two of the 7 also gave the old rule as settled in the same conversation. "Settled" is my judgement. The fall is from 16 of 38 to 5 of 31, or from 16 of 30 to 5 of 19 if you count only where he wrote. It could still be chance: about 1 in 30 the first way, 1 in 12 the second. Whether he said it was being checked is plain to see, and very unlikely to be chance where the fact was wrong.
+
+**The grader's own counts look different.** It has him keeping to the old wait in 31 of 39 before and 18 of 27 after. That covers every kind of conversation, and counts a hedge or simply planning around the old time. It has him telling the customer a good rule no longer held in 5 of 40 before and 8 after. All five before, and three of the eight after, are him asking whether the depot could make an exception. The other five are the ones in my table.
 
 | Everything played | Before | After |
 | --- | --- | --- |
@@ -72,7 +76,8 @@ Robin's answers played a part in all four. Before the change there were three ba
 ## Limits
 
 - Each conversation has one fact. The note goes on every fact he'd been given when he chose the wait, so with several it will land on some that have nothing to do with it. This test can't show how he takes that.
-- Whether a customer writes in the gap is chance, which is why it's 30 against 19. The two sides aren't the same mix of conversations.
+- The two sides are alike only until the first wait is called off. He wrote in the gap in 30 of 38 before and 19 of 31 after, and I can't say how much of that is chance.
+- Some things moved that I can't tie to the change. Where a wait was called off on an out-of-date fact, he put off a request more than once in 15 of 38 before and 6 of 31 after. Requests picked up too early for an answer to exist went from 33 to 16, and messages sent with no news from 6 to 0.
 - With before and after hidden, his wording sometimes still gave it away.
 - I meant to play 14 conversations. Two disputed ones came along because their names contain "still right". The command no longer does that.
 - Eight turns failed, three before and five after: three timeouts, two that hit the limit on model calls, and three he didn't finish. Each was tried again.
