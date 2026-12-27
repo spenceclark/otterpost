@@ -1,6 +1,6 @@
 # OtterPost · What Otto remembers
 
-**Status: released by Spencer on 26 December 2026. All five [stages](#stages) are done and waiting for Spencer.** Results: [final comparison](evaluation/otto-2026-12-26/memory-final.md) and [film](evaluation/otto-2026-12-26/memory-film.md). Five changes followed from them. [Three still need their live comparison](evaluation/otto-2026-12-26/doubt.md). This replaces the first version of the brief, which is in Git at `cee9e0d`. [otto.md](otto.md) still outranks this page.
+**Status: released by Spencer on 26 December 2026. All five [stages](#stages) are done and waiting for Spencer.** Results: [final comparison](evaluation/otto-2026-12-26/memory-final.md) and [film](evaluation/otto-2026-12-26/memory-film.md). [Five changes](evaluation/otto-2026-12-26/doubt.md) followed from them, and [the live comparison](evaluation/otto-2026-12-27/doubt.md) of three is done. This replaces the first version of the brief, which is in Git at `cee9e0d`. [otto.md](otto.md) still outranks this page.
 
 ## Why
 

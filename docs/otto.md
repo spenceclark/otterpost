@@ -176,7 +176,7 @@ Rebuilt on 24 December 2026. The pilot, the investigation pipeline and the tests
 
 [The final comparison](evaluation/otto-2026-12-26/memory-final.md) ran all of this on 16 conversations nobody had tried before. Customers and dispatchers mostly stopped repeating themselves. He used something from earlier where it didn't belong in up to a tenth of them, and an out-of-date fact misled him every time.
 
-[Five changes](evaluation/otto-2026-12-26/doubt.md) followed. Dispatch is asked whether a request he put off has to wait, he is told when an answer disagrees with a fact or Dispatch has withdrawn something, an answer that agrees updates a fact's date, and the review asks when it can't tell whether something is always so. **Whether the first three help him isn't known yet:** the live comparison was cut short.
+[Five changes](evaluation/otto-2026-12-26/doubt.md) followed. Dispatch is asked whether a request he put off has to wait, he is told when an answer disagrees with a fact or Dispatch has withdrawn something, an answer that agrees updates a fact's date, and the review asks when it can't tell whether something is always so. [Compared live](evaluation/otto-2026-12-27/doubt.md), asking Dispatch about the wait helps when a fact is out of date. Telling him about a disagreement stops him giving a wrong fact as settled, but he passes the doubt on to customers. Telling him about a withdrawal helps when a customer asks about something that has gone, but asked what's saved he brings it up every time and worries them. He still isn't told when Dispatch says a request needn't wait, and often repeats the old rule until the answer comes.
 
 When Logistics is out of reach he [says so and still keeps his promises](evaluation/otto-2026-12-26/logistics-down.md).
 

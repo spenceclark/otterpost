@@ -1,5 +1,7 @@
 # When what Otto was told may be wrong · 26 December 2026
 
+*The live comparison was finished the next day: [results](../otto-2026-12-27/doubt.md). The rest of this page is as it stood on 26 December.*
+
 Five changes that followed the [final comparison](memory-final.md), in the words Spencer agreed:
 
 1. A remembered fact may hold a request back, but Dispatch sees the hold at once and can say it needn't wait.
