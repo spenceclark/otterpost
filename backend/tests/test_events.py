@@ -226,11 +226,32 @@ def test_dispatch_can_say_that_it_need_not_wait_and_he_cannot_put_it_off_again()
     r = open_request(case.s)
     assert r and r["due"].startswith("2026-12-21T16:10") and r["answer_from"] is None
     assert not request(case)["check_wait"] and not case.s["reasons"]
-    assert "answer_possible_from" not in brief(case.s)["request_to_dispatch"]
+    told = brief(projection(case.s))["request_to_dispatch"]
+    assert "answer_possible_from" not in told
+    # He learns that the wait is off and when, not why. Nobody has said that a fact is wrong.
+    assert told["wait_called_off"].startswith(
+        "You asked for this to wait until Tue 22 Dec 2026 07:00."
+    )
+    assert (
+        "At Mon 21 Dec 2026 16:00 Dispatch said it doesn't have to wait" in told["wait_called_off"]
+    )
     case.does(("ask_colleague", {**LATER, "answer_from": case.at("07:00", 22)}), REPLY)
     assert r["due"].startswith("2026-12-21T16:10") and r["answer_from"] is None
     case.clock("16:10")
     assert "request" in case.kinds()
+
+
+def test_he_hears_of_a_wait_only_when_it_is_called_off_and_only_on_that_request():
+    case = held()
+    assert "wait_called_off" not in brief(case.s)["request_to_dispatch"]
+    case.desk("wait")
+    assert "wait_called_off" not in brief(case.s)["request_to_dispatch"]
+    case = held()
+    case.desk("answer_now")
+    case.desk("claim")
+    case.desk("complete", depot="Croydon", summary="It's on a van tomorrow.", verified=True)
+    case.does(("ask_colleague", LATER), REPLY)
+    assert "wait_called_off" not in brief(case.s)["request_to_dispatch"]
 
 
 def test_a_new_time_is_a_new_wait_to_check():

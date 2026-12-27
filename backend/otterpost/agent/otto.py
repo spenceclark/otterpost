@@ -412,11 +412,6 @@ async def run_turn(
             **(
                 {"known_about_customer": [i["id"] for i in known(case)]} if "memory" in case else {}
             ),
-            **(
-                {"told_of_withdrawal": case["memory"]["withdrawn"]}
-                if case.get("memory", {}).get("withdrawn")
-                else {}
-            ),
             **advice(case),
             "steps": turn.steps,
             "model": settings.model_id if settings.model_provider == "openrouter" else "scripted",

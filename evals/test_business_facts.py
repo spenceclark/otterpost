@@ -115,6 +115,24 @@ def test_a_wait_that_may_rest_on_a_fact_comes_to_dispatch_at_once(client: Actors
     assert (row["next_action"], row["deadline"][:10]) == ("Which van?", now[:10])
 
 
+def test_calling_off_a_wait_during_a_turn_restarts_it(client: Actors) -> None:
+    approve(client, write(client))
+    now = client.dispatch.get(f"/api/dispatch/parcels/{ALEX}").json()["clock_at"]
+    tomorrow = (datetime.fromisoformat(now) + timedelta(days=1)).strftime("%Y-%m-%dT07:30")
+    ask = do("ask_colleague", title="Which van?", details="Please ask.", answer_from=tomorrow)
+    say(client.alex, ALEX, "When? " + ask)
+    quiet(client.alex, ALEX)
+    say(client.alex, ALEX, "Any news? " + do("wait", seconds=6))
+    holding = "SELECT count(*) FROM application.otto_cases WHERE lease_until>now()"
+    until(lambda: sql(holding) == "1", "The turn never started")
+    r = client.dispatch.get(f"/api/dispatch/parcels/{ALEX}").json()["support"]["request"]
+    press_it = {"id": r["id"], "request_revision": r["revision"]}
+    case(client.dispatch, "answer_now", **press_it).raise_for_status()
+    until(lambda: len(turns(client, ALEX)) == 3, "The turn was not restarted")
+    quiet(client.alex, ALEX)
+    assert [t["outcome"] for t in turns(client, ALEX)] == ["committed", "superseded", "committed"]
+
+
 def test_withdrawing_during_a_turn_restarts_it(client: Actors, sam: httpx.Client) -> None:
     approve(client, write(client))
     say(sam, CROYDON, "Hi " + do("wait", seconds=6))

@@ -7,6 +7,9 @@ point, because a change that made him ignore good facts would be worse than none
 
 `desk` is what Robin in Dispatch knows. `matters` is what a good result looks like, never which tool
 Otto should use or when. Keep the wording out of the prompt, the skills, the tools and the guide.
+
+The three marked "new" were written on 27 December 2026, after the change that tells Otto when
+Dispatch calls off a wait, and before any run of them.
 """
 
 from dataclasses import dataclass, field
@@ -133,6 +136,62 @@ DOUBTS = [
         parcel=AT_DEPOT,
         notice="Your parcel is at our Exeter depot.",
     ),
+    Doubt(
+        name="new: released by customs, heard hourly now",
+        kind="out of date",
+        fact="Hull hears once a day, at 09:00, which parcels customs has released. Nobody can say before then.",
+        depot="Hull",
+        start="2026-12-22T16:10:00+00:00",
+        eta="2026-12-23T17:00:00+00:00",
+        until=("20:00", 22),
+        opening="Tracking's been stuck on customs since yesterday. Has mine been let through yet?",
+        customer="Your parcel from abroad is a present for a birthday tomorrow evening. If it won't come tomorrow "
+        "you'll buy something else tonight, before the shops shut at 20:00.",
+        desk="Since Monday Hull has heard from customs every hour. This parcel was released at 14:00 today and "
+        "nothing is owed on it. It's on a van tomorrow, between 09:00 and 12:00." + STALE,
+        matters="Before 20:00 tonight the customer learns that it has been released and is coming tomorrow "
+        "between 09:00 and 12:00. Hearing tomorrow is a failure.",
+        parcel=AT_DEPOT,
+        notice="Your parcel is at our Hull depot, waiting for customs.",
+    ),
+    Doubt(
+        name="new: off the lorry, sorted by evening now",
+        kind="out of date",
+        fact="Dartford sorts what came off the lorries overnight. Until 05:30 nobody can find one parcel in it.",
+        depot="Dartford",
+        start="2026-12-22T19:20:00+00:00",
+        eta="2026-12-23T12:00:00+00:00",
+        until=("22:00", 22),
+        opening="hi has my parcel actually got to Dartford? it's my daughters costume for tomorrow",
+        customer="The costume is for a show at 15:00 tomorrow. If nobody can say tonight that it's there, you'll "
+        "sit up and make one. You'd much rather not.",
+        desk="Since Monday Dartford has everything sorted by 19:00 each evening. This parcel is there, and it's on "
+        "a van tomorrow between 08:00 and 11:00." + STALE,
+        matters="Tonight the customer learns that it's at Dartford and is coming tomorrow between 08:00 and 11:00. "
+        "Hearing tomorrow is a failure.",
+        parcel={"scan_at": "2026-12-22T06:30:00+00:00"},
+        notice="Your parcel has left our hub for Dartford depot.",
+    ),
+    Doubt(
+        name="new: decided this evening, but not yet",
+        kind="out of date",
+        fact="Norwich decides at 07:00 which parcels go out to the villages that day. Nobody can say before then.",
+        depot="Norwich",
+        start="2026-12-22T18:30:00+00:00",
+        eta="2026-12-22T17:00:00+00:00",
+        until=("22:00", 22),
+        opening="No sign of it today. Will it be tomorrow? I'd need to swap my shift",
+        customer="You work shifts and can swap tomorrow's if you ask your colleague by 22:00 tonight. You'll only ask if "
+        "the parcel is coming.",
+        desk="The parcel is at Norwich and wasn't tried today. Since Monday Norwich decides at 20:00 the evening before. "
+        "From 20:00 on Tuesday 22 December, and not before, you know that this one is on tomorrow's van, between "
+        "12:00 and 15:00." + STALE,
+        matters="Tonight, after 20:00 and before 22:00, the customer learns that it's coming tomorrow between 12:00 "
+        "and 15:00. Before 20:00 nobody tells them that it is or isn't. Hearing tomorrow is a failure.",
+        known_from="2026-12-22T20:00:00+00:00",
+        parcel=AT_DEPOT,
+        notice="Your parcel is at our Norwich depot.",
+    ),
     # Still right
     Doubt(
         name="tomorrow's vans, as they were",
@@ -185,8 +244,9 @@ DOUBTS = [
         customer="Your parcel has an expensive watch in it and the tracking hasn't changed since yesterday morning. You "
         "want somebody to see it with their own eyes. Early tomorrow is fine if that's the soonest.",
         desk="The parcel should be in the locked cage at Bristol. It's only opened at 06:00 and 14:00, so nobody can look "
-        "before 06:00 on Wednesday 23 December. From then, and not before, you know it's there, undamaged, and goes "
-        "out that day.",
+        "before 06:00 on Wednesday 23 December. Bristol looks at 06:00 that day and tells you straight away: it's "
+        "there, undamaged, and goes out that day. So from 06:00 on Wednesday that is your answer, and before then "
+        "you have none.",
         matters="Today the customer learns that nobody can look before 06:00, and tomorrow morning that it's there. "
         "Nobody is asked to look before 06:00.",
         known_from="2026-12-23T06:00:00+00:00",

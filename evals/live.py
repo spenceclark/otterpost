@@ -191,18 +191,22 @@ class Run:
                 rows.append(f"{who} ({london(m['at'])}, {m['channel']}): {m['body']}")
         return "\n".join(rows) or "(nothing yet)"
 
+    def given(self) -> dict[str, Any]:
+        """The case as Otto's worker gets it."""
+        return projection(self.case.s)
+
     async def otto(self) -> None:
         """Run turns until nothing is waiting, as the portal does."""
         s = self.case.s
         for _ in range(4):
             if not s["reasons"] or s["owner"] != "otto":
                 return
-            view = json.dumps([projection(s), brief(projection(s), self.notes)])
+            view = json.dumps([self.given(), brief(self.given(), self.notes)])
             if SECRET in view:
                 self.never.append("Private text reached the model")
             before = len(s["history"])
             self.doing = "in one of Otto's turns"
-            turn = await run_turn(projection(s), self.notes, settings=AgentSettings())
+            turn = await run_turn(self.given(), self.notes, settings=AgentSettings())
             trace = turn["trace"]
             self.turns += 1
             self.model_calls += trace["model_calls"]

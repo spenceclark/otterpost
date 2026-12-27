@@ -187,13 +187,13 @@ Add `--repeat 3` for steadier rates, or `--only "neighbour"` for one scenario. R
 uv run python evals/memory.py --set practice --repeat 3 --output dist/memory/new-run.md
 ```
 
-[evals/doubt.py](../evals/doubt.py) plays conversations where what he was told is out of date, disputed or has been withdrawn, and some where it's still right. It runs them with and without what the desk and Otto are now shown.
+[evals/doubt.py](../evals/doubt.py) plays conversations where what he was told is out of date, disputed or has been withdrawn, and some where it's still right. It runs them as Otto was until 27 December 2026 and as he is now.
 
 ```powershell
 uv run python evals/doubt.py --repeat 5 --output dist/memory/new-run.md
 ```
 
-It stops if OpenRouter runs out of credit, so check the balance first.
+At five repeats it is 190 conversations and cost $10.34 on 27 December 2026. It stops if OpenRouter runs out of credit, so check the balance first.
 
 [evals/keeping.py](../evals/keeping.py) sends single messages and lists what Otto chose to keep about the customer. Read it for codes, health details and things that were only true that day. Sixty turns take under a minute and cost about $0.06.
 

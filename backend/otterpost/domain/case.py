@@ -539,8 +539,6 @@ def end_memory(s: Data, number: int, state: str, by: str) -> None:
     require(row, f"Nothing known about this customer has the id {number}.")
     assert row
     row.update(state=state, ended=s["now"], ended_by=by)
-    if state == "withdrawn":
-        s["memory"]["withdrawn"] = s["now"]
     if state != "replaced" and row["parcel"] == s["reference"]:
         s["memory"]["removed"].append(row["message"])
 
@@ -689,8 +687,9 @@ def agree_to_wait(s: Data, r: Data, wait: bool, name: str) -> None:
         r["hold"].update(by=name, at=s["now"])
         log(s, f"Agreed it waits until {until} · {r['title']}", name, request=r["id"])
         return
-    # A dispatcher knows better, so Otto can't put this one off again.
+    # A dispatcher knows better, so Otto can't put this one off again. He sees it on his next turn.
     r.pop("hold")
+    r["called_off"] = {"at": s["now"], "until": r["answer_from"]}
     r.update(answer_from=None, timed_by_dispatch=True)
     due = dt(s["now"]) + RESPONSE[r["urgent"]]
     for f in active(s, "follow_ups"):
@@ -700,6 +699,22 @@ def agree_to_wait(s: Data, r: Data, wait: bool, name: str) -> None:
     r.pop("escalated", None)
     r.pop("overdue", None)
     log(s, f"No need to wait until {until} · {r['title']}", name, request=r["id"])
+
+
+def called_off(s: Data) -> Data | None:
+    """Set once Dispatch has said that the open request needn't wait."""
+    return (open_request(s) or {}).get("called_off")
+
+
+def called_off_view(s: Data) -> Data:
+    """What they said, and no more. They haven't said why, or that any fact is wrong."""
+    c = called_off(s)
+    if not c:
+        return {}
+    return {
+        "wait_called_off": f"You asked for this to wait until {london(c['until'])}. At {london(c['at'])} "
+        "Dispatch said it doesn't have to wait and can be looked at now."
+    }
 
 
 def progress(s: Data, r: Data) -> str:
@@ -1094,17 +1109,6 @@ def known_view(s: Data, i: Data) -> Data:
     }
 
 
-def withdrawn_view(s: Data) -> Data:
-    """That Dispatch took something away, and when. What it said is deleted, so he can't be told."""
-    at = s.get("memory", {}).get("withdrawn")
-    if not at:
-        return {}
-    return {
-        "withdrawn_by_dispatch": f"Dispatch removed something known about this customer at {london(at)} "
-        f"({ago(s, at)}). It was deleted, so what it said isn't kept."
-    }
-
-
 def depot_view(s: Data) -> Data:
     """Data in the case, like a colleague's answer. With no fact to give there is no block."""
     k = given(s) if "knowledge" in s else {}
@@ -1187,7 +1191,6 @@ def brief(s: Data, internal_notes: list[str] | None = None) -> Data:
             if "memory" in s
             else {}
         ),
-        **withdrawn_view(s),
         "follow_ups_promised": [follow_up_view(f) for f in active(s, "follow_ups")],
         # A changed promise lives on as the one that replaced it.
         "follow_ups_ended": [
@@ -1214,6 +1217,7 @@ def brief(s: Data, internal_notes: list[str] | None = None) -> Data:
             "progress": progress(s, r),
             **({"customer_sees": shown_status(r)} if raised_by_otto(r) else {}),
             **({"answer_possible_from": london(r["answer_from"])} if r.get("answer_from") else {}),
+            **called_off_view(s),
             **answer_time(s, r),
         },
         "answers_from_colleagues": [
@@ -1263,7 +1267,6 @@ def projection(s: Data) -> Data:
         view["memory"] = {
             "last": s["memory"]["last"],
             "removed": s["memory"]["removed"],
-            "withdrawn": s["memory"].get("withdrawn"),
             "items": [{**i, "note": redact(i["note"])} for i in known(s)],
         }
     if "knowledge" in s:

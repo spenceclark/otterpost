@@ -124,13 +124,6 @@ def test_dispatch_can_withdraw_one(client: Actors, sam: httpx.Client) -> None:
     assert forget(client.dispatch, SECOND, 1).status_code == 200
     assert notes(sam, FIRST) == [] and rows() == ["1|withdrawn|t|Robin Lee"]
     assert given(client, sam, FIRST) == []
-    # He is told that it happened. A customer deleting something of theirs isn't mentioned.
-    assert turns(client, FIRST)[0]["trace"]["told_of_withdrawal"]
-    save(sam, SECOND, "Has a dog.")
-    before = turns(client, SECOND)[0]["trace"]["told_of_withdrawal"]
-    forget(sam, SECOND, 2).raise_for_status()
-    given(client, sam, SECOND)
-    assert turns(client, SECOND)[0]["trace"]["told_of_withdrawal"] == before
 
 
 def test_deleting_during_a_turn_on_the_other_parcel_restarts_it(

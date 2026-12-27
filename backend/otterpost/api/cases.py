@@ -21,6 +21,7 @@ from otterpost.domain import events
 from otterpost.domain.case import (
     Data,
     Refused,
+    called_off,
     dt,
     given,
     initial,
@@ -423,9 +424,10 @@ async def think(state: Any, row: Data, lease: UUID) -> None:
                         or bool(s.get("unreachable")) != bool(before.get("unreachable"))
                         or s.get("memory") != before.get("memory")
                         or advised(s) != advised(before)
+                        or called_off(s) != called_off(before)
                     ):
                         # Something new happened while he was thinking, or something he was given has
-                        # been removed. Start again with it in view.
+                        # changed or been removed. Start again with it in view.
                         outcome = "superseded"
                     else:
                         replay(s, turn["calls"])
