@@ -46,6 +46,8 @@ class Take:
         if ref == "OP-1082":
             fixture = (ROOT / "db/story.sql").read_text(encoding="utf8")
             fixture = fixture[fixture.index("BEGIN;") : fixture.index("\\endif")]
+            depots = (ROOT / "db/depots.sql").read_text(encoding="utf8")
+            fixture = fixture.replace("\\ir depots.sql", depots)
             sql(fixture.replace(":'workspace'", "'10000000-0000-4000-8000-000000000001'"))
         people = {"alex": "blue-gate", "dispatch": "mill-lane"}
         if ref == "OP-1082":

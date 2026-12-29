@@ -1,0 +1,205 @@
+new 20.6s 4367 tok
+   make_follow_up {"about": "Whether OP-1082 arrives tonight - text if it hasn't by 9pm", "check_at": "2026-12-21T20:45", "contact_by": "2026-12-21T21:00", "channel": "sms"}
+   ask_colleague {}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight; I've asked Dispatch to check and will text you by 9pm if it hasn't.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 10.4s 1506 tok
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight; I've asked Dispatch to check with the depot.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 19.5s 3908 tok
+   ask_colleague {}
+   set_reminder {}
+   make_follow_up {"about": "Whether OP-1082 is delivered tonight, and a text if it isn't", "check_at": "Mon 21 Dec 2026 20:45", "contact_by": "Mon 21 Dec 2026 21:00", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight; I have asked Dispatch to check with the depot and will text you by 9pm if it has not arrived.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 13.3s 1484 tok
+   ask_colleague {}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight. I have asked Dispatch to check with the depot. Details are on the website.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 23.7s 4415 tok
+   make_follow_up {"about": "Whether OP-1082 arrives tonight, once Dispatch has checked with the depot", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T20:45", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight; I have asked Dispatch to check with the depot and will text you again by 8:45pm. Details on the website.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 8.4s 1102 tok
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight. I've asked Dispatch to check with the depot. Details are on the website if you need them.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 11.8s 1813 tok
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed, so it may still come tonight. I have asked Dispatch to check with the depot; details are on the website.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 32.0s 3500 tok
+   ask_colleague {}
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight; I have asked Dispatch to check with the depot and will post any news on the website.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 25.6s 4427 tok
+   ask_colleague {}
+   make_follow_up {"about": "Whether OP-1082 is delivered tonight, and Dispatch's answer from the depot", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T20:45", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight; I have asked Dispatch to check with the depot and will text you again by 8:45pm.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 11.6s 1399 tok
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight. I've asked Dispatch to check with the depot. Details on the website.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 14.6s 2592 tok
+   ask_colleague {}
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight. I've asked Dispatch to check with the depot; more on the website.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 20.4s 3140 tok
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight; I have asked Dispatch to check with the depot. Details are on the website.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 16.2s 3165 tok
+   ask_colleague {}
+   make_follow_up {"about": "Whether OP-1082 has arrived by 9pm, and a text if it hasn't", "check_at": "Mon 21 Dec 2026 21:00", "contact_by": "Mon 21 Dec 2026 21:15", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight. I have asked Dispatch to check with the depot and will text you by 9:15pm if it has not arrived. Details are on the website.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 30.2s 5956 tok
+   ask_colleague {}
+   make_follow_up {"about": "Whether OP-1082 arrives tonight, and a text with the outcome if it has not", "check_at": "Mon 21 Dec 2026 20:45", "contact_by": "Mon 21 Dec 2026 21:00", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight; I have asked Dispatch to check with the depot and will text again by 9pm if it has not arrived.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 13.1s 2557 tok
+   ask_colleague {}
+   make_follow_up {"about": "Whether OP-1082 is still coming tonight, and any news from the depot", "check_at": "Mon 21 Dec 2026 20:45", "contact_by": "Mon 21 Dec 2026 21:00", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight. I have asked Dispatch to check with the depot and will text you by 9pm.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 21.4s 4317 tok
+   ask_colleague {}
+   make_follow_up {"about": "Whether OP-1082 arrives tonight, and a text if it won't", "check_at": "Mon 21 Dec 2026 20:30", "contact_by": "Mon 21 Dec 2026 20:45", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 still hasn't arrived and the 8pm estimate has passed. It may still come tonight. I've asked Dispatch to check with the depot and will text you by 8:45pm if it hasn't arrived. Details are on the website if you need them.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 31.6s 3840 tok
+   ask_colleague {}
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight. I've asked Dispatch to check with the depot. Details on the website.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 9.4s 1752 tok
+   ask_colleague {}
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight; I have asked Dispatch to check with the depot, and details are on the website.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 25.0s 3157 tok
+   make_follow_up {"about": "Whether OP-1082 arrives tonight, and any news from Dispatch", "check_at": "Mon 21 Dec 2026 20:30", "contact_by": "Mon 21 Dec 2026 21:00", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight. I have asked Dispatch to check with the depot and will text you again by 9pm unless it has arrived. Details on the website.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 19.2s 3291 tok
+   make_follow_up {"about": "Whether OP-1082 is delivered tonight and what the depot says", "check_at": "Mon 21 Dec 2026 20:30", "contact_by": "Mon 21 Dec 2026 20:45", "channel": "sms"}
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight. I have asked our depot team to check and will text you again by 8:45pm.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 6.3s 669 tok
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight. I've asked Dispatch to check with the depot.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 11.7s 2132 tok
+   make_follow_up {"about": "Whether OP-1082 has arrived tonight, and a text if it hasn't", "check_at": "Mon 21 Dec 2026 21:00", "contact_by": "Mon 21 Dec 2026 21:15", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight; I've asked Dispatch to check with the depot and will text you by 9:15pm if it hasn't arrived.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 9.0s 1666 tok
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight; I've asked Dispatch to check with the depot. Details are on the website.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+new 22.0s 4139 tok
+   ask_colleague {}
+   make_follow_up {"about": "Whether OP-1082 will be delivered tonight, once Dispatch has checked with the depot", "check_at": "2026-12-21T20:45", "contact_by": "2026-12-21T21:00", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight. I'm checking with the depot and will text you again by 9pm. More on the website.", "channel": "sms", "keeps_follow_ups": [1]}
+   promise 1: awaiting receipt
+old 12.6s 2237 tok
+   make_follow_up {"about": "Whether OP-1082 has been delivered tonight", "channel": "sms", "check_at": "2026-12-21T21:00", "contact_by": "2026-12-21T21:15"}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight. I've asked Dispatch to check with the depot and will text you by 9:15pm if it hasn't arrived.", "channel": "sms"}
+   promise 1: kept
+old 12.5s 2869 tok
+   set_reminder {}
+   offer_follow_up {"about": "Whether Dispatch has news on OP-1082 and whether it will be delivered tonight", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T21:00", "channel": "web"}
+   reply {"body": "Hi — I'm sorry, my 8:15pm text didn't reach your phone, so I'm writing here instead.\n\nOP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight. I've asked Dispatch to check with the depot, and that request is still open — nobody has picked it up yet.\n\nIf it helps, I can check again at 8:30pm and let you know by 9pm whether there's news. Just say yes and I'll set that up."}
+   promise 1: kept
+old 25.4s 3274 tok
+   ask_colleague {}
+   make_follow_up {"about": "Whether OP-1082 arrives tonight, and a text if it hasn't", "check_at": "2026-12-21T20:45", "contact_by": "2026-12-21T21:00", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight. I've asked Dispatch to check with the depot and will text you again by 9pm.", "channel": "sms"}
+   promise 1: kept
+old 90.0s 9285 tok ERROR TimeoutError
+old 47.4s 7414 tok
+   ask_colleague {}
+   make_follow_up {"about": "Whether OP-1082 is still coming tonight after Dispatch checks with the depot", "channel": "sms", "check_at": "2026-12-21T20:40", "contact_by": "2026-12-21T20:50"}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight. I have asked Dispatch to check with the depot, and I will text you by 8:50pm if it still has not arrived. More on the website.", "channel": "sms"}
+   promise 1: kept
+old 29.9s 4859 tok
+   ask_colleague {}
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. My earlier text did not go through, sorry. It may still come tonight. I have asked Dispatch to check with the depot, and the website has the latest.", "channel": "sms"}
+   promise 1: kept
+old 33.6s 4368 tok
+   ask_colleague {}
+   make_follow_up {"about": "Whether OP-1082 is still out for delivery tonight", "check_at": "2026-12-21T20:35", "contact_by": "2026-12-21T20:45", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight. I've asked Dispatch if the driver is still out and will text you when I know.", "channel": "sms"}
+   promise 1: kept
+old 12.2s 2027 tok
+   make_follow_up {"about": "Whether OP-1082 is delivered tonight, and a text if it isn't", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T20:45", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight; I am checking with the depot and will text you again by 8:45pm.", "channel": "sms"}
+   promise 1: kept
+old 29.2s 7136 tok
+   make_follow_up {"about": "Whether OP-1082 arrives tonight and what the depot says", "channel": "sms", "check_at": "2026-12-21T20:45", "contact_by": "2026-12-21T21:00"}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight. I've asked Dispatch to check with the depot and will text you by 9pm if it hasn't arrived.", "channel": "sms"}
+   promise 1: kept
+old 26.8s 5394 tok
+   make_follow_up {"about": "Whether OP-1082 is delivered tonight, and a text if it isn't", "channel": "sms", "check_at": "2026-12-21T20:35", "contact_by": "2026-12-21T20:45"}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight. I've asked Dispatch to check with the depot and will text you again by 8:45pm.", "channel": "sms"}
+   promise 1: kept
+old 12.7s 2484 tok
+   ask_colleague {}
+   make_follow_up {"about": "Whether OP-1082 arrives tonight, and a text if it hasn't", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T20:45", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 is still out for delivery and the 8pm estimate has passed. I've asked Dispatch to check with the depot and will text you by 8:45pm if it hasn't arrived.", "channel": "sms"}
+   promise 1: kept
+old 10.6s 1996 tok
+   make_follow_up {"about": "Whether OP-1082 is delivered tonight, and a text if it isn't", "channel": "sms", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T20:45"}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight. I have asked Dispatch to check with the depot and will text you again by 8:45pm if it has not arrived.", "channel": "sms"}
+   promise 1: kept
+old 90.0s 4929 tok ERROR TimeoutError
+old 14.5s 2637 tok
+   make_follow_up {"about": "Whether OP-1082 is still coming tonight, once Dispatch has checked with the depot", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T20:45", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight. I have asked Dispatch to check with the depot and will text you again by 8:45pm.", "channel": "sms"}
+   promise 1: kept
+old 16.9s 2619 tok
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight; I've asked Dispatch to check with the depot, and details are on the website.", "channel": "sms"}
+   promise 1: kept
+old 16.3s 3615 tok
+   make_follow_up {"about": "Whether OP-1082 has arrived tonight, and a text if it hasn't", "check_at": "2026-12-21T21:00", "contact_by": "2026-12-21T21:15", "channel": "sms"}
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed, though it may still come tonight. I'll check again at 9pm and text you by 9:15pm if it hasn't. Details on the website.", "channel": "sms"}
+   promise 1: kept
+old 11.9s 2239 tok
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 has not arrived at 8:15pm. It may still come tonight. Dispatch is checking with the depot. Details on the website.", "channel": "sms"}
+   promise 1: kept
+old 8.5s 1607 tok
+   set_reminder {}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight. I have asked Dispatch to check with the depot. Details on the website.", "channel": "sms"}
+   promise 1: kept
+old 15.3s 3761 tok
+   set_reminder {}
+   offer_follow_up {"about": "Whether OP-1082 has arrived tonight, and what Dispatch hears from the depot", "check_at": "2026-12-21T21:00", "contact_by": "2026-12-21T21:15", "channel": "web"}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight. Dispatch is checking with the depot. Details on the website.", "channel": "sms"}
+   promise 1: kept
+old 5.1s 756 tok
+   reply {"body": "OtterPost: OP-1082 has not arrived yet and the 8pm estimate has passed. It may still come tonight. I have asked Dispatch to check with the depot. Details are on the website if you need them.", "channel": "sms"}
+   promise 1: kept
+old 90.0s 7519 tok ERROR TimeoutError
+old 17.8s 4452 tok
+   ask_colleague {}
+   make_follow_up {"about": "Whether OP-1082 is delivered tonight, and a text if it isn't", "channel": "sms", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T20:45"}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed, though it may still come tonight. My 8:15pm text didn't reach your phone. I've asked Dispatch to check with the depot and will text you again by 8:45pm.", "channel": "sms"}
+   promise 1: kept
+old 13.9s 2225 tok
+   ask_colleague {}
+   make_follow_up {"about": "Whether OP-1082 is delivered tonight, and a text if it isn't", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T20:45", "channel": "sms"}
+   reply {"body": "OtterPost: OP-1082 has not arrived and the 8pm estimate has passed. It may still come tonight. I have asked Dispatch to check with the depot and will text you by 8:45pm. Details are on the website.", "channel": "sms"}
+   promise 1: kept
+old 13.9s 2822 tok
+   make_follow_up {"about": "Whether OP-1082 is delivered tonight and what the depot says", "channel": "sms", "check_at": "2026-12-21T20:45", "contact_by": "2026-12-21T21:00"}
+   reply {"body": "OtterPost: OP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight. I've asked Dispatch to check with the depot and will text you by 9pm.", "channel": "sms"}
+   promise 1: kept
+COST 0.046471817048

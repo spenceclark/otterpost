@@ -13,6 +13,7 @@ There are two modes:
 2. A separate loop claims it for 30 seconds, checks consent, STOP and the daily limit again, and reserves it. All of that is saved before Twilio is called.
 3. It calls Twilio once. If the result is unknown, it never tries again. If the application stops partway, the claim runs out and the result counts as unknown. The case shows **Delivery unconfirmed** until a signed receipt settles it.
 4. Receipts update the message in both portals. If a text fails, Otto is told and decides what to do.
+5. If the text was one he'd promised, the promise is kept only when the receipt says **delivered**. If it fails, or STOP gets there first, the promise is open again. With no receipt by the promised time, Dispatch sees **A text may not have arrived**, and nothing is sent again.
 
 Replies join the same conversation. If a reply could be about more than one parcel, the customer picks one on the website, and nobody else sees the text until then.
 

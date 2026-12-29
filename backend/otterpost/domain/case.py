@@ -24,6 +24,7 @@ LEAD = timedelta(minutes=5)
 VISIBLE = 40
 REMEMBERED = 20  # Things kept about one customer at once.
 GIVEN = 5  # Facts about a depot given to him at once.
+AWAITING = "awaiting receipt"  # A promise whose text is written and may still not arrive.
 dt = datetime.fromisoformat
 SHOWN = "%a %d %b %Y %H:%M"
 
@@ -526,6 +527,13 @@ def end_follow_up(s: Data, f: Data, state: str, note: str, source: str = "Servic
     log(s, f"Follow-up {f['id']} {note}", source, follow_up=f["id"])
 
 
+def keep(s: Data, f: Data, m: Data) -> None:
+    """The customer has this message. It is late only if it was written late, however slow the receipt."""
+    late = dt(m["accepted_at"]) > dt(f["contact_by"])
+    end_follow_up(s, f, "late" if late else "kept", "kept late" if late else "kept", m["source"])
+    f.update(receipt=m["id"], ended=m["accepted_at"])
+
+
 # What is known about the customer, whichever parcel it came from
 
 
@@ -776,7 +784,10 @@ def shown_status(r: Data) -> str:
 
 
 def send(s: Data, channel: str, body: str, source: str, keeps: list[Data], **more: Any) -> Data:
-    """Deliver one authored message exactly as written and settle the promises it keeps."""
+    """Deliver one authored message exactly as written, and settle the promises it keeps.
+
+    A real text can still fail, so a promise it keeps waits for the receipt.
+    """
     require(body.strip(), "Write a message.")
     require(
         channel == "web" or not failing(s),
@@ -799,9 +810,11 @@ def send(s: Data, channel: str, body: str, source: str, keeps: list[Data], **mor
         **more,
     )
     for f in keeps:
-        late = dt(s["now"]) > dt(f["contact_by"])
-        f["receipt"] = row["id"]
-        end_follow_up(s, f, "late" if late else "kept", "kept late" if late else "kept", source)
+        if row.get("text"):
+            f["receipt"] = row["id"]
+            end_follow_up(s, f, AWAITING, "answered by text · waiting for its receipt", source)
+        else:
+            keep(s, f, row)
     s["channel"] = channel
     return row
 
@@ -1106,6 +1119,7 @@ def follow_up_view(f: Data) -> Data:
 ENDED = {
     "kept": "you were in touch as promised",
     "late": "not until after the time you promised",
+    AWAITING: "you wrote the text you promised, and no delivery receipt has come back yet",
     "not needed": "it was only if undelivered, and the courier recorded delivery first",
     "standby sent": "you couldn't write in time, so your standby message was sent",
     "missed": "you couldn't write in time, so the customer got an automatic message",

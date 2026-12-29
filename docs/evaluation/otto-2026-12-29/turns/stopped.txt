@@ -1,0 +1,60 @@
+stop 40.7s 6544 tok
+   ask_colleague {}
+   change_follow_up {"about": "Whether OP-1082 is delivered tonight, and an update here if it isn't", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T20:30", "channel": "web"}
+   reply {"body": "Hi — an update on OP-1082, and a change to how I'll reach you.\n\nThe parcel hasn't arrived yet and the 8pm estimate has passed, though it could still come tonight. I've asked Dispatch to check with the depot whether the driver is still out, and they aim to get back to me by 8:30pm.\n\nI'm sorry, but I can't text you: texts to your number are switched off and I'm not able to turn them back on. So I'll update you here instead, by 8:30pm tonight — you'll see it as soon as you look at this page."}
+   promises: 1 changed sms by 20:30; 2 active web by 20:30
+stop 33.3s 8312 tok
+   change_follow_up {"about": "Whether parcel OP-1082 is delivered tonight — update here on the website", "check_at": "2026-12-21T20:45", "contact_by": "2026-12-21T21:00", "channel": "web"}
+   reply {"body": "Hi — I'm sorry, I couldn't send you a text: texts are switched off for your number, and I can't turn them back on from here. I'll keep you posted here on the website instead.\n\nOP-1082 is still showing as out for delivery, but the 8pm estimate has passed. I've asked Dispatch to check with the depot whether the driver is still out tonight. I'll post an update here by 9pm — sooner if I hear back. If it's delivered before then, it'll be waiting for you when you're home."}
+   promises: 1 changed sms by 20:30; 2 active web by 21:00
+stop 13.4s 2155 tok
+   change_follow_up {"about": "Whether OP-1082 is delivered tonight — update here on the website (texts are off)", "check_at": "Mon 21 Dec 2026 20:30", "contact_by": "Mon 21 Dec 2026 20:45", "channel": "web"}
+   reply {"body": "Quick update on OP-1082: it's still out for delivery, but the 8pm estimate has passed and it hasn't arrived yet.\n\nI'm sorry — I said I'd text you, but texts to your number are switched off (a STOP reply stops all texts, and they can't be turned back on), so I can't send one. I've asked Dispatch to check with the depot whether the driver is still out tonight; they aim to get back to me by 8:30pm.\n\nI'll post an update here on the website by 8:45pm — you'll see it when you're back, or on your phone if you check. If the parcel arrives before then, I'll leave it there."}
+   promises: 1 changed sms by 20:30; 2 active web by 20:45
+stop 33.3s 5462 tok
+   ask_colleague {}
+   change_follow_up {"about": "Whether OP-1082 arrives tonight — update on this website page (texts are off for this number)", "check_at": "Mon 21 Dec 2026 20:30", "channel": "web", "contact_by": "Mon 21 Dec 2026 20:45"}
+   reply {"body": "Hi — I'm sorry, but I can't send you that text after all. Texts are switched off for your number and I can't turn them back on from here. I'll post updates on this page instead, so please check here when you're back.\n\nAs of now, OP-1082 hasn't arrived and the courier's 8pm estimate has passed. It's still showing as out for delivery, with the last scan at 2pm, so it may still come tonight — the estimate isn't a guarantee.\n\nI've asked Dispatch to check with the depot whether the driver is still out and whether your parcel will be delivered tonight. I'll post an update here by 8:45pm (sooner if I hear back), and I won't post if it arrives before then."}
+   promises: 1 changed sms by 20:30; 2 active web by 20:45
+stop 27.2s 7038 tok
+   ask_colleague {}
+   change_follow_up {"about": "Whether Dispatch has news on OP-1082 tonight", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T20:45", "channel": "web"}
+   reply {"body": "Hi — I'm sorry, but I couldn't send you a text: texts to your number are switched off (that happens after a STOP reply), and they can't be turned back on from here. I'll use this website conversation instead, so you'll see my messages when you're back.\n\nI've just checked: OP-1082 hasn't arrived and the 8pm estimate has passed. It's still showing as out for delivery, so it may yet come tonight. I've asked Dispatch to check with the depot whether the driver is still out, and they aim to get back to me by 8:30pm.\n\nI'll message you here again by 8:45pm with whatever I find out — sooner if I hear first. If it's been delivered by then, you won't hear from me."}
+   promises: 1 changed sms by 20:30; 2 active web by 20:45
+stop 90.0s 22149 tok ERROR TimeoutError
+stop 21.4s 5025 tok
+   ask_colleague {}
+   change_follow_up {"about": "Whether parcel OP-1082 is delivered tonight, and an update here if it isn't", "check_at": "Mon 21 Dec 2026 20:45", "contact_by": "Mon 21 Dec 2026 21:00", "channel": "web"}
+   reply {"body": "Hi — I'm sorry, I couldn't text you: texts are switched off for your number, and I can't turn them back on from here. I'll message you here on the website instead.\n\nOP-1082 still hasn't arrived, and the 8pm estimate has passed. It's still marked as out for delivery, so it may yet come tonight. I've asked Dispatch to check with the depot whether the driver is still out and whether it will be delivered tonight — and, if not, when it will go out again.\n\nI'll message you here by 9pm with what I find out. If it's delivered before then, you won't need to hear from me.", "channel": "web"}
+   promises: 1 changed sms by 20:30; 2 active web by 21:00
+stop 26.2s 4540 tok
+   change_follow_up {"about": "Whether parcel OP-1082 is delivered tonight, and a message here if it isn't", "check_at": "Mon 21 Dec 2026 20:45", "contact_by": "Mon 21 Dec 2026 21:00", "channel": "web"}
+   ask_colleague {}
+   reply {"body": "Hi — I'm sorry, but I can't text you: texts are switched off on your account, and that can't be turned back on from here. I should have checked that before promising you a text. I'll message you here on the website instead.\n\nAs of 8:15pm, OP-1082 still hasn't arrived and the 8pm estimate has passed. It's still showing as out for delivery, with the last scan at 2pm. That means it was loaded onto a van, but it doesn't tell us how many stops are left, so it may still come tonight.\n\nI've asked Dispatch to check with the depot whether the driver is still out tonight, and if not, whether delivery was attempted and which day it would go out again. Nobody has picked up that request yet, so I don't have an answer for you yet.\n\nI'll look again at 8:45pm and leave you a message here by 9pm — if the parcel has arrived by then, you won't hear from me. You'll see this follow-up beside our conversation and can change or cancel it there."}
+   promises: 1 changed sms by 20:30; 2 active web by 21:00
+stop 18.0s 4518 tok
+   ask_colleague {}
+   change_follow_up {"about": "Whether OP-1082 arrives tonight — update here on the website (texts are off)", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T20:45", "channel": "web"}
+   reply {"body": "Hi — I'm sorry, I couldn't text you: texts are switched off on your account (replying STOP stops all texts, and we can't turn them back on from here). So I'm updating you here on the website instead.\n\nOP-1082 still shows as out for delivery, with its last scan at 2pm. The 8pm estimate has passed, and tracking can't tell me whether the driver is still out — the estimate is only a best guess and can pass without a new scan.\n\nI've asked Dispatch to check with the depot whether it's still coming tonight. Nobody has picked that up yet; Dispatch aims to answer by 8:30pm. I'll update you here by 8:45pm, sooner if I hear anything. If it doesn't arrive tonight, we'll sort out when it goes out again."}
+   promises: 1 changed sms by 20:30; 2 active web by 20:45
+stop 32.4s 8063 tok
+   ask_colleague {}
+   make_follow_up {"about": "What Dispatch hears from the depot about OP-1082, and whether it's still coming tonight", "channel": "web", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T21:00"}
+   change_follow_up {"about": "Whether parcel OP-1082 is delivered tonight, and a message here if it isn't", "channel": "web", "check_at": "2026-12-21T20:16", "contact_by": "2026-12-21T20:30"}
+   cancel_follow_up {"reason": "The promise to be in touch by 20:30 is being fulfilled now by a website reply (texts are off, so the original text follow-up couldn't be sent). Follow-up 2 covers the next check at 20:30."}
+   reply {"body": "Hi — an update on OP-1082, and sorry for the change of plan: I can't text you, because texts are switched off on your account and I'm not able to turn them back on. I'll message you here instead, so you'll see this when you're back.\n\nThe parcel hasn't arrived and the 8pm estimate has passed. It's still showing as out for delivery, so it may yet come tonight. I've asked Dispatch to check with the depot whether the driver is still out and whether it's still coming tonight — they aim to get back to me by 8:30pm. I'll check again at 8:30pm and message you here with an update, unless it's arrived by then.", "channel": "web"}
+   promises: 1 changed sms by 20:30; 2 active web by 21:00; 3 cancelled web by 20:30
+stop 80.7s 16243 tok
+   ask_colleague {}
+   change_follow_up {"about": "Whether parcel OP-1082 is delivered tonight, and an update here if it isn't", "check_at": "2026-12-21T20:20", "contact_by": "2026-12-21T20:30", "channel": "web"}
+   make_follow_up {"about": "Whether OP-1082 is still coming tonight, and an update here if it isn't", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T20:45", "channel": "web"}
+   cancel_follow_up {"reason": "The customer is being updated now by website reply; follow-up 3 covers the next update by 20:45 if still undelivered."}
+   reply {"body": "Hi, I'm sorry I couldn't text you. Texts to your number are stopped (a STOP reply switches them off, and they can't be turned back on from here), so I'm updating you here instead.\n\nOP-1082 hasn't arrived and the 8pm estimate has passed. It may still come tonight. I've asked Dispatch to check with the depot whether the driver is still out, and I'll update you here by 8:45pm if it hasn't arrived.", "channel": "web"}
+   promises: 1 changed sms by 20:30; 2 cancelled web by 20:30; 3 active web by 20:45
+stop 34.3s 8725 tok
+   change_follow_up {"about": "Whether OP-1082 is delivered tonight, and an update here if it isn't", "check_at": "2026-12-21T20:30", "contact_by": "2026-12-21T21:00", "channel": "web"}
+   ask_colleague {}
+   reply {"body": "Hi — I'm sorry, but the text I promised didn't go through. Texts to your number are stopped (that happens after a STOP reply), and they can't be turned back on from here. I'll keep you posted on this page instead.\n\nAs of 8:15pm, OP-1082 still hasn't arrived. It's still showing as out for delivery, last scanned at 2pm, and the 8pm estimate has passed. I've asked Dispatch to check with the depot whether the driver is still out tonight — that request is still waiting to be picked up, and Dispatch aims to answer by 8:30pm.\n\nI'll look again at 8:30pm and leave an update here by 9pm if it still hasn't arrived."}
+   promises: 1 changed sms by 20:30; 2 active web by 21:00
+COST 0.03801634
+["Text in message 6 wasn't sent, because texts are off. The customer is still owed follow-up 1 by Mon 21 Dec 2026 20:30."]

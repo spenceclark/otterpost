@@ -158,6 +158,7 @@ function RequestPanel(props: CaseView & { operator: string; openKnowledge?: () =
 const outcomes: Record<string, string> = {
   kept: "Kept", late: "Kept late", missed: "Missed", cancelled: "Cancelled", changed: "Changed",
   "not needed": "Not needed", "standby sent": "Standby message sent",
+  "awaiting receipt": "Texted, no delivery receipt yet",
 };
 
 function DeskMessage({ parcel: p, business, busy }: CaseView) {

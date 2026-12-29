@@ -74,6 +74,11 @@ def delivery(client: Actors, body: str) -> str | None:
     return next((m.get("delivery") for m in state(client)["timeline"] if m["body"] == body), None)
 
 
+def promised(client: Actors) -> list[str]:
+    """How each promise that is no longer open stands."""
+    return [f["state"] for f in client.dispatch.get(DESK).json()["support"]["history"]]
+
+
 def text(client: Actors, body: str) -> None:
     """Have Otto send exactly this by text. The first one also agrees to texts."""
     agreed = "" if state(client)["support"]["texts"] else text_promise()
@@ -136,6 +141,9 @@ def test_a_due_follow_up_is_texted_and_stop_ends_everything(client: Actors) -> N
     path = """SELECT i.kind, i.status, o.status, t.sid IS NOT NULL FROM application.otto_inbox i
         JOIN application.otto_outbox o USING(turn_id) JOIN application.texts t ON t.id=o.id"""
     until(lambda: sql(path) == "due|handled|done|t", "The rows don't join up")
+    assert promised(client) == ["awaiting receipt"]
+    assert receipt(client, sent()[-1], "delivered", sql("SELECT sid FROM application.texts")) == 204
+    assert promised(client) == ["kept"]
     say(client, promise("17:30", "18:00", channel="sms"))
     settled(client)
     arrives(client, "Unsubscribe me", OptOutType="STOP")
@@ -153,6 +161,32 @@ def test_a_due_follow_up_is_texted_and_stop_ends_everything(client: Actors) -> N
     say(client, text_promise())
     settled(client)
     assert len(sent()) == before + 1
+
+
+def test_a_promise_outlives_the_text_that_failed_to_keep_it(client: Actors) -> None:
+    mark = uuid4().hex[:8]
+    say(client, text_promise())
+    settled(client)
+    keeps = [f["id"] for f in state(client)["support"]["follow_ups"]]
+    say(client, do("reply", body=f"refuse {mark}", channel="sms", keeps_follow_ups=keeps))
+    until(lambda: delivery(client, f"refuse {mark}") == "failed", "No failure recorded")
+    assert [f["id"] for f in state(client)["support"]["follow_ups"]] == keeps
+    settled(client)
+    say(client, do("reply", body=f"break {mark}", channel="sms", keeps_follow_ups=keeps))
+    until(lambda: delivery(client, f"break {mark}") == "uncertain", "No doubt recorded")
+    settled(client)
+    # An unrelated turn doesn't clear it, and nothing is sent again at the deadline.
+    say(client, "Thanks")
+    settled(client)
+    clock(client, "17:05")
+    settled(client)
+    support = client.dispatch.get(DESK).json()["support"]
+    assert support["risk"] == "A text may not have arrived" and not support["follow_ups"]
+    assert len(sent(f"break {mark}")) == 1
+    sid = "SM" + uuid4().hex
+    assert receipt(client, sent(f"break {mark}")[0], "delivered", sid) == 204
+    assert promised(client) == ["kept"]
+    assert not client.dispatch.get(DESK).json()["support"]["risk"]
 
 
 def test_a_refused_text_wakes_him_and_an_unknown_one_is_never_repeated(client: Actors) -> None:

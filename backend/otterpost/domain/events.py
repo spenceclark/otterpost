@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from otterpost.domain.case import (
+    AWAITING,
     BOOKING,
     CHASE,
     HORIZON,
@@ -26,6 +27,7 @@ from otterpost.domain.case import (
     failing,
     find,
     given,
+    keep,
     known,
     log,
     london,
@@ -45,6 +47,7 @@ from otterpost.domain.case import (
 # Sources Logistics uses for its own shared notices. Any other name is a person in Dispatch.
 NOTICES = {"Depot", "Courier", "Delivery service", "Dispatch", "SMS status", "Simulated SMS"}
 SYSTEM = "OtterPost"
+DOUBT = "A text may not have arrived"
 
 
 # Logistics
@@ -231,24 +234,71 @@ def delivered(s: Data, at: str, *, quietly: bool = False) -> None:
 def text_result(s: Data, m: Data, status: str, why: str = "") -> None:
     """What became of a real text. A promise isn't kept by a text that never arrived."""
     m["text"]["status"] = status
-    doubt = "A text may not have arrived"
     if status == "uncertain":
-        s["risk"] = doubt
-    elif s["risk"] == doubt:
+        s["risk"] = DOUBT
+    elif s["risk"] == DOUBT:
         s["risk"] = None
+    if status == "delivered":
+        # Twilio can report a failure and then correct it, so the promise may be open again by now.
+        s["reasons"] = [r for r in s["reasons"] if r.get("message") != m["id"]]
+        for f in s["follow_ups"]:
+            if f["id"] in (m.get("keeps") or []) and f["state"] in (AWAITING, "active"):
+                keep(s, f, m)
     if status in ("failed", "stopped"):
         note = f"Text in message {m['id']} wasn't " + (
             "delivered" if status == "failed" else "sent"
         )
         log(s, note + (f" · {why}" if why else ""), "Service")
+        owed = reopen(s, m)
+        # Told only that a promise was open again, he spent whole turns working out what that meant.
+        still = "".join(
+            f" The customer is still owed follow-up {f['id']} by {london(f['contact_by'])}."
+            for f in owed
+        )
+        if status == "stopped" and owed and s["owner"] == "otto":
+            wake(s, "stopped", f"{note}, because texts are off.{still}", message=m["id"])
         if status == "failed":
             if s["owner"] == "otto":
-                wake(s, "text", note + (f", because {why}." if why else "."))
+                detail = note + (f", because {why}." if why else ".") + still
+                wake(s, "text", detail, message=m["id"])
                 if failing(s):
                     for f in active(s, "follow_ups"):
                         f["blocked"] = f["channel"] == "sms" or f.get("blocked", False)
             else:
                 s["risk"] = "A text didn't reach the customer"
+
+
+def reopen(s: Data, m: Data) -> list[Data]:
+    """The promises this text was meant to keep are owed again, with their deadline as it was."""
+    owed = []
+    for f in s["follow_ups"]:
+        if f["state"] != AWAITING or f["receipt"] != m["id"]:
+            continue
+        if f["only_if_undelivered"] and s["delivered_at"]:
+            end_follow_up(s, f, "not needed", "not needed · the parcel was delivered")
+            continue
+        for key in ("ended", "ended_by", "receipt", "seen"):
+            f.pop(key, None)
+        f["state"] = "active"
+        if not can_text(s):
+            f["blocked"] = True
+        log(s, f"Follow-up {f['id']} open again", "Service", follow_up=f["id"])
+        owed.append(f)
+    return owed
+
+
+def unconfirmed(s: Data) -> list[Data]:
+    """Promises resting on a text that may not have arrived. It is never sent again, so a person can look."""
+    found = []
+    for f in s["follow_ups"]:
+        if f["state"] != AWAITING or f.get("seen"):
+            continue
+        m = next(m for m in s["history"] if m["id"] == f["receipt"])
+        # One written close to the deadline still gets a few minutes for its receipt.
+        by = max(dt(f["contact_by"]), dt(m["accepted_at"]) + LEAD)
+        if m["text"]["status"] == "uncertain" or dt(s["now"]) >= by:
+            found.append(f)
+    return found
 
 
 def stop_texts(s: Data, why: str = "STOP") -> None:
@@ -441,6 +491,8 @@ def staff_command(s: Data, b: Data, actor: str, name: str) -> None:
         require(
             all(f["channel"] == channel for f in keeps), "That follow-up was promised another way."
         )
+        for f in unconfirmed(s):
+            f["seen"] = True
         send(s, channel, b["body"], name, keeps)
         s["risk"] = None
         return
@@ -582,7 +634,7 @@ def view(s: Data, revision: int, staff: bool) -> Data:
             answers=s["answers"],
             history=[terms(f) for f in s["follow_ups"] if f["state"] != "active"],
             reminders=active(s, "reminders"),
-            risk=s["risk"],
+            risk=s["risk"] or (DOUBT if unconfirmed(s) else None),
             channel=s["channel"],
         )
         if "depot" in s.get("knowledge", {}):

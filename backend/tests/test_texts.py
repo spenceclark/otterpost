@@ -244,3 +244,169 @@ def test_a_text_to_a_case_dispatch_owns_is_kept_without_waking_him():
     case.read()
     events.receive(case.s, "Hello?", "sms")
     assert case.s["history"][-1]["body"] == "Hello?" and not case.s["reasons"]
+
+
+# A promise made by text is kept once the text arrives
+
+
+def promised(**terms):
+    """Otto has just written the text he promised by 17:30."""
+    case = Case(sms_mode="live", phone="real")
+    message = case.says("Text me at five please")
+    agreed = {**follow_up(case, channel="sms", **terms), "agreed_in_message": message}
+    case.does(("make_follow_up", agreed), ("reply", {"so_far": "-", "body": "I will."}))
+    case.clock("17:00")
+    return case, keep(case)
+
+
+def keep(case, body="Not yet.", channel="sms"):
+    reply = {"so_far": "-", "body": body, "channel": channel, "keeps_follow_ups": [1]}
+    case.does(("reply", reply))
+    return case.sent()[-1]
+
+
+def first(case):
+    return case.s["follow_ups"][0]
+
+
+def risk(case):
+    return events.view(case.s, 1, True)["risk"]
+
+
+def test_a_promised_text_keeps_its_promise_when_it_arrives():
+    case, m = promised()
+    for status in ("queued", "sent"):
+        events.text_result(case.s, m, status)
+        assert first(case)["state"] == "awaiting receipt"
+    # Nothing is owed while it is on its way, so he can't write it twice.
+    assert not events.view(case.s, 1, False)["follow_ups"] and not risk(case)
+    with pytest.raises(Refused, match="no open follow-up"):
+        keep(case)
+    told = brief(projection(case.s))["follow_ups_ended"]
+    assert "receipt" in told[0]["how"]
+    events.text_result(case.s, m, "delivered")
+    assert first(case)["state"] == "kept" and not case.s["reasons"]
+
+
+def test_a_slow_receipt_does_not_make_him_late():
+    case, m = promised()
+    case.clock("17:45")
+    events.text_result(case.s, m, "delivered")
+    assert first(case)["state"] == "kept"
+    case, m = promised()
+    events.text_result(case.s, m, "failed")
+    case.clock("17:45")
+    events.text_result(case.s, keep(case), "delivered")
+    assert first(case)["state"] == "late"
+
+
+def test_the_website_keeps_a_promise_at_once():
+    case = Case(sms_mode="live", phone="real")
+    case.does(("make_follow_up", follow_up(case)), ("reply", {"so_far": "-", "body": "I will."}))
+    keep(case, channel="web")
+    assert first(case)["state"] == "kept"
+
+
+def test_a_failed_text_leaves_the_promise_owed():
+    case, m = promised(standby_message="Still not here.")
+    events.text_result(case.s, m, "failed", "the network refused it")
+    assert first(case)["state"] == "active" and "ended" not in first(case)
+    assert case.kinds() == {"text"} and "owed follow-up 1 by" in case.s["reasons"][0]["detail"]
+    shown = brief(projection(case.s))
+    assert shown["follow_ups_promised"] and not shown["follow_ups_ended"]
+    # The deadline still holds, whether he tries to stay quiet or can't be reached at all.
+    case.clock("17:30")
+    with pytest.raises(Refused, match="due to the customer now"):
+        case.does(("stay_quiet", {"reason": "It failed"}))
+    before = len(case.sent())
+    case.clock("17:31", stuck=True)
+    assert [m["body"] for m in case.sent()[before:]] == ["Still not here."]
+    assert first(case)["state"] == "standby sent"
+
+
+def test_stop_reaching_a_text_first_leaves_the_promise_owed():
+    case, m = promised()
+    events.stop_texts(case.s)
+    assert not case.s["reasons"]
+    events.text_result(case.s, m, "stopped")
+    assert first(case)["state"] == "active" and first(case)["blocked"]
+    assert case.kinds() == {"stopped"} and "owed follow-up 1 by" in case.s["reasons"][0]["detail"]
+    case.s["reasons"] = []
+    case.clock("17:30")
+    assert "texts are off" in risk(case)
+
+
+def test_an_unconfirmed_promise_stays_in_front_of_dispatch_and_is_never_sent_again():
+    case, m = promised()
+    events.text_result(case.s, m, "uncertain")
+    case.says("Any other news?")
+    case.does(("reply", {"so_far": "-", "body": "No.", "channel": "web"}))
+    assert risk(case) and first(case)["state"] == "awaiting receipt"
+    texts = len(case.texts())
+    case.clock("17:45", stuck=True)
+    assert len(case.texts()) == texts and not case.kinds()
+    events.text_result(case.s, m, "delivered")
+    assert not risk(case) and first(case)["state"] == "kept"
+
+
+def test_a_text_with_no_receipt_is_shown_to_dispatch_at_the_deadline():
+    case, m = promised()
+    events.text_result(case.s, m, "sent")
+    case.clock("17:29")
+    assert not risk(case)
+    case.clock("17:30")
+    assert risk(case) and not case.kinds()
+    # A person who writes to the customer has dealt with it, as with any other risk.
+    case.owner = "operator"
+    case.read()
+    case.desk("message", channel="web", body="Did you get our text?")
+    assert not risk(case)
+
+
+def test_a_text_written_at_the_deadline_has_time_to_arrive():
+    case, m = promised()
+    events.text_result(case.s, m, "failed")
+    case.clock("17:30")
+    events.text_result(case.s, keep(case), "sent")
+    assert not risk(case)
+    case.clock("17:35")
+    assert risk(case)
+
+
+def test_a_failure_corrected_by_a_receipt_keeps_the_promise():
+    case, m = promised()
+    events.text_result(case.s, m, "failed")
+    events.text_result(case.s, m, "delivered")
+    assert first(case)["state"] == "kept" and not case.kinds()
+    # It counts even when he has already written again, and the second text can't undo it.
+    case, m = promised()
+    events.text_result(case.s, m, "failed")
+    again = keep(case)
+    events.text_result(case.s, m, "delivered")
+    events.text_result(case.s, again, "failed")
+    assert first(case)["state"] == "kept"
+
+
+def test_nothing_is_owed_once_the_parcel_has_arrived():
+    case, m = promised(only_if_undelivered=True)
+    case.read(delivered_at=case.at("17:05") + ":00+00:00", scan_status="delivered")
+    events.text_result(case.s, m, "failed")
+    assert first(case)["state"] == "not needed"
+
+
+def test_two_failures_move_an_owed_promise_off_texts():
+    case, m = promised()
+    events.text_result(case.s, m, "failed")
+    assert not first(case).get("blocked")
+    events.text_result(case.s, keep(case), "failed")
+    assert first(case)["state"] == "active" and first(case)["blocked"]
+
+
+def test_a_failure_while_dispatch_owns_the_case_shows_as_overdue():
+    case, m = promised()
+    case.owner = "operator"
+    case.read()
+    events.text_result(case.s, m, "failed")
+    assert not case.s["reasons"] and first(case)["state"] == "active"
+    case.clock("17:30")
+    assert "Dispatch owns" in risk(case)
